@@ -27,7 +27,7 @@ const staff = { ...manager, id: "staff", role: "CASHIER", moduleAccess: ["INVENT
 test("accountant and workforce grants stay branch scoped and delegable only within held permissions", () => {
  const grants = ["ACCOUNTS_EXPENSES", "PAYROLL", "ATTENDANCE", "LEAVE_APPROVAL", "LEAVE_SELF"];
  assert.deepEqual(validateGrants(grants), grants);
- const admin = { ...manager, moduleAccess: grants };
+ const admin = { ...manager, moduleAccess: [...grants, "USER_ADMIN"] };
  const accountant = { ...staff, id: "accountant", role: "ACCOUNTANT", moduleAccess: grants };
  assertDelegation(admin, accountant);
  assert.equal(branchScope(accountant), "b1");

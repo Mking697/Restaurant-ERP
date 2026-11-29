@@ -16,7 +16,23 @@ export function hasModule(user: Identity, key: ModuleKey) { return user.role ===
 export function assertModule(user: Identity, key: ModuleKey) { if (!hasModule(user, key)) throw new HttpError(403, "Module access required"); }
 export function assertAnyModule(user: Identity, keys: ModuleKey[]) { if (!keys.some(key => hasModule(user, key))) throw new HttpError(403, "Module access required"); }
 export function assertUserAdmin(user: Identity) {
-  if (user.role !== "SUPER_ADMIN" && user.role !== "BRANCH_MANAGER") throw new HttpError(403, "User administration required");
+  if (user.role === "SUPER_ADMIN") return;
+  // Nov 2026 (real-use audit, security gap): previously this only checked
+  // role === BRANCH_MANAGER, so unchecking an Owner's "Create users, assign
+  // roles & permissions" (USER_ADMIN) grant for a Branch Manager changed
+  // NOTHING server-side — only the nav link/page UI was hidden, while
+  // /api/users stayed fully open to that Branch Manager via a direct call.
+  // The module grant is now the real gate, matching what the Admin UI
+  // already implies it does.
+  if (user.role !== "BRANCH_MANAGER" || !user.moduleAccess.includes("USER_ADMIN")) throw new HttpError(403, "User administration required");
+}
+// Nov 2026 (real-use audit, security gap, same class as assertUserAdmin
+// above): a Branch Manager's branch-edit ability is now gated on actually
+// holding the BRANCH_ADMIN module grant, not just the role — previously
+// unchecking "Create/edit branches" for a Branch Manager was cosmetic only.
+export function assertBranchAdmin(user: Identity) {
+  if (user.role === "SUPER_ADMIN") return;
+  if (user.role !== "BRANCH_MANAGER" || !user.moduleAccess.includes("BRANCH_ADMIN")) throw new HttpError(403, "Branch administration required");
 }
 // CENTRAL_STORE_MGR's own branchId is always null (same convention as
 // SUPER_ADMIN — see assertCentralStoreAccess's comment) and the role exists

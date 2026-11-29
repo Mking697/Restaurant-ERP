@@ -5,7 +5,7 @@ import { mutate, requireIdentity } from "@/lib/server/auth";
 import { branchInput, branchLogoInput } from "@/lib/server/branches";
 import { checkBranchDeletion } from "@/lib/server/branch-deletion";
 import { api, body, json } from "@/lib/server/http";
-import { assertOwner, branchScope, HttpError } from "@/lib/server/permissions";
+import { assertBranchAdmin, assertOwner, branchScope, HttpError } from "@/lib/server/permissions";
 import { brandLogoUrl } from "@/lib/server/branches-branding";
 type Context = { params: Promise<{ id: string }> };
 export const runtime = "nodejs";
@@ -15,7 +15,7 @@ export async function PATCH(request: Request, context: Context) { return api(asy
   const payload = await body(request, 1450000); const brandLogo = await branchLogoInput(payload.logo);
   const branch = await mutate(request, async (tx, actor) => {
   // Branch admins can maintain their own branch details, never create/delete.
-  branchScope(actor, id); if (actor.role !== "SUPER_ADMIN" && actor.role !== "BRANCH_MANAGER") throw new HttpError(403, "Branch administration required");
+  branchScope(actor, id); assertBranchAdmin(actor);
   const [existing] = await tx.select().from(branches).where(eq(branches.id, id)); if (!existing) throw new HttpError(404, "Branch not found");
   const values = branchInput({ ...existing, ...payload });
   if (actor.role !== "SUPER_ADMIN" && values.code !== existing.code) throw new HttpError(403, "Only owner may change branch code");

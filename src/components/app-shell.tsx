@@ -15,7 +15,6 @@ import { useBranches, useSelectedBranchId, setSelectedBranchId } from "@/lib/cur
 const ICONS: Record<string, LucideIcon> = { LayoutDashboard, FileBarChart, Trophy, ListChecks, Boxes, ShoppingCart, CreditCard, Wallet, Landmark, Users, Building2, MessageCircle, BookOpenCheck, ChefHat, WarehouseIcon, Clock, SlidersHorizontal, ClipboardList, Download, Gift };
 export function canNavigate(user: CurrentUser, href: string, module: string) {
   if (!user.ready || !user.authenticated) return false;
-  if (href === "/admin/users" || href === "/admin/branches") return ["SUPER_ADMIN", "BRANCH_MANAGER"].includes(user.role);
   if (href === "/admin/settings/restaurant" || href === "/admin/settings/whatsapp" || href === "/admin/settings/business-policy") return user.role === "SUPER_ADMIN";
   const groups: Record<string, string[]> = {
     "/tasks": ["TASKS_RECURRING", "CHECKLISTS", "TASKS_DELEGATION"],

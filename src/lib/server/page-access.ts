@@ -24,7 +24,6 @@ export function canOpenPath(user: Identity, path: string) {
  if (path === "/admin/settings/restaurant" || path.startsWith("/admin/settings/restaurant/")) return user.role === "SUPER_ADMIN";
  if (path === "/admin/settings/whatsapp") return user.role === "SUPER_ADMIN";
  if (path === "/admin/settings/business-policy") return user.role === "SUPER_ADMIN";
- if ((path === "/admin/users" || path === "/admin/branches") && user.role === "BRANCH_MANAGER") return true;
  const rule = RULES.find(([prefix]) => path === prefix || path.startsWith(prefix + "/"));
  return !!rule && (user.role === "SUPER_ADMIN" || rule[1].some(key => user.moduleAccess.includes(key)));
 }
