@@ -16,6 +16,8 @@ import { allocatePickupToken } from "./pos-tokens";
 import { vatInvoiceSummary } from "./vat";
 import { validOptionalPhone } from "./whatsapp-triggers";
 import { postPosSaleJournal } from "./accounts-ledger";
+import { findOrCreateCustomer } from "./customers";
+import { earnPoints } from "./rewards";
 import { assertAllowedFields, idempotencyKey, ORDER_CHANNELS, orderFlow, parsePolicyLines, productionTickets, sameReplayPayload, tableNumber, type BranchConcept, type OrderChannel, type ProductionStation } from "./pos-order-policy";
 
 // Nov 2026 (real-use audit): SWIGGY/ZOMATO kept for backward compatibility
@@ -269,6 +271,17 @@ export async function createPosOrder(tx: Executor, actor: Identity, branchId: st
   const final = flow === "PAYMENT_FIRST" ? await issueFinalPosDocument(tx, actor, orderId, documentContext) : null;
   const collection = flow === "PAYMENT_FIRST" ? await capturePosPayment(tx, actor, orderId, "CREATE") : {};
   if (flow === "PAYMENT_FIRST") await postPosSaleJournal(tx, actor, { id: orderId, branchId, tenderType, subtotal: discount.subtotal, taxAmount: discount.taxAmount });
+  // Nov 2026 (real-use audit, GAP: Customers/Rewards was a dead feature).
+  // Same auto-earn as settlePosOrder below — a PAYMENT_FIRST order (e.g.
+  // takeaway/counter) is PAID the moment it is created, so it never goes
+  // through settlePosOrder at all; without this duplicate hook here, a
+  // captured customer phone on this flow would silently never earn points.
+  if (flow === "PAYMENT_FIRST" && customerPhone) {
+    try {
+      const { customer } = await findOrCreateCustomer(tx, actor, branchId, { phone: customerPhone, name: customerName || customerPhone });
+      await earnPoints(tx, actor, branchId, customer.id, orderId);
+    } catch { /* best-effort — never block an already-settled sale on a rewards hiccup */ }
+  }
   const result = { order: { id: orderId, orderNumber, pickupToken, branchId, branchName: branch.name, channel, tableNo, status: flow === "PRODUCTION_FIRST" ? "OPEN" : "PAID", flow, customerPhone, customerName }, tickets: tickets.map(ticket => ({ ...ticket, pickupToken })), kot: tickets.flatMap(ticket => ticket.lines), receipt: receiptResult, ...(final ? { finalDocument: final.document, ...(final.unavailableReason ? { documentUnavailableReason: final.unavailableReason } : {}) } : {}), inventoryDeducted: deductions.inventoryDeducted.map(row => ({ ...row, qtyDeducted: Number(row.qtyDeducted) })), semiFgDeducted: deductions.semiFgDeducted.map(row => ({ ...row, qtyDeducted: Number(row.qtyDeducted) })) };
   Object.assign(result, collection);
   await saveAttempt(tx, branchId, orderId, actor.id, "CREATE", key, input, result);
@@ -348,6 +361,20 @@ export async function settlePosOrder(tx: Executor, actor: Identity, orderId: str
   const final = await issueFinalPosDocument(tx, actor, orderId);
   const collection = await capturePosPayment(tx, actor, orderId, "SETTLE", split ?? undefined);
   await postPosSaleJournal(tx, actor, { id: orderId, branchId: order.branchId, tenderType, subtotal: discount.subtotal, taxAmount: discount.taxAmount }, split ?? undefined);
+  // Nov 2026 (real-use audit, GAP: Customers/Rewards was a dead feature —
+  // POS checkout captured a customer phone/name but never actually linked
+  // it to the real membership/rewards ledger). If the cashier captured a
+  // real phone on this order, auto-register (idempotent find-or-create)
+  // and earn points on this exact settled order — never a client-supplied
+  // amount, always derived from the order's own just-settled totalAmount
+  // (see earnPoints). Best-effort: a membership/rewards hiccup must never
+  // block a sale that has already been correctly settled and journaled.
+  if (order.customerPhone) {
+    try {
+      const { customer } = await findOrCreateCustomer(tx, actor, order.branchId, { phone: order.customerPhone, name: order.customerName || order.customerPhone });
+      await earnPoints(tx, actor, order.branchId, customer.id, orderId);
+    } catch { /* best-effort — never block settlement on a rewards hiccup */ }
+  }
   const result = { order: { id: orderId, orderNumber: order.orderNumber, status: "PAID", tenderType }, receipt: receiptResult, finalDocument: final.document, ...(final.unavailableReason ? { documentUnavailableReason: final.unavailableReason } : {}), inventoryDeducted: [], semiFgDeducted: [] };
   Object.assign(result, collection);
   await saveAttempt(tx, order.branchId, orderId, actor.id, "SETTLE", key, input, result);

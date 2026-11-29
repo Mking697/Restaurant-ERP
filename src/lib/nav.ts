@@ -10,6 +10,7 @@ export const NAV_ITEMS = [
   { href: "/warehouse", label: "Warehouse & Transfers", icon: "WarehouseIcon", module: "INVENTORY" },
   { href: "/purchase", label: "Purchase & GRN", icon: "ShoppingCart", module: "PURCHASE_ORDER" },
   { href: "/pos", label: "POS / Cashier", icon: "CreditCard", module: "POS_CASHIER" },
+  { href: "/customers", label: "Customers & Rewards", icon: "Gift", module: "POS_CASHIER" },
   { href: "/kitchen", label: "Kitchen / Bar Queue", icon: "ChefHat", module: "POS_KITCHEN" },
   { href: "/waiter", label: "Waiter — Take Order", icon: "ClipboardList", module: "POS_WAITER" },
   { href: "/cash-drop", label: "Blind Cash Drop", icon: "Wallet", module: "CASH_DROP" },
