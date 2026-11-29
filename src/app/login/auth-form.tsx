@@ -43,6 +43,7 @@ export function AuthForm({ setup = false }: { setup?: boolean }) {
       {setup && <label className="block space-y-1"><span className="text-sm">{uiText("Confirm password")}</span><PasswordField name="confirmPassword" autoComplete="new-password" minLength={12} maxLength={256} required /></label>}
       <button className="w-full rounded-md bg-primary px-4 py-2 font-medium text-primary-foreground disabled:opacity-50" disabled={busy || readingLogo || (setup && setupRequired !== true)}>{busy ? uiText("Please wait…") : setup ? uiText("Create owner & sign in") : uiText("Sign in")}</button>
     </form>}
+    {!setup && <p className="mt-5 text-sm text-muted-foreground">{uiText("Forgot your password? There is no self-reset link — ask whoever has server access to your account to run the password-reset command for you.")}</p>}
     {!setup && setupRequired && <p className="mt-5 text-sm">{uiText("Fresh installation? ")}<Link className="underline" href="/setup">{uiText("Create the first owner")}</Link></p>}
   </section></main>;
 }
