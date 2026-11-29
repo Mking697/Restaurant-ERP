@@ -37,7 +37,7 @@ const PURCHASE_PIPELINE_STEPS = [
 ];
 
 interface RawMaterialOption { id: string; name: string; unit: string; }
-interface VendorOption { id: string; name: string; }
+interface VendorOption { id: string; name: string; status?: "DRAFT" | "APPROVED" | "SUSPENDED"; }
 interface IndentLineInput { rawMaterialId: string; qty: string; }
 interface ApprovedIndentOption { id: string; branchId: string; lines: { rawMaterialId: string; qty: string; name: string; unit: string }[]; }
 
@@ -124,6 +124,19 @@ export default function PurchasePage() {
   const { branches } = useBranches();
   const [materials, setMaterials] = React.useState<RawMaterialOption[]>([]);
   const [vendors, setVendors] = React.useState<VendorOption[]>([]);
+  // Nov 2026 (real-use audit, GAP: vendor add was Owner-only with no inline
+  // path from the PO screen) — inline "+ Add new vendor" revealed next to
+  // the Vendor select; any PURCHASE_ORDER holder can propose a STORE-scope
+  // vendor here. The new vendor lands as DRAFT (shown "pending approval"
+  // in the dropdown) and cannot actually be used on a real PO until the
+  // Owner approves it via the Vendor Approval panel — this form only lets
+  // someone PROPOSE a vendor without waiting on the Owner to be online.
+  const [showAddVendor, setShowAddVendor] = React.useState(false);
+  const [newVendor, setNewVendor] = React.useState({ name: "", phoneE164: "" });
+  const [addVendorBusy, setAddVendorBusy] = React.useState(false);
+  const loadVendors = React.useCallback(() => {
+    requestJson<{ vendors: VendorOption[] }>("/api/purchase/vendors?scope=STORE").then((data) => setVendors(data.vendors)).catch(() => setVendors([]));
+  }, []);
   const [approvedIndents, setApprovedIndents] = React.useState<ApprovedIndentOption[]>([]);
   const [indents, setIndents] = React.useState<IndentRow[]>([]);
   // Nov 2026 (real-use audit): which APPROVED/FULFILLED indent rows have
@@ -150,12 +163,31 @@ export default function PurchasePage() {
 
   React.useEffect(() => {
     requestJson<{ rawMaterials: RawMaterialOption[] }>("/api/raw-materials").then((data) => setMaterials(data.rawMaterials)).catch(() => setMaterials([]));
-    requestJson<{ vendors: VendorOption[] }>("/api/purchase/vendors?scope=STORE").then((data) => setVendors(data.vendors)).catch(() => setVendors([]));
+    loadVendors();
     loadIndents();
     loadApprovedIndents();
     loadOrders();
     loadGrns();
-  }, [loadIndents, loadApprovedIndents, loadOrders, loadGrns]);
+  }, [loadVendors, loadIndents, loadApprovedIndents, loadOrders, loadGrns]);
+
+  async function addVendor() {
+    setAddVendorBusy(true);
+    try {
+      const name = newVendor.name.trim();
+      const phoneE164 = newVendor.phoneE164.trim();
+      if (!name) throw new Error(uiText("Vendor name required", "Vendor ka naam zaroori hai"));
+      const result = await requestJson<{ vendor: VendorOption }>("/api/purchase/vendors", { method: "POST", body: JSON.stringify({ name, phoneE164, scope: "STORE" }) });
+      loadVendors();
+      setPoForm((prev) => ({ ...prev, vendorId: result.vendor.id }));
+      setNewVendor({ name: "", phoneE164: "" });
+      setShowAddVendor(false);
+      notify(uiText("Vendor added — ab Owner approval ke baad hi PO me use ho payega", "Vendor added — usable on a real PO only after Owner approval"));
+    } catch (err) {
+      notifyError(errMsg(err, "Could not add vendor"));
+    } finally {
+      setAddVendorBusy(false);
+    }
+  }
 
   const [raiseOpen, setRaiseOpen] = React.useState(false);
   const [poOpen, setPoOpen] = React.useState(false);
@@ -414,10 +446,33 @@ export default function PurchasePage() {
                 >
                   <option value="">{uiText("Select vendor (required)")}</option>
                   {vendors.map((v) => (
-                    <option key={v.id} value={v.id}>{v.name}</option>
+                    <option key={v.id} value={v.id}>{v.name}{v.status === "DRAFT" ? ` (${uiText("pending Owner approval", "Owner approval pending")})` : ""}</option>
                   ))}
                 </select>
               </Field>
+              {!showAddVendor ? (
+                <Button type="button" variant="outline" onClick={() => setShowAddVendor(true)}>+ {uiText("Add new vendor", "Naya vendor add karo")}</Button>
+              ) : (
+                <div className="space-y-2 rounded-md border p-2">
+                  <input
+                    className="w-full rounded-md border border-input bg-card px-3 py-1.5 text-sm"
+                    placeholder={uiText("Vendor name")}
+                    value={newVendor.name}
+                    onChange={(e) => setNewVendor({ ...newVendor, name: e.target.value })}
+                  />
+                  <input
+                    className="w-full rounded-md border border-input bg-card px-3 py-1.5 text-sm"
+                    placeholder={uiText("+255712345678")}
+                    value={newVendor.phoneE164}
+                    onChange={(e) => setNewVendor({ ...newVendor, phoneE164: e.target.value })}
+                  />
+                  <p className="text-xs text-muted-foreground">{uiText("Added as draft — Owner approval ke baad hi real PO me use ho sakega.", "Added as draft — usable on a real PO only after Owner approval.")}</p>
+                  <div className="flex gap-2">
+                    <Button type="button" disabled={addVendorBusy} onClick={addVendor}>{uiText("Save vendor", "Vendor save karo")}</Button>
+                    <Button type="button" variant="outline" disabled={addVendorBusy} onClick={() => { setShowAddVendor(false); setNewVendor({ name: "", phoneE164: "" }); }}>{uiText("Cancel")}</Button>
+                  </div>
+                </div>
+              )}
               {poForm.isGeneral ? (
                 <Field label={uiText("Item description")}>
                   <input
