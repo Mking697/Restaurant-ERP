@@ -1,45 +1,19 @@
-import { eq } from "drizzle-orm";
-import { db } from "@/db/client";
-import { centralGrns, centralGrnLines } from "@/db/schema/central-purchase";
-import { rawMaterials } from "@/db/schema/menu";
-import { users } from "@/db/schema/auth";
-import { mutate, requireIdentity } from "@/lib/server/auth";
+import { mutate } from "@/lib/server/auth";
 import { api, body, json, string } from "@/lib/server/http";
-import { assertModule, assertCentralStoreAccess, HttpError } from "@/lib/server/permissions";
+import { HttpError } from "@/lib/server/permissions";
 import { fields } from "@/lib/server/batch-policy";
 import { recordCentralGrnQuality } from "@/lib/server/central-purchase";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// GET /api/central-purchase/grns?warehouseId= — list GRNs awaiting/having a
-// quality decision.
-export async function GET(request: Request) {
-  return api(async () => {
-    const actor = await requireIdentity(request);
-    assertCentralStoreAccess(actor);
-    assertModule(actor, "PURCHASE_ORDER");
-    const warehouseId = new URL(request.url).searchParams.get("warehouseId");
-    const rows = await db
-      .select({
-        id: centralGrns.id, poId: centralGrns.poId, warehouseId: centralGrns.warehouseId,
-        qualityResult: centralGrns.qualityResult, qualityNote: centralGrns.qualityNote,
-        receivedById: centralGrns.receivedById, receivedBy: users.name, createdAt: centralGrns.createdAt,
-      })
-      .from(centralGrns).innerJoin(users, eq(users.id, centralGrns.receivedById))
-      .where(warehouseId ? eq(centralGrns.warehouseId, warehouseId) : undefined)
-      .orderBy(centralGrns.createdAt).limit(200);
-    if (!rows.length) return json({ centralGrns: [] });
-    const lines = await db.select({
-      id: centralGrnLines.id, grnId: centralGrnLines.grnId, rawMaterialId: centralGrnLines.rawMaterialId, name: rawMaterials.name, unit: rawMaterials.unit,
-      qtyOrdered: centralGrnLines.qtyOrdered, qtyReceived: centralGrnLines.qtyReceived, qtyFailed: centralGrnLines.qtyFailed, rateOrdered: centralGrnLines.rateOrdered,
-    }).from(centralGrnLines).innerJoin(rawMaterials, eq(rawMaterials.id, centralGrnLines.rawMaterialId));
-    const byGrn = new Map<string, typeof lines>();
-    for (const line of lines) { const bucket = byGrn.get(line.grnId) ?? []; bucket.push(line); byGrn.set(line.grnId, bucket); }
-    return json({ centralGrns: rows.map((r) => ({ ...r, lines: byGrn.get(r.id) ?? [] })) });
-  });
-}
-
+// Nov 2026 real-use bugfix: this file previously ALSO contained a GET list
+// handler intended for the base /api/central-purchase/grns path — but a
+// nested [id]/quality/route.ts only ever matches /api/central-purchase/grns/<id>/quality,
+// never the base path, so that GET was never actually reachable here and
+// every real request to the base list endpoint got a framework 404. Moved
+// to the correct src/app/api/central-purchase/grns/route.ts.
+//
 // POST /api/central-purchase/grns/[id]/quality — once-only PASS/FAIL/PARTIAL
 // decision. PASS/PARTIAL credits the accepted qty into Central warehouse
 // stock + a real stock-batches lot; FAIL/PARTIAL lines just record
