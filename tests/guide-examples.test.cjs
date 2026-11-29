@@ -82,7 +82,7 @@ test('shift and cash guidance describe local persisted operations and acceptance
     const posPractice = GUIDE_EXAMPLES[pos.route][language];
     const shiftText = [chapter.what, ...chapter.how, chapter.example].join(' ');
     const cashText = [cashChapter.what, ...cashChapter.how, cashChapter.example].join(' ');
-    for (const token of ['SHIFT_MANAGEMENT', 'BRANCH_MANAGER', '1-12', '24h', 'IST', '00:00-00:00', 'Start Shift', 'End Shift & Handover', 'PENDING', 'historical', 'legacy POS', 'real-close']) {
+    for (const token of ['SHIFT_MANAGEMENT', 'BRANCH_MANAGER', '1-12', '24h', 'EAT', '00:00-00:00', 'Start Shift', 'End Shift & Handover', 'PENDING', 'historical', 'legacy POS', 'real-close']) {
       assert.ok(shiftText.includes(token), language + ' shift: ' + token);
     }
     for (const practice of [shiftPractice, cashPractice, posPractice]) {

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, gte, inArray } from "drizzle-orm";
-import { grnLines, grns } from "../../db/schema/purchase";
+import { and, desc, eq, gte, inArray, sum } from "drizzle-orm";
+import { grnLines, grns, indents, indentLines } from "../../db/schema/purchase";
+import { stockTransfers } from "../../db/schema/warehouses";
 import { vendorRates } from "../../db/schema/vendors";
 import { numeric, string } from "./http";
 import { HttpError } from "./permissions";
@@ -477,4 +478,47 @@ export function appliesValueThresholdGate(
   if (!estimate.allRatesKnown) return true;
   const thresholdPaise = toPaiseLocal(thresholdTsh);
   return toPaiseLocal(estimate.valueTsh) >= thresholdPaise;
+}
+
+// --- Nov 2026: Indent fulfillment via Central Warehouse stock-transfer ------
+//
+// Owner decision: a branch's raw-material Indent no longer becomes a vendor
+// Purchase Order (see orders/route.ts — that path is retired). Once an
+// indent is APPROVED (by Owner or a CENTRAL_STORE_MGR / Warehouse Manager,
+// see indents/[id]/approve/route.ts), it is fulfilled by a real
+// CENTRAL -> BRANCH stock transfer (src/app/api/stock-transfers/route.ts)
+// that optionally declares which indentLine it fulfills, same linkage
+// pattern as the existing internal-requisition fulfillment
+// (assertRequisitionLineFulfillable in requisitions.ts). qtyIssued is never
+// stored on the line — it is derived by summing the linked transfers.
+export async function assertIndentLineFulfillable(tx: Executor, indentLineId: string, expectedBranchId: string, qtyThisDispatch: string) {
+  const [line] = await tx.select().from(indentLines).where(eq(indentLines.id, indentLineId)).limit(1);
+  if (!line) throw new HttpError(400, "Indent line not found");
+  const [indent] = await tx.select().from(indents).where(eq(indents.id, line.indentId)).limit(1);
+  if (!indent) throw new HttpError(400, "Indent not found");
+  if (indent.status !== "APPROVED") throw new HttpError(409, "Indent is not in an approved, fulfillable state");
+  if (indent.branchId !== expectedBranchId) throw new HttpError(400, "Indent line does not belong to the destination branch of this dispatch");
+
+  const issuedRow = (await tx.select({ total: sum(stockTransfers.qtyDispatched) }).from(stockTransfers).where(eq(stockTransfers.indentLineId, indentLineId)))[0];
+  const issuedSoFar = quantity(issuedRow?.total ?? "0", true);
+  const newTotal = issuedSoFar + quantity(qtyThisDispatch, true);
+  if (newTotal > quantity(line.qty, true)) throw new HttpError(409, `This dispatch would exceed the approved indent quantity for line ${indentLineId} (requested ${line.qty}, already issued ${decimal(issuedSoFar)}, this dispatch ${qtyThisDispatch})`);
+}
+
+// Called after a stock-transfer receive completes for a transfer linked to
+// an indent line — recomputes whether EVERY line of that indent has now
+// received at least its requested qty (summed from real linked transfers,
+// never a second source of truth), and marks the indent FULFILLED exactly
+// once that is true. Safe to call repeatedly (idempotent no-op once
+// FULFILLED, and a no-op if any line is still short).
+export async function maybeCloseFulfilledIndent(tx: Executor, indentId: string) {
+  const [indent] = await tx.select().from(indents).where(eq(indents.id, indentId)).limit(1);
+  if (!indent || indent.status !== "APPROVED") return;
+  const lines = await tx.select().from(indentLines).where(eq(indentLines.indentId, indentId));
+  for (const line of lines) {
+    const receivedRow = (await tx.select({ total: sum(stockTransfers.qtyReceived) }).from(stockTransfers).where(eq(stockTransfers.indentLineId, line.id)))[0];
+    const receivedSoFar = quantity(receivedRow?.total ?? "0", true);
+    if (receivedSoFar < quantity(line.qty, true)) return; // at least one line still short — not fulfilled yet
+  }
+  await tx.update(indents).set({ status: "FULFILLED" }).where(eq(indents.id, indentId));
 }

@@ -10,6 +10,8 @@ import { assertModule, branchScope, HttpError } from "@/lib/server/permissions";
 import { debitWarehouseStock } from "@/lib/server/warehouse-stock";
 import { allocateLocatedConsume } from "@/lib/server/stock-batches";
 import { assertRequisitionLineFulfillable } from "@/lib/server/requisitions";
+import { assertIndentLineFulfillable } from "@/lib/server/purchase";
+import { indentLines } from "@/db/schema/purchase";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -82,6 +84,18 @@ export async function POST(request: Request) {
       // duplicated dispatch mechanism.
       const requisitionLineId = input.requisitionLineId === undefined ? null : string(input.requisitionLineId, "requisitionLineId");
       if (requisitionLineId) await assertRequisitionLineFulfillable(tx, requisitionLineId, "RAW", to.branchId, qtyDispatched);
+      // Nov 2026: an optional indentLineId declares which branch Indent
+      // line this real dispatch fulfills — validated against that line's
+      // approved qty and destination branch. A raw-material Indent no
+      // longer becomes a vendor PO (see /api/purchase/orders); this is its
+      // real fulfillment path from the Central Warehouse.
+      const indentLineId = input.indentLineId === undefined ? null : string(input.indentLineId, "indentLineId");
+      let indentId: string | null = null;
+      if (indentLineId) {
+        await assertIndentLineFulfillable(tx, indentLineId, to.branchId, qtyDispatched);
+        const [line] = await tx.select({ indentId: indentLines.indentId }).from(indentLines).where(eq(indentLines.id, indentLineId)).limit(1);
+        indentId = line?.indentId ?? null;
+      }
 
       const id = randomUUID();
       // FEFO-allocate from the warehouse's real lots BEFORE the flat balance
@@ -95,7 +109,7 @@ export async function POST(request: Request) {
       // drifted and is a reconciliation bug, not something to paper over.
       await debitWarehouseStock(tx, fromWarehouseId, rawMaterialId, qtyDispatched);
 
-      await tx.insert(stockTransfers).values({ id, fromWarehouseId, toWarehouseId, rawMaterialId, qtyDispatched, dispatchedById: actor.id, requisitionLineId });
+      await tx.insert(stockTransfers).values({ id, fromWarehouseId, toWarehouseId, rawMaterialId, qtyDispatched, dispatchedById: actor.id, requisitionLineId, indentId, indentLineId });
       for (const allocation of allocations) {
         await tx.insert(batchTransferAllocations).values({ id: randomUUID(), transferId: id, batchId: allocation.batchId, originBatchId: allocation.originBatchId, batchNo: allocation.batchNo, expiryDate: allocation.expiryDate, expiryStatus: allocation.expiryStatus, qtyDispatched: allocation.qty, unitCostTsh: allocation.unitCostTsh, actorId: actor.id });
       }

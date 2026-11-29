@@ -2,7 +2,15 @@ import { HttpError } from "./permissions";
 
 export const BRANCH_CONCEPTS = ["FAST_FOOD", "CONVENTIONAL"] as const;
 export type BranchConcept = (typeof BRANCH_CONCEPTS)[number];
-export const ORDER_CHANNELS = ["DINE_IN", "TAKEAWAY", "SWIGGY", "ZOMATO"] as const;
+// Nov 2026 (real-use audit): SWIGGY/ZOMATO are India-only food-delivery
+// aggregators and never operated in Tanzania — kept here ONLY so any
+// historical demo/test order using them still validates; never offered as
+// a channel choice for a NEW order (see pos/page-content.tsx's Channel
+// select and legacy-demos.tsx's AggregatorPanel, which only list the 4
+// Tanzania channels below). Piki, Bolt Food, Selcom Duka (duka.direct) and
+// Kukurico are the real aggregators actually operating in Tanzania as of
+// Nov 2026 (Uber Eats exited the country in Jan 2026).
+export const ORDER_CHANNELS = ["DINE_IN", "TAKEAWAY", "SWIGGY", "ZOMATO", "PIKI", "BOLT_FOOD", "SELCOM_DUKA", "KUKURICO"] as const;
 export type OrderChannel = (typeof ORDER_CHANNELS)[number];
 export const PRODUCTION_STATIONS = ["KITCHEN", "BAR"] as const;
 export type ProductionStation = (typeof PRODUCTION_STATIONS)[number];

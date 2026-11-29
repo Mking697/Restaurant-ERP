@@ -5,6 +5,7 @@ import { mutate } from "@/lib/server/auth";
 import { api, json } from "@/lib/server/http";
 import { assertModule, branchScope, HttpError } from "@/lib/server/permissions";
 import { lockRecipeBranch } from "@/lib/server/recipe-write";
+import { resyncFastFoodRecipeFromDb } from "@/lib/server/fast-food-sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
       await lockRecipeBranch(tx, row.branchId);
       if (row.lockedByHq && actor.role !== "SUPER_ADMIN") throw new HttpError(403, "This component is HQ-locked");
       await tx.delete(bomRecipes).where(eq(bomRecipes.id, id));
+      await resyncFastFoodRecipeFromDb(tx, row.branchId, row.menuItemId);
     });
     return json({ deleted: true });
   });

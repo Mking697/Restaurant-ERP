@@ -34,7 +34,7 @@ async function harness(options = {}) {
       if (url === '/api/purchase/grns') return { grns: rows };
       if (url === '/api/purchase/orders') return { purchaseOrders: [] };
       if (url === '/api/raw-materials') return { rawMaterials: [] };
-      if (url === '/api/purchase/vendors') return { vendors: [] };
+      if (url === '/api/purchase/vendors' || url.startsWith('/api/purchase/vendors?')) return { vendors: [] };
       return { indents: [] };
     } }, '@/components/toast': { useToast: () => ({ notify: v => notices.push(v), notifyError: v => notices.push(v), ToastHost: 'ToastHost' }) }, '@/components/confirm-dialog': { useConfirm: () => ({ confirm: async () => true, ConfirmHost: 'ConfirmHost' }) }, '@/components/step-indicator': { StepIndicator: 'StepIndicator' }, '@/lib/utils': { formatInr: String },
     'lucide-react': Object.fromEntries(['Plus','Check','X','Upload','PackageCheck','FlaskConical','Trash2'].map(k => [k,k])),

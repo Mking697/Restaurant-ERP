@@ -25,7 +25,13 @@ export const pettyCashEntries = pgTable(
     description: text("description").notNull(), // parsed WhatsApp caption, e.g. "Milk"
     photoUrl: text("photo_url").notNull().default(""),
     waMessageId: text("wa_message_id").notNull().default(""),
-    dailyCapInr: numeric("daily_cap_inr", { precision: 10, scale: 2 }).notNull().default("2000"),
+    // Nov 2026 (real-use audit): default was "2000" (TSh 2,000 ≈ $0.80), a
+    // leftover from this column's INR-era origin — nonsensical as a daily
+    // petty-cash cap for a Tanzania branch now that it's actually enforced
+    // (see assertPettyCashDailyCap below). Bumped to a realistic starting
+    // TSh value; Owner can still raise/lower it per entry if the UI exposes
+    // that later.
+    dailyCapInr: numeric("daily_cap_inr", { precision: 10, scale: 2 }).notNull().default("50000"),
     // Branch's petty cash balance immediately after this entry posted — an
     // append-only running total, not recomputed on every read.
     balanceAfterInr: numeric("balance_after_inr", { precision: 10, scale: 2 }).notNull().default("0"),

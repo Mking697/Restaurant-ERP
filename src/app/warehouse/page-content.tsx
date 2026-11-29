@@ -54,6 +54,8 @@ export default function WarehousePage() {
   const [rawMaterialId, setRawMaterialId] = React.useState("");
   const [qtyDispatched, setQtyDispatched] = React.useState("1");
   const [dispatchBusy, setDispatchBusy] = React.useState(false);
+  const [approvedIndents, setApprovedIndents] = React.useState<{ id: string; branchId: string; lines: { id: string; rawMaterialId: string; qty: string; name: string; unit: string }[] }[]>([]);
+  const [indentLineId, setIndentLineId] = React.useState("");
 
   const [receiveId, setReceiveId] = React.useState("");
   const [qtyReceived, setQtyReceived] = React.useState("");
@@ -112,13 +114,29 @@ export default function WarehousePage() {
   async function dispatchTransfer(e: React.FormEvent) {
     e.preventDefault(); if (!current() || dispatchBusy) return; setDispatchBusy(true); setError("");
     try {
-      await requestJson("/api/stock-transfers", { method: "POST", body: JSON.stringify({ fromWarehouseId, toWarehouseId, rawMaterialId, qtyDispatched }) });
+      await requestJson("/api/stock-transfers", { method: "POST", body: JSON.stringify({ fromWarehouseId, toWarehouseId, rawMaterialId, qtyDispatched, ...(indentLineId ? { indentLineId } : {}) }) });
       if (!current()) return;
-      setDispatchOpen(false); setQtyDispatched("1"); setRawMaterialId(""); setMessage(uiText("Transfer dispatched."));
+      setDispatchOpen(false); setQtyDispatched("1"); setRawMaterialId(""); setIndentLineId(""); setMessage(uiText("Transfer dispatched.", "Transfer dispatch ho gaya."));
       await loadAll();
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Dispatch failed"); }
     finally { if (current()) setDispatchBusy(false); }
   }
+
+  // Nov 2026: optional fulfillment of an approved branch Indent — a raw
+  // material Indent no longer becomes a vendor PO (see Purchase & GRN); this
+  // lists APPROVED indents for the selected destination branch so the
+  // dispatch can be linked to one, letting the indent auto-close once fully
+  // received (src/lib/server/purchase.ts's maybeCloseFulfilledIndent).
+  const destinationBranchId = branchWarehouses.find((w) => w.id === toWarehouseId)?.branchId ?? "";
+  React.useEffect(() => {
+    if (!dispatchOpen || !destinationBranchId) { setApprovedIndents([]); return; }
+    let active = true;
+    requestJson<{ indents: typeof approvedIndents }>(`/api/purchase/orders/approved-indents?branchId=${encodeURIComponent(destinationBranchId)}`)
+      .then((data) => { if (active) setApprovedIndents(data.indents); })
+      .catch(() => { if (active) setApprovedIndents([]); });
+    return () => { active = false; };
+  }, [dispatchOpen, destinationBranchId]);
+  const indentLineChoices = approvedIndents.flatMap((ind) => ind.lines.map((line) => ({ ...line, indentShort: ind.id.slice(0, 8) })));
 
   async function receiveTransfer() {
     if (!receiveId || !current() || receiveBusy) return;
@@ -178,7 +196,7 @@ export default function WarehousePage() {
             </fieldset></form>
           </DialogContent>
         </Dialog>}
-        {allowed && <Dialog open={dispatchOpen && loadedScope === scopeKey} onOpenChange={(v) => { setDispatchOpen(v); if (v) { setError(""); setFromWarehouseId(centralWarehouses[0]?.id ?? ""); setToWarehouseId(myBranchWarehouse?.id ?? ""); setRawMaterialId(materials[0]?.id ?? ""); setQtyDispatched("1"); } }}>
+        {allowed && <Dialog open={dispatchOpen && loadedScope === scopeKey} onOpenChange={(v) => { setDispatchOpen(v); if (v) { setError(""); setFromWarehouseId(centralWarehouses[0]?.id ?? ""); setToWarehouseId(myBranchWarehouse?.id ?? ""); setRawMaterialId(materials[0]?.id ?? ""); setQtyDispatched("1"); setIndentLineId(""); } }}>
           <DialogTrigger asChild><Button size="sm"><Truck className="size-4" /> {uiText("Dispatch Transfer")}</Button></DialogTrigger>
           <DialogContent><DialogHeader><DialogTitle>{uiText("Dispatch Stock Transfer")}</DialogTitle><DialogDescription>{uiText("Central → Branch only. FEFO selects eligible lots and preserves original expiry. Expired / HELD / unknown-expiry stock is blocked. Branch inventory updates on receipt.", "Central → Branch hi. Branch inventory sirf receive confirm hone par update hoti hai.")}</DialogDescription></DialogHeader>
             {!centralWarehouses.length || !branchWarehouses.length ? <p role="alert" className="text-destructive">{uiText("Create a CENTRAL and a BRANCH warehouse first.")}</p> : <form onSubmit={dispatchTransfer}><fieldset disabled={dispatchBusy} className="space-y-3">
@@ -187,6 +205,7 @@ export default function WarehousePage() {
               <label className="block space-y-1 text-xs font-medium"><span>{uiText("To (Branch)")}</span><Select required disabled={!isOwner} value={toWarehouseId} onChange={(e) => setToWarehouseId(e.target.value)}><option value="">{uiText("Select")}</option>{branchWarehouses.map((w) => <option key={w.id} value={w.id}>{w.name} — {branchLabel(w.branchId)}</option>)}</Select></label>
               <label className="block space-y-1 text-xs font-medium"><span>{uiText("Raw material")}</span><Select required value={rawMaterialId} onChange={(e) => setRawMaterialId(e.target.value)}><option value="">{uiText("Select")}</option>{materials.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select></label>
               <label className="block space-y-1 text-xs font-medium"><span>{uiText("Qty dispatched")}</span><Input required type="number" min="0.001" step="0.001" value={qtyDispatched} onChange={(e) => setQtyDispatched(e.target.value)} /></label>
+              {indentLineChoices.length > 0 && <label className="block space-y-1 text-xs font-medium"><span>{uiText("Fulfill approved indent line (optional)", "Approved indent line fulfill karein (optional)")}</span><Select value={indentLineId} onChange={(e) => setIndentLineId(e.target.value)}><option value="">{uiText("Not linked to an indent", "Kisi indent se linked nahi")}</option>{indentLineChoices.map((line) => <option key={line.id} value={line.id}>{line.indentShort} — {line.name} ({line.qty} {line.unit})</option>)}</Select></label>}
               <DialogFooter><Button type="button" variant="outline" onClick={() => setDispatchOpen(false)}>{uiText("Cancel")}</Button><Button type="submit" disabled={!toWarehouseId || !rawMaterialId}>{dispatchBusy ? uiText("Dispatching…") : uiText("Dispatch")}</Button></DialogFooter>
             </fieldset></form>}
           </DialogContent>

@@ -1,4 +1,4 @@
-import { boolean, index, numeric, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, index, numeric, pgEnum, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { rawMaterials } from "./menu";
 import { branches } from "./platform";
 import { users } from "./auth";
@@ -19,6 +19,20 @@ import { users } from "./auth";
 //      is never silently halted. A vendor created AFTER this migration
 //      always starts DRAFT and needs an explicit Owner approval.
 // ---------------------------------------------------------------------------
+// VENDOR SCOPE (Owner-requested, Nov 2026): a vendor is either CENTRAL (bulk
+// raw-material supplier, usable only from the Central Warehouse purchase
+// pipeline, src/lib/server/central-purchase.ts) or STORE (branch-level
+// General Purchase only — non-raw-material items, no Indent required; see
+// parsePoLines' isGeneralPurchase branch in purchase.ts). A branch can never
+// buy raw material directly from a vendor any more — that now only happens
+// via Central Warehouse stock-in + stock-transfer to the branch. Every
+// vendor that existed BEFORE this column was added is backfilled to STORE
+// (the column DEFAULT), same one-time-cutover pattern as vendors.status
+// above; Owner re-scopes any vendor that should actually be CENTRAL via the
+// Vendor Approval panel.
+// ---------------------------------------------------------------------------
+export const vendorScopeEnum = pgEnum("vendor_scope", ["CENTRAL", "STORE"]);
+
 export const vendors = pgTable("vendors", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
@@ -29,6 +43,7 @@ export const vendors = pgTable("vendors", {
   status: text("status").$type<"DRAFT" | "APPROVED" | "SUSPENDED">().notNull().default("DRAFT"),
   approvedBranchId: text("approved_branch_id").references(() => branches.id),
   approvedCategory: text("approved_category"),
+  scope: vendorScopeEnum("scope").notNull().default("STORE"),
 });
 
 // Append-only review history — every approve/suspend action, who, when and

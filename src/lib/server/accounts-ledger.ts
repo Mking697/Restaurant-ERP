@@ -332,13 +332,14 @@ export async function postVendorReturnSettledJournal(tx: Executor, actor: Identi
  * money a customer actually pays at the counter. Previously this never
  * touched the General Ledger at all (Sales Revenue/Cash/Bank were only ever
  * posted to by the separate, manually-entered Aggregator Recon tab for
- * Swiggy/Zomato), so the Balance Sheet silently excluded all dine-in/
+ * Piki/Bolt Food/Selcom Duka/Kukurico), so the Balance Sheet silently excluded all dine-in/
  * takeaway income. Posted once per order id, at the exact moment the order
  * becomes PAID (createPosOrder's PAYMENT_FIRST flow, or settlePosOrder) —
  * see pos-orders.ts.
  *
- * Deliberately SKIPPED for tenderType SWIGGY/ZOMATO: those orders' real
- * revenue (net of commission/ads/refund penalty) is already booked by
+ * Deliberately SKIPPED for an aggregator tenderType (Piki/Bolt Food/
+ * Selcom Duka/Kukurico, or a legacy SWIGGY/ZOMATO order): those orders'
+ * real revenue (net of commission/ads/refund penalty) is already booked by
  * postAggregatorJournal when Accounts manually reconciles the aggregator
  * settlement — posting here too would double-count the same sale.
  *
@@ -351,8 +352,25 @@ export async function postVendorReturnSettledJournal(tx: Executor, actor: Identi
  * drawer — matching the existing shift cash-reconciliation convention
  * (shifts.ts/shift-summary.ts only ever expect CASH tenders in the
  * drawer). */
-export async function postPosSaleJournal(tx: Executor, actor: Identity, order: { id: string; branchId: string; tenderType: string; subtotal: string; taxAmount: string }) {
-  if (order.tenderType === "SWIGGY" || order.tenderType === "ZOMATO") return null;
+// Nov 2026 (Bill-Split): `splitTenders`, when given (2+ rows, order.tenderType
+// === "SPLIT"), is the real captured payment breakdown for this order. The
+// debit side is split proportionally between Cash (1000) and Bank (1020) by
+// the ACTUAL cash:non-cash ratio of what was collected, while the credit
+// side (Revenue 4000 / VAT Payable 2100) is untouched — so the four legs
+// below still net to exactly Debit Cash+Bank = Credit Revenue+VAT, just
+// spread realistically across both asset accounts instead of all-or-nothing
+// on one. Omitted (every normal, non-split sale) this behaves exactly as
+// before — two legs, one account, zero behavior change.
+// Nov 2026: shared by postPosSaleJournal/postPosSaleVoidJournal below (see
+// AGGREGATOR_CHANNELS/LEGACY_AGGREGATOR_CHANNELS further down this file —
+// referencing a later-declared module const from here is safe: this
+// function only ever runs at request time, long after the whole module has
+// finished evaluating).
+function isAggregatorTenderType(tenderType: string): boolean {
+  return (AGGREGATOR_CHANNELS as readonly string[]).includes(tenderType) || (LEGACY_AGGREGATOR_CHANNELS as readonly string[]).includes(tenderType);
+}
+export async function postPosSaleJournal(tx: Executor, actor: Identity, order: { id: string; branchId: string; tenderType: string; subtotal: string; taxAmount: string }, splitTenders?: { tenderType: string; amount: string }[]) {
+  if (isAggregatorTenderType(order.tenderType)) return null;
   // Fail-safe by design, unlike every other posting function in this file:
   // a POS sale happens dozens of times a minute from Cashier/Waiter devices
   // and must NEVER be blocked by a General Ledger concern (e.g. the chart
@@ -365,11 +383,24 @@ export async function postPosSaleJournal(tx: Executor, actor: Identity, order: {
   // retroactively for sales made before seeding or during an outage.
   try {
     const byCode = await accountsByCode(tx);
-    const debit = requireAccount(byCode, order.tenderType === "CASH" ? "1000" : "1020");
     const revenue = requireAccount(byCode, "4000"), vatPayable = requireAccount(byCode, "2100");
-    const net = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale revenue", debitAccountId: debit, creditAccountId: revenue, amount: order.subtotal, referenceType: "POS_SALE", referenceId: order.id, leg: 0, createdById: actor.id });
-    const vat = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale VAT collected", debitAccountId: debit, creditAccountId: vatPayable, amount: order.taxAmount, referenceType: "POS_SALE", referenceId: order.id, leg: 1, createdById: actor.id });
-    return { net, vat };
+    if (!splitTenders || splitTenders.length <= 1) {
+      const debit = requireAccount(byCode, order.tenderType === "CASH" ? "1000" : "1020");
+      const net = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale revenue", debitAccountId: debit, creditAccountId: revenue, amount: order.subtotal, referenceType: "POS_SALE", referenceId: order.id, leg: 0, createdById: actor.id });
+      const vat = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale VAT collected", debitAccountId: debit, creditAccountId: vatPayable, amount: order.taxAmount, referenceType: "POS_SALE", referenceId: order.id, leg: 1, createdById: actor.id });
+      return { net, vat };
+    }
+    const cash = requireAccount(byCode, "1000"), bank = requireAccount(byCode, "1020");
+    const totalPaise = paise(order.subtotal) + paise(order.taxAmount);
+    const cashPaise = splitTenders.filter(t => t.tenderType === "CASH").reduce((sum, t) => sum + paise(t.amount), 0n);
+    const subtotalPaise = paise(order.subtotal), taxPaise = paise(order.taxAmount);
+    const cashSubtotalPaise = totalPaise === 0n ? 0n : (subtotalPaise * cashPaise) / totalPaise;
+    const cashTaxPaise = totalPaise === 0n ? 0n : (taxPaise * cashPaise) / totalPaise;
+    const netCash = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale revenue (cash portion of split)", debitAccountId: cash, creditAccountId: revenue, amount: decimal(cashSubtotalPaise), referenceType: "POS_SALE", referenceId: order.id, leg: 0, createdById: actor.id });
+    const netBank = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale revenue (non-cash portion of split)", debitAccountId: bank, creditAccountId: revenue, amount: decimal(subtotalPaise - cashSubtotalPaise), referenceType: "POS_SALE", referenceId: order.id, leg: 1, createdById: actor.id });
+    const vatCash = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale VAT collected (cash portion of split)", debitAccountId: cash, creditAccountId: vatPayable, amount: decimal(cashTaxPaise), referenceType: "POS_SALE", referenceId: order.id, leg: 2, createdById: actor.id });
+    const vatBank = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale VAT collected (non-cash portion of split)", debitAccountId: bank, creditAccountId: vatPayable, amount: decimal(taxPaise - cashTaxPaise), referenceType: "POS_SALE", referenceId: order.id, leg: 3, createdById: actor.id });
+    return { net: netCash ?? netBank, vat: vatCash ?? vatBank };
   } catch (err) {
     console.error(`postPosSaleJournal skipped for order ${order.id}:`, err instanceof Error ? err.message : err);
     return null;
@@ -388,20 +419,33 @@ export async function postPosSaleJournal(tx: Executor, actor: Identity, order: {
  * this, a voided sale would permanently overstate Sales Revenue, VAT
  * Payable and Cash/Bank on the Balance Sheet forever.
  *
- * Same SWIGGY/ZOMATO skip and fail-safe try/catch convention as
+ * Same aggregator-tender skip and fail-safe try/catch convention as
  * postPosSaleJournal (a void must never be blocked by a General Ledger
  * concern — the void itself, restock/waste and the reversal audit record
  * always complete regardless; a swallowed failure here is logged, not
  * silently invisible). */
-export async function postPosSaleVoidJournal(tx: Executor, actor: Identity, order: { id: string; branchId: string; tenderType: string; subtotal: string; taxAmount: string }) {
-  if (order.tenderType === "SWIGGY" || order.tenderType === "ZOMATO") return null;
+export async function postPosSaleVoidJournal(tx: Executor, actor: Identity, order: { id: string; branchId: string; tenderType: string; subtotal: string; taxAmount: string }, splitTenders?: { tenderType: string; amount: string }[]) {
+  if (isAggregatorTenderType(order.tenderType)) return null;
   try {
     const byCode = await accountsByCode(tx);
-    const cashOrBank = requireAccount(byCode, order.tenderType === "CASH" ? "1000" : "1020");
     const revenue = requireAccount(byCode, "4000"), vatPayable = requireAccount(byCode, "2100");
-    const net = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale reversed (void)", debitAccountId: revenue, creditAccountId: cashOrBank, amount: order.subtotal, referenceType: "POS_SALE_VOID", referenceId: order.id, leg: 0, createdById: actor.id });
-    const vat = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale VAT reversed (void)", debitAccountId: vatPayable, creditAccountId: cashOrBank, amount: order.taxAmount, referenceType: "POS_SALE_VOID", referenceId: order.id, leg: 1, createdById: actor.id });
-    return { net, vat };
+    if (!splitTenders || splitTenders.length <= 1) {
+      const cashOrBank = requireAccount(byCode, order.tenderType === "CASH" ? "1000" : "1020");
+      const net = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale reversed (void)", debitAccountId: revenue, creditAccountId: cashOrBank, amount: order.subtotal, referenceType: "POS_SALE_VOID", referenceId: order.id, leg: 0, createdById: actor.id });
+      const vat = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale VAT reversed (void)", debitAccountId: vatPayable, creditAccountId: cashOrBank, amount: order.taxAmount, referenceType: "POS_SALE_VOID", referenceId: order.id, leg: 1, createdById: actor.id });
+      return { net, vat };
+    }
+    const cash = requireAccount(byCode, "1000"), bank = requireAccount(byCode, "1020");
+    const totalPaise = paise(order.subtotal) + paise(order.taxAmount);
+    const cashPaise = splitTenders.filter(t => t.tenderType === "CASH").reduce((sum, t) => sum + paise(t.amount), 0n);
+    const subtotalPaise = paise(order.subtotal), taxPaise = paise(order.taxAmount);
+    const cashSubtotalPaise = totalPaise === 0n ? 0n : (subtotalPaise * cashPaise) / totalPaise;
+    const cashTaxPaise = totalPaise === 0n ? 0n : (taxPaise * cashPaise) / totalPaise;
+    const netCash = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale revenue reversed (void, cash portion of split)", debitAccountId: revenue, creditAccountId: cash, amount: decimal(cashSubtotalPaise), referenceType: "POS_SALE_VOID", referenceId: order.id, leg: 0, createdById: actor.id });
+    const netBank = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale revenue reversed (void, non-cash portion of split)", debitAccountId: revenue, creditAccountId: bank, amount: decimal(subtotalPaise - cashSubtotalPaise), referenceType: "POS_SALE_VOID", referenceId: order.id, leg: 1, createdById: actor.id });
+    const vatCash = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale VAT reversed (void, cash portion of split)", debitAccountId: vatPayable, creditAccountId: cash, amount: decimal(cashTaxPaise), referenceType: "POS_SALE_VOID", referenceId: order.id, leg: 2, createdById: actor.id });
+    const vatBank = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale VAT reversed (void, non-cash portion of split)", debitAccountId: vatPayable, creditAccountId: bank, amount: decimal(taxPaise - cashTaxPaise), referenceType: "POS_SALE_VOID", referenceId: order.id, leg: 3, createdById: actor.id });
+    return { net: netCash ?? netBank, vat: vatCash ?? vatBank };
   } catch (err) {
     console.error(`postPosSaleVoidJournal skipped for order ${order.id}:`, err instanceof Error ? err.message : err);
     return null;
@@ -494,10 +538,17 @@ export function pettyCashWindow(branchId: string | null, range: { start: Date; e
 }
 
 // ---------------------------------------------------------------------------
-// Aggregator (Swiggy/Zomato) Recon
+// Aggregator (Piki / Bolt Food / Selcom Duka / Kukurico) Recon
 // ---------------------------------------------------------------------------
 
-export const AGGREGATOR_CHANNELS = ["SWIGGY", "ZOMATO"] as const;
+// Nov 2026 (real-use audit): SWIGGY/ZOMATO are India-only and never operated
+// in Tanzania; kept out of the NEW-entry allowlist below (a fresh settlement
+// can only log one of the 4 real Tanzania aggregators) but the GL skip-check
+// below (postPosSaleJournal/postPosSaleVoidJournal) still recognizes them so
+// any pre-existing historical SWIGGY/ZOMATO order keeps behaving exactly as
+// it always did.
+export const AGGREGATOR_CHANNELS = ["PIKI", "BOLT_FOOD", "SELCOM_DUKA", "KUKURICO"] as const;
+export const LEGACY_AGGREGATOR_CHANNELS = ["SWIGGY", "ZOMATO"] as const;
 export const aggregatorColumns = {
   id: aggregatorOrders.id, branchId: aggregatorOrders.branchId, channel: aggregatorOrders.channel,
   orderValue: aggregatorOrders.orderValue, commissionAmount: aggregatorOrders.commissionAmount,
@@ -514,7 +565,7 @@ export function parseAggregatorInput(input: Record<string, unknown>) {
   const adsAmount = money(input.adsAmount, "adsAmount", "0.00");
   const refundPenalty = money(input.refundPenalty, "refundPenalty", "0.00");
   const orderDate = ledgerDate(input.orderDate);
-  return { branchId, channel: input.channel as "SWIGGY" | "ZOMATO", orderValue, commissionAmount, adsAmount, refundPenalty, orderDate };
+  return { branchId, channel: input.channel as "PIKI" | "BOLT_FOOD" | "SELCOM_DUKA" | "KUKURICO", orderValue, commissionAmount, adsAmount, refundPenalty, orderDate };
 }
 /** netPayout is ALWAYS server-computed from the other 4 fields — a client-sent
  * netPayout is never trusted/accepted (it isn't even in the field allowlist). */

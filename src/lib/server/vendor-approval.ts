@@ -54,13 +54,29 @@ export async function listVendorReviewEvents(tx: Executor, vendorId: string) {
 // for a concurrent suspension to land in. categories is empty for a
 // general purchase (no raw-material category to restrict against — only
 // the branch scope applies there).
-export async function assertVendorEligible(tx: Executor, vendorId: string, branchId: string, categories: string[]) {
+//
+// Nov 2026 vendor-scope split: every branch-level PO (general purchase —
+// raw-material indent purchasing at branch level is being retired in favour
+// of Central Warehouse stock-in + transfer) must use a STORE-scope vendor;
+// only the Central Purchase pipeline may use a CENTRAL-scope vendor. This
+// is enforced here, inside the same locked transaction, same as status.
+export async function assertVendorEligible(tx: Executor, vendorId: string, branchId: string, categories: string[], expectedScope: "CENTRAL" | "STORE" = "STORE") {
   const [vendor] = await tx.select().from(vendors).where(eq(vendors.id, vendorId)).limit(1);
   if (!vendor) throw new HttpError(400, "Vendor not found");
   if (vendor.status !== "APPROVED") throw new HttpError(409, `Vendor "${vendor.name}" is ${vendor.status}, not approved for purchasing`);
+  if (vendor.scope !== expectedScope) throw new HttpError(409, `Vendor "${vendor.name}" is scoped ${vendor.scope}, not usable for a ${expectedScope} purchase`);
   if (vendor.approvedBranchId && vendor.approvedBranchId !== branchId) throw new HttpError(409, `Vendor "${vendor.name}" is not approved for this branch`);
   if (vendor.approvedCategory) {
     const mismatched = categories.filter((c) => c !== vendor.approvedCategory);
     if (mismatched.length) throw new HttpError(409, `Vendor "${vendor.name}" is only approved for category "${vendor.approvedCategory}", not ${mismatched.join(", ")}`);
   }
+}
+
+// Central Purchase pipeline variant — no branch/category scope (central
+// warehouse purchasing is not branch-scoped), but same status+scope gate.
+export async function assertCentralVendorEligible(tx: Executor, vendorId: string) {
+  const [vendor] = await tx.select().from(vendors).where(eq(vendors.id, vendorId)).limit(1);
+  if (!vendor) throw new HttpError(400, "Vendor not found");
+  if (vendor.status !== "APPROVED") throw new HttpError(409, `Vendor "${vendor.name}" is ${vendor.status}, not approved for purchasing`);
+  if (vendor.scope !== "CENTRAL") throw new HttpError(409, `Vendor "${vendor.name}" is scoped STORE, not usable for a Central Warehouse purchase`);
 }

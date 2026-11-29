@@ -124,7 +124,7 @@ async function run() {
   pass('replaying payroll finalize for an already-finalized month never double-posts its journal entry');
 
   // --- Event 5: Aggregator settlement -> Debit Bank (net) + Debit Other Expense (fees), Credit Sales Revenue (gross), two balanced legs ---
-  const order1 = (await request('/api/accounts/aggregator-orders', recon.cookie, 'POST', { branchId: a, channel: 'SWIGGY', orderValue: '500.00', commissionAmount: '75.00', adsAmount: '10.00', refundPenalty: '5.00', orderDate: '2024-02-15' }, 201)).order;
+  const order1 = (await request('/api/accounts/aggregator-orders', recon.cookie, 'POST', { branchId: a, channel: 'PIKI', orderValue: '500.00', commissionAmount: '75.00', adsAmount: '10.00', refundPenalty: '5.00', orderDate: '2024-02-15' }, 201)).order;
   assert.equal(order1.netPayout, '410.00');
   journalEntryIds.push(...(await journalRows('AGGREGATOR_ORDER', order1.id)).map(r => r.id));
   rows = await journalRows('AGGREGATOR_ORDER', order1.id);
@@ -135,7 +135,7 @@ async function run() {
   assert.equal(debitTotal, '500.00'); // == order1.orderValue, debit totals equal credit totals for the whole event
   pass('aggregator settlement posts Debit Bank (net) + Debit Other Expense (commission+ads+refund) = Credit Sales Revenue (gross), balanced');
 
-  const order2 = (await request('/api/accounts/aggregator-orders', recon.cookie, 'POST', { branchId: a, channel: 'ZOMATO', orderValue: '300.00', orderDate: '2024-02-20' }, 201)).order;
+  const order2 = (await request('/api/accounts/aggregator-orders', recon.cookie, 'POST', { branchId: a, channel: 'BOLT_FOOD', orderValue: '300.00', orderDate: '2024-02-20' }, 201)).order;
   journalEntryIds.push(...(await journalRows('AGGREGATOR_ORDER', order2.id)).map(r => r.id));
   rows = await journalRows('AGGREGATOR_ORDER', order2.id);
   assert.equal(rows.length, 1, 'a zero-fee settlement must not post a meaningless 0.00 second leg'); // no commission/ads/refund -> no leg 1

@@ -8,6 +8,7 @@ import { assertModule, branchScope, HttpError } from "@/lib/server/permissions";
 import { assertAcyclicInsert, buildRecipeIndex, parseBomRow, type BomRow } from "@/lib/server/bom";
 import { lockRecipeBranch, replaceRecipe } from "@/lib/server/recipe-write";
 import { productionStation } from "@/lib/server/pos-order-policy";
+import { resyncFastFoodRecipeFromDb, fanOutMenuItemToFastFoodSiblings } from "@/lib/server/fast-food-sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,6 +52,7 @@ export async function PUT(request: Request) {
       await lockRecipeBranch(tx, branchId);
       const rows = await replaceRecipe(tx, actor, branchId, item.id, input.components);
       await tx.update(menuItems).set({ productionStation: productionStation(input.productionStation ?? item.productionStation) }).where(eq(menuItems.id, item.id));
+      await fanOutMenuItemToFastFoodSiblings(tx, branchId, item.id);
       return rows;
     });
     return json({ bomRecipes: rows });
@@ -120,6 +122,7 @@ export async function POST(request: Request) {
         qtyPerUnit: input.qtyPerUnit,
         lockedByHq,
       });
+      await resyncFastFoodRecipeFromDb(tx, branchId, input.menuItemId);
       const [created] = await tx.select(columns).from(bomRecipes).where(eq(bomRecipes.id, id));
       return created;
     });

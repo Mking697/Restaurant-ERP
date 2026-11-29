@@ -57,7 +57,7 @@ export function ShiftSummaryPanel({ branchId, allowed, refreshToken }: Props) {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{uiText("Cash collected")}</p><p className="font-semibold">{formatInr(Number(data.collectedTenders.cash))}</p></div>
           <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{uiText("Card collected")}</p><p className="font-semibold">{formatInr(Number(data.collectedTenders.card))}</p></div>
-          <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{uiText("UPI collected")}</p><p className="font-semibold">{formatInr(Number(data.collectedTenders.upi))}</p></div>
+          <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{uiText("Mobile Money collected")}</p><p className="font-semibold">{formatInr(Number(data.collectedTenders.upi))}</p></div>
           <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{uiText("Other collected")}</p><p className="font-semibold">{formatInr(Number(data.collectedTenders.other))}</p></div>
         </div>
         <p className="text-sm">{uiText("Completed/paid orders this run:")} {data.completed.count} — {uiText("visible total")} {formatInr(Number(data.completed.visibleTotal))}{data.completed.actualTotal !== undefined && <> ({uiText("actual")} {formatInr(Number(data.completed.actualTotal))}{data.completed.privateTotal !== undefined && Number(data.completed.privateTotal) > 0 && <>, {uiText("owner-only")} {formatInr(Number(data.completed.privateTotal))}</>})</>}</p>

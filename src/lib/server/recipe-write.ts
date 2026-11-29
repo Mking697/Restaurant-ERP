@@ -4,6 +4,7 @@ import { bomRecipes, menuItems, rawMaterials } from "@/db/schema/menu";
 import type { Executor } from "./auth";
 import { assertAcyclicInsert, buildRecipeIndex, parseComponents, type BomRow } from "./bom";
 import { HttpError, type Identity } from "./permissions";
+import { fanOutRecipeToFastFoodSiblings } from "./fast-food-sync";
 
 export const OUTPUT_UNITS = ["portion", "kg", "g", "ltr", "ml", "pcs"] as const;
 
@@ -41,5 +42,6 @@ export async function replaceRecipe(tx: Executor, actor: Identity, branchId: str
   for (const row of replacement) if (row.componentMenuItemId) assertAcyclicInsert(menuItemId, row.componentMenuItemId, graph);
   await tx.delete(bomRecipes).where(and(eq(bomRecipes.branchId, branchId), eq(bomRecipes.menuItemId, menuItemId)));
   await tx.insert(bomRecipes).values(replacement);
+  await fanOutRecipeToFastFoodSiblings(tx, branchId, menuItemId, replacement.map((row) => ({ componentType: row.componentType, rawMaterialId: row.rawMaterialId, componentMenuItemId: row.componentMenuItemId, qtyPerUnit: row.qtyPerUnit, lockedByHq: row.lockedByHq })));
   return replacement;
 }

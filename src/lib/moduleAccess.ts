@@ -22,7 +22,7 @@ export const MODULE_KEYS = [
   "OFFICIAL_SALES_REPORTS", // unfiltered official VAT/accounting sales exports; not operational visibility
   "CASH_DROP", // blind cash drop entry
   "PETTY_CASH", // petty cash ledger
-  "AGGREGATOR_RECON", // Swiggy/Zomato reconciliation
+  "AGGREGATOR_RECON", // Aggregator (Piki/Bolt Food/Selcom Duka/Kukurico) reconciliation
   "MIS_PERFORMANCE", // MIS score leaderboard
   "REPORTS", // reports module
   "HO_STOCK_REVIEW", // HO receipt/shortage/EOD submission review queue

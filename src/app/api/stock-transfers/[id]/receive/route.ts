@@ -10,6 +10,7 @@ import { decimal, MAX_QUANTITY, quantity } from "@/lib/server/production-quantit
 import { creditLocatedBatch } from "@/lib/server/stock-batches";
 import { transferReceiptInput } from "@/lib/server/batch-policy";
 import { postCentralStockReceiveJournal } from "@/lib/server/accounts-ledger";
+import { maybeCloseFulfilledIndent } from "@/lib/server/purchase";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -98,6 +99,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         .update(stockTransfers)
         .set({ status: "RECEIVED", qtyReceived: parsed.qtyReceived, receivedById: actor.id, receivedAt: new Date() })
         .where(eq(stockTransfers.id, id));
+      if (transfer.indentId) await maybeCloseFulfilledIndent(tx, transfer.indentId);
       if (from?.type === "CENTRAL" && acceptedValueNumerator > 0n) {
         const valueCenti = (acceptedValueNumerator + 50000n) / 100000n;
         const acceptedValueTsh = `${valueCenti / 100n}.${(valueCenti % 100n).toString().padStart(2, "0")}`;

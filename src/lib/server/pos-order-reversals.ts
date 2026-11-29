@@ -75,7 +75,8 @@ export async function voidPosOrder(tx: Executor, actor: Identity, orderId: strin
   }
   if (!["PAID", "COMPLETED"].includes(order.status)) throw new HttpError(409, "Only a PAID or COMPLETED order can be voided here; an OPEN order uses the existing cancel action");
 
-  const [payment] = await tx.select().from(posPayments).where(eq(posPayments.orderId, orderId)).limit(1);
+  const payments = await tx.select().from(posPayments).where(eq(posPayments.orderId, orderId));
+  const payment = payments[0];
   const [receipt] = await tx.select().from(posReceipts).where(eq(posReceipts.orderId, orderId)).limit(1);
   const [final] = await tx.select().from(posDocuments).where(and(eq(posDocuments.orderId, orderId), eq(posDocuments.kind, "FINAL"))).limit(1);
 
@@ -127,7 +128,7 @@ export async function voidPosOrder(tx: Executor, actor: Identity, orderId: strin
   const [updated] = await tx.update(posOrders).set({ status: "VOIDED", voidReason: reason, voidedAt: new Date(), revision: order.revision + 1 }).where(and(eq(posOrders.id, orderId), eq(posOrders.revision, order.revision), eq(posOrders.status, order.status))).returning();
   if (!updated) throw new HttpError(409, "Order changed concurrently; reload and retry");
 
-  if (order.tenderType) await postPosSaleVoidJournal(tx, actor, { id: orderId, branchId: order.branchId, tenderType: order.tenderType, subtotal: order.subtotal, taxAmount: order.taxAmount });
+  if (order.tenderType) await postPosSaleVoidJournal(tx, actor, { id: orderId, branchId: order.branchId, tenderType: order.tenderType, subtotal: order.subtotal, taxAmount: order.taxAmount }, order.tenderType === 'SPLIT' ? payments : undefined);
   // Nov 2026 (review finding): reverseEarnForOrder already existed (GAP-039)
   // as a standalone, independently-callable primitive with its own manual
   // API route, but was never actually wired into the real void flow — a
@@ -137,10 +138,11 @@ export async function voidPosOrder(tx: Executor, actor: Identity, orderId: strin
   // order (see reverseEarnForOrder's own doc comment) — safe to always call.
   await reverseEarnForOrder(tx, actor, order.branchId, orderId);
 
+  const refundLiabilityAmount = payments.length ? payments.reduce((sum, p) => (Number(sum) + Number(p.amount)).toFixed(2), '0.00') : null;
   const [reversal] = await tx.insert(posOrderReversals).values({
     id: randomUUID(), orderId, branchId: order.branchId, reason, actorId: actor.id, actorName: actor.name,
     priorStatus: order.status as "PAID" | "COMPLETED", paymentId: payment?.id ?? null, receiptId: receipt?.id ?? null, finalDocumentId: final?.id ?? null,
-    cogsAmountAtVoid: order.cogsAmount, refundLiabilityAmount: payment?.amount ?? null,
+    cogsAmountAtVoid: order.cogsAmount, refundLiabilityAmount,
     restockedLines: restockable.map(toLineDTO), wastedLines: wasted.map(toLineDTO),
   }).returning();
 

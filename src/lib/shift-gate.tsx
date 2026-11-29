@@ -109,7 +109,7 @@ function HandoverGateContent({ branchId, pendingHandover, onAccepted, children, 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{t("Cash", "Cash")}</p><p className="break-words text-lg font-semibold">{formatInr(Number(pendingHandover.cashAmount))}</p></div>
           <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{t("Card", "Card")}</p><p className="break-words text-lg font-semibold">{formatInr(Number(pendingHandover.cardAmount))}</p></div>
-          <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{t("UPI", "UPI")}</p><p className="break-words text-lg font-semibold">{formatInr(Number(pendingHandover.upiAmount))}</p></div>
+          <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{t("Mobile Money", "Mobile Money")}</p><p className="break-words text-lg font-semibold">{formatInr(Number(pendingHandover.upiAmount))}</p></div>
           <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{t("Other", "Other")}</p><p className="break-words text-lg font-semibold">{formatInr(Number(pendingHandover.otherAmount))}</p></div>
         </div>
         {error && <p role="alert" className="text-destructive">{t(error)}</p>}

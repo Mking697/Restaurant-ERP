@@ -70,7 +70,7 @@ function PerformanceScope({ selected }: { selected: string }) {
 
   async function computeNow() {
     await action.run(async () => {
-      if (!window) throw new Error("Select 1–31 inclusive IST days");
+      if (!window) throw new Error("Select 1–31 inclusive EAT days");
       await post("/api/mis/compute", { ...(branchId ? { branchId } : {}), ...window });
       await resource.reload();
     }, uiText("MIS scores computed for the selected period.", "Selected period ke liye MIS scores compute ho gaye."));
@@ -119,10 +119,10 @@ function PerformanceScope({ selected }: { selected: string }) {
           <CardDescription>{uiText("A branch with zero real rows for every component in this window is skipped, not scored at 0% or 100%.", "Jis branch ke is window mein har component ke liye zero real rows hain use skip kiya jata hai, 0% ya 100% nahi diya jata.")}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap items-end gap-3">
-          <Field label={uiText("Period start (IST, inclusive)")}>
+          <Field label={uiText("Period start (EAT, inclusive)")}>
             <Input type="date" disabled={action.busy} value={periodStart} onChange={(e) => setPeriodStart(e.target.value)} max={periodEnd} />
           </Field>
-          <Field label={uiText("Period end (IST, inclusive)")}>
+          <Field label={uiText("Period end (EAT, inclusive)")}>
             <Input type="date" disabled={action.busy} value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} min={periodStart} max={today} />
           </Field>
           {canCompute && (

@@ -20,7 +20,7 @@ const pettyUser = { id: 'petty-user', role: 'ACCOUNTANT', branchId: 'branch-a', 
 const reconUser = { id: 'recon-user', role: 'ACCOUNTANT', branchId: 'branch-a', moduleAccess: ['AGGREGATOR_RECON'] };
 const denied = { id: 'denied-user', role: 'CASHIER', branchId: 'branch-a', moduleAccess: [] };
 const pettyInput = () => ({ branchId: 'branch-a', entryType: 'OUT', amount: '250.00', description: 'Milk and cleaning supplies', photoUrl: '' });
-const aggInput = () => ({ branchId: 'branch-a', channel: 'SWIGGY', orderValue: '500.00', commissionAmount: '75.00', adsAmount: '10.00', refundPenalty: '0.00', orderDate: '2024-02-15' });
+const aggInput = () => ({ branchId: 'branch-a', channel: 'PIKI', orderValue: '500.00', commissionAmount: '75.00', adsAmount: '10.00', refundPenalty: '0.00', orderDate: '2024-02-15' });
 
 test('ledgerMonth/ledgerDate parse real calendar values and reject invalid ones', () => {
   const { ledgerMonth, ledgerDate } = load();
@@ -48,11 +48,11 @@ test('petty cash input is allowlisted, requires positive amount and a real entry
 test('aggregator input is allowlisted, server never trusts a client netPayout field', () => {
   const { parseAggregatorInput, AGGREGATOR_CHANNELS } = load();
   const value = parseAggregatorInput(aggInput());
-  assert.deepEqual(AGGREGATOR_CHANNELS, ['SWIGGY', 'ZOMATO']);
-  assert.equal(value.channel, 'SWIGGY'); assert.equal(value.orderValue, '500.00');
+  assert.deepEqual(AGGREGATOR_CHANNELS, ['PIKI', 'BOLT_FOOD', 'SELCOM_DUKA', 'KUKURICO']);
+  assert.equal(value.channel, 'PIKI'); assert.equal(value.orderValue, '500.00');
   assert.throws(() => parseAggregatorInput({ ...aggInput(), netPayout: '999.00' }), { status: 400 });
   for (const patch of [{ channel: 'UBER_EATS' }, { orderValue: '0' }, { orderValue: '-1' }, { orderDate: '2024-13-01' }]) assert.throws(() => parseAggregatorInput({ ...aggInput(), ...patch }), { status: 400 });
-  const minimal = parseAggregatorInput({ branchId: 'branch-a', channel: 'ZOMATO', orderValue: '100.00', orderDate: '2024-02-15' });
+  const minimal = parseAggregatorInput({ branchId: 'branch-a', channel: 'BOLT_FOOD', orderValue: '100.00', orderDate: '2024-02-15' });
   assert.equal(minimal.commissionAmount, '0.00'); assert.equal(minimal.adsAmount, '0.00'); assert.equal(minimal.refundPenalty, '0.00');
 });
 test('postPettyCashEntry derives balance from the sum of real rows and rejects a negative result', async () => {

@@ -18,8 +18,13 @@ export function assertAnyModule(user: Identity, keys: ModuleKey[]) { if (!keys.s
 export function assertUserAdmin(user: Identity) {
   if (user.role !== "SUPER_ADMIN" && user.role !== "BRANCH_MANAGER") throw new HttpError(403, "User administration required");
 }
+// CENTRAL_STORE_MGR's own branchId is always null (same convention as
+// SUPER_ADMIN — see assertCentralStoreAccess's comment) and the role exists
+// specifically to operate across every branch (Central Purchase, Indent
+// approval, warehouse dispatch) — treated the same as SUPER_ADMIN here so
+// it is never wrongly branch-scoped to a branch it doesn't have.
 export function branchScope(user: Identity, requested?: string | null): string | null {
-  if (user.role === "SUPER_ADMIN") return requested || null;
+  if (user.role === "SUPER_ADMIN" || user.role === "CENTRAL_STORE_MGR") return requested || null;
   if (!user.branchId) throw new HttpError(403, "Branch membership required");
   if (requested && requested !== user.branchId) throw new HttpError(403, "Branch access denied");
   return user.branchId;

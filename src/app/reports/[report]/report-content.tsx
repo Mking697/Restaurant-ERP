@@ -47,10 +47,10 @@ function ReportView({ slug, branch }: { slug: ReportSlug; branch: string }) {
   return <AppShell activeHref="/reports">
     <PageHeader title={t(def.title)} description={t("Real database rows. Unavailable metrics show — with a reason; recipe costs use current vendor rates, not historical posted COGS.")} />
     <div className="mb-4 flex flex-wrap gap-3">
-      {["food-cost", "aggregator-recon"].includes(slug) ? <label className="text-sm">{t("Month (IST)")}<input className="mt-1 block rounded border bg-background px-3 py-2" aria-label="Month" type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
+      {["food-cost", "aggregator-recon"].includes(slug) ? <label className="text-sm">{t("Month (EAT)")}<input className="mt-1 block rounded border bg-background px-3 py-2" aria-label="Month" type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
       : slug === "sales-trend" ? <label className="text-sm">{t("Days (1–90)")}<input className="mt-1 block rounded border bg-background px-3 py-2" aria-label="Days" type="number" min="1" max="90" value={days} onChange={(e) => setDays(e.target.value)} /></label>
       : slug === "eod-stock" ? <label className="text-sm">{t("Report date (EAT)")}<input className="mt-1 block rounded border bg-background px-3 py-2" aria-label="Report date" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-      : <><label className="text-sm">{t("From (IST)")}<input className="mt-1 block rounded border bg-background px-3 py-2" aria-label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label><label className="text-sm">{t("To (IST, inclusive)")}<input className="mt-1 block rounded border bg-background px-3 py-2" aria-label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label></>}
+      : <><label className="text-sm">{t("From (EAT)")}<input className="mt-1 block rounded border bg-background px-3 py-2" aria-label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label><label className="text-sm">{t("To (EAT, inclusive)")}<input className="mt-1 block rounded border bg-background px-3 py-2" aria-label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label></>}
     </div>
     {slug === "eod-stock" ? <EodStockReportBlock key={`${branch}:${from}`} branch={branch} reportDate={from} /> : <LoadedReport key={period} {...{ slug, branch, month, days, from, to }} />}
   </AppShell>;
@@ -86,12 +86,12 @@ function LoadedReport({ slug, branch, month, days, from, to }: { slug: ReportSlu
         params.set("periodStart", window.periodStart); params.set("periodEnd", window.periodEnd);
         const data = await get<{ scores: Score[] }>("/api/mis/scores");
         next = data.scores.map((r) => ({ Branch: r.branchName, PeriodStart: r.periodStart, PeriodEnd: r.periodEnd, Rank: r.rank, OnTime: r.onTimeCount, Delay: r.delayCount, NotDone: r.notDoneCount, Score: Number(r.totalScore), ComponentsUsed: r.componentsUsed.join(", ") }));
-        messages = ["Historical branch snapshots within the selected IST dates; multiple periods may appear. Rank compares snapshots, not distinct branches. ComponentsUsed lists measured components; weights are re-normalized."];
+        messages = ["Historical branch snapshots within the selected EAT dates; multiple periods may appear. Rank compares snapshots, not distinct branches. ComponentsUsed lists measured components; weights are re-normalized."];
       } else if (slug === "cash-reconciliation") {
         params.set("from", from); params.set("to", to);
         const data = await get<{ rows: { branchName: string; cashierName: string; shiftDate: string; closedAt: string; expectedCashInr: string; countedCashInr: string; shortageExcessInr: string }[] }>("/api/reports/cash-reconciliation");
         next = data.rows.map((r) => ({ Branch: r.branchName, Cashier: r.cashierName, ShiftStart: r.shiftDate, ClosedAt: r.closedAt, ExpectedInr: r.expectedCashInr, CountedInr: r.countedCashInr, VarianceInr: r.shortageExcessInr }));
-        messages = ["Actual stored closing variance includes all physical cash, including Owner-only sales. Filter is the shift closing date (IST)."];
+        messages = ["Actual stored closing variance includes all physical cash, including Owner-only sales. Filter is the shift closing date (EAT)."];
       } else if (slug === "aggregator-recon") {
         params.set("month", month);
         const data = await get<{ orders: { branchId: string; orderDate: string; channel: string; orderValue: string; commissionAmount: string; adsAmount: string; refundPenalty: string; netPayout: string }[] }>("/api/accounts/aggregator-orders");

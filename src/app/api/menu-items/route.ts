@@ -7,6 +7,7 @@ import { api, body, json, numeric, string } from "@/lib/server/http";
 import { assertModule, branchScope, hasModule, HttpError } from "@/lib/server/permissions";
 import { lockRecipeBranch, OUTPUT_UNITS, replaceRecipe } from "@/lib/server/recipe-write";
 import { productionStation } from "@/lib/server/pos-order-policy";
+import { fanOutMenuItemToFastFoodSiblings } from "@/lib/server/fast-food-sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -67,6 +68,7 @@ export async function POST(request: Request) {
       const id = randomUUID();
       await tx.insert(menuItems).values({ id, branchId, name, category, price, productionStation: station, isSemiFg, isSellable, outputUnit });
       if (input.components !== undefined) await replaceRecipe(tx, actor, branchId, id, input.components);
+      else await fanOutMenuItemToFastFoodSiblings(tx, branchId, id);
       const [row] = await tx.select(columns).from(menuItems).where(eq(menuItems.id, id));
       return row;
     });

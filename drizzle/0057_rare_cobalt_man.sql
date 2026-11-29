@@ -1,0 +1,1 @@
+ALTER TABLE "petty_cash_entries" ALTER COLUMN "daily_cap_inr" SET DEFAULT '50000';

@@ -79,7 +79,7 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
   "what": "Sales Trend reads POS sales; MIS reads saved branch snapshots; Food Cost estimates sold-item recipe cost at current vendor rates, not historical posted COGS. Inventory Variance reads recorded counts, Cash Reconciliation actual shift closings, and Aggregator Reconciliation saved settlements. Missing recipes/rates are disclosed; incomplete cost totals stay unavailable. Reports estimates do not connect Accounts P&L revenue/COGS; prime cost is unavailable.",
   "how": [
     "Open a report card and select a permitted branch.",
-    "Set Days, Month (IST), or From/To as offered; review rows, coverage and exclusion reasons.",
+    "Set Days, Month (EAT), or From/To as offered; review rows, coverage and exclusion reasons.",
     "Export CSV downloads displayed real rows; Food Cost also offers branch-summary export."
   ],
   "example": "Example: Food Cost shows sold quantities and current BOM cost where available; missing recipe/rate reasons prevent silently understated branch cost.",
@@ -89,7 +89,7 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
     "what": "Sales Trend real POS sales, MIS saved branch snapshots aur Food Cost sold items ka current recipe/vendor-rate estimate padhta hai, historical posted COGS nahi. Inventory Variance recorded counts, Cash actual shift closings aur Aggregator saved settlements se aate hain. Missing recipe/rate disclose hain; incomplete cost total unavailable hai. Reports estimate se Accounts P&L revenue/COGS connect nahi hote; prime cost unavailable hai.",
     "how": [
       "Report card kholo aur permitted branch chuno.",
-      "Diye gaye Days, Month (IST), ya From/To set karo; rows, coverage aur exclusion reason padho.",
+      "Diye gaye Days, Month (EAT), ya From/To set karo; rows, coverage aur exclusion reason padho.",
       "Export CSV displayed real rows deta hai; Food Cost ka branch-summary export bhi hai."
     ],
     "example": "Example: Food Cost sold qty aur current BOM estimate dikhata hai; missing recipe/rate reason aata hai, cost silently kam nahi hoti."
@@ -389,7 +389,7 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
     "status": "live",
     "title": "Shift Management",
     "short": "Locally implemented branch shift windows, manual runs and accepted cash handovers.",
-    "what": "Owner can configure a selected branch; a Branch Admin (BRANCH_MANAGER) with SHIFT_MANAGEMENT can configure only their own branch. Save 1-12 ordered windows covering a full 24h in IST with no gaps or overlaps: each end meets the next start and the last wraps to the first. A single window with identical start/end covers 24h. Start Shift is manual and selects the current window; scheduled end is a reminder, never an automatic cutoff. Cash Drop's manual End Shift & Handover ends the current run and opens the next cycle run, even for a single-shift setup. PENDING acceptance blocks POS sales and further closing. Replacing windows preserves historical definition rows and recorded run times; it does not rewrite past runs. Unconfigured branches retain legacy POS but cannot real-close without configuration. Local database functionality does not mean production deployment.",
+    "what": "Owner can configure a selected branch; a Branch Admin (BRANCH_MANAGER) with SHIFT_MANAGEMENT can configure only their own branch. Save 1-12 ordered windows covering a full 24h in EAT with no gaps or overlaps: each end meets the next start and the last wraps to the first. A single window with identical start/end covers 24h. Start Shift is manual and selects the current window; scheduled end is a reminder, never an automatic cutoff. Cash Drop's manual End Shift & Handover ends the current run and opens the next cycle run, even for a single-shift setup. PENDING acceptance blocks POS sales and further closing. Replacing windows preserves historical definition rows and recorded run times; it does not rewrite past runs. Unconfigured branches retain legacy POS but cannot real-close without configuration. Local database functionality does not mean production deployment.",
     "how": [
       "Use a QA test branch/account. Owner selects one branch; Branch Admin needs SHIFT_MANAGEMENT and is restricted to their own branch. English is default; Hinglish is optional in preferences.",
       "In Shift windows, set Shift A 00:00-12:00 and Shift B 12:00-00:00 with Add Shift, then Save Shifts. Use 24h HH:MM; for one daily shift use 00:00-00:00.",
@@ -400,7 +400,7 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
     "hinglish": {
       "title": "Shift Management",
       "short": "Locally implemented branch shift windows, manual runs aur accepted cash handovers.",
-      "what": "Owner selected branch configure kar sakta hai; SHIFT_MANAGEMENT wala Branch Admin (BRANCH_MANAGER) sirf apni branch configure karega. 1-12 ordered windows IST mein pura 24h cover karein, gap/overlap nahi: har end agle start se mile aur last first se jude. Single window ka same start/end matlab 24h. Start Shift manual hai aur current window chunta hai; scheduled end sirf reminder hai, automatic cutoff nahi. Cash Drop ka manual End Shift & Handover current run end karke next cycle run kholta hai, single-shift setup mein bhi. PENDING acceptance par POS sale aur next closing blocked hain. Windows replace karne se historical definition rows aur recorded run times preserve rehte hain, past runs rewrite nahi hote. Unconfigured branch ka legacy POS chalta hai par config ke bina real-close nahi. Local DB functionality ka matlab production deployment nahi.",
+      "what": "Owner selected branch configure kar sakta hai; SHIFT_MANAGEMENT wala Branch Admin (BRANCH_MANAGER) sirf apni branch configure karega. 1-12 ordered windows EAT mein pura 24h cover karein, gap/overlap nahi: har end agle start se mile aur last first se jude. Single window ka same start/end matlab 24h. Start Shift manual hai aur current window chunta hai; scheduled end sirf reminder hai, automatic cutoff nahi. Cash Drop ka manual End Shift & Handover current run end karke next cycle run kholta hai, single-shift setup mein bhi. PENDING acceptance par POS sale aur next closing blocked hain. Windows replace karne se historical definition rows aur recorded run times preserve rehte hain, past runs rewrite nahi hote. Unconfigured branch ka legacy POS chalta hai par config ke bina real-close nahi. Local DB functionality ka matlab production deployment nahi.",
       "how": [
         "QA test branch/account use karo. Owner ek branch chune; Branch Admin ko SHIFT_MANAGEMENT chahiye aur sirf apni branch milegi. English default hai; preferences mein Hinglish optional hai.",
         "Shift windows mein Shift A 00:00-12:00 aur Add Shift se Shift B 12:00-00:00 set karke Save Shifts dabao. 24h HH:MM use karo; single daily shift ke liye 00:00-00:00.",

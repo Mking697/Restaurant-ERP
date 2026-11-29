@@ -39,7 +39,7 @@ export function GeneralPurchaseApprovalsPanel() {
   async function load() {
     if (!branchId || branchId === "all") { setRequests([]); return; }
     const [v, r] = await Promise.all([
-      requestJson<{ vendors: VendorOption[] }>("/api/purchase/vendors"),
+      requestJson<{ vendors: VendorOption[] }>("/api/purchase/vendors?scope=STORE"),
       requestJson<{ generalPurchaseRequests: RequestRow[] }>(`/api/purchase/general-purchase-requests?branchId=${encodeURIComponent(branchId)}`),
     ]);
     setVendors(v.vendors);

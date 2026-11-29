@@ -167,7 +167,7 @@ function AggregatorPanel({ branchId, month, setMonth }: { branchId: string; mont
   const uiText = useUiCopy();
   const resource = useResource<AggregatorResponse>(`/api/accounts/aggregator-orders?${query(branchId, { month })}`);
   const action = useAction();
-  const blank = () => ({ channel: "SWIGGY" as "SWIGGY" | "ZOMATO", orderValue: "", commissionAmount: "", adsAmount: "", refundPenalty: "", orderDate: today() });
+  const blank = () => ({ channel: "PIKI" as "PIKI" | "BOLT_FOOD" | "SELCOM_DUKA" | "KUKURICO", orderValue: "", commissionAmount: "", adsAmount: "", refundPenalty: "", orderDate: today() });
   const [entry, setEntry] = React.useState(blank);
 
   async function save(e: React.FormEvent) {
@@ -191,9 +191,11 @@ function AggregatorPanel({ branchId, month, setMonth }: { branchId: string; mont
               <Input type="date" required min={`${month}-01`} max={monthEnd(month)} value={entry.orderDate} onChange={e => setEntry({ ...entry, orderDate: e.target.value })} />
             </Field>
             <Field label={uiText("Channel", "Channel")}>
-              <Select value={entry.channel} onChange={e => setEntry({ ...entry, channel: e.target.value as "SWIGGY" | "ZOMATO" })}>
-                <option value="SWIGGY">SWIGGY</option>
-                <option value="ZOMATO">ZOMATO</option>
+              <Select value={entry.channel} onChange={e => setEntry({ ...entry, channel: e.target.value as "PIKI" | "BOLT_FOOD" | "SELCOM_DUKA" | "KUKURICO" })}>
+                <option value="PIKI">Piki</option>
+                <option value="BOLT_FOOD">Bolt Food</option>
+                <option value="SELCOM_DUKA">Selcom Duka</option>
+                <option value="KUKURICO">Kukurico</option>
               </Select>
             </Field>
             <Field label={uiText("Order value (TSh)", "Order value (TSh)")}><Input type="number" min="0.01" step="0.01" required value={entry.orderValue} onChange={e => setEntry({ ...entry, orderValue: e.target.value })} /></Field>
@@ -231,7 +233,7 @@ function AggregatorPanel({ branchId, month, setMonth }: { branchId: string; mont
               {resource.data.orders.map(a => (
                 <TableRow key={a.id}>
                   <TableCell className="text-sm text-muted-foreground">{new Date(a.orderDate).toLocaleDateString()}</TableCell>
-                  <TableCell><Badge variant={a.channel === "SWIGGY" ? "warning" : "destructive"}>{a.channel}</Badge></TableCell>
+                  <TableCell><Badge variant={({ PIKI: "warning", BOLT_FOOD: "destructive", SELCOM_DUKA: "warning", KUKURICO: "destructive", SWIGGY: "warning", ZOMATO: "destructive" } as Record<string, "warning" | "destructive">)[a.channel] ?? "secondary"}>{a.channel}</Badge></TableCell>
                   <TableCell>{money(a.orderValue)}</TableCell>
                   <TableCell>{money(a.commissionAmount)}</TableCell>
                   <TableCell className="font-medium">{money(a.netPayout)}</TableCell>

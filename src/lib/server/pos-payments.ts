@@ -15,6 +15,11 @@ function money(value: string): string {
   const [whole, fraction = ''] = value.split('.');
   return `${BigInt(whole)}.${fraction.padEnd(2, '0')}`;
 }
+function toPaise(value: string): bigint {
+  const normalized = money(value);
+  const [whole, fraction] = normalized.split('.');
+  return BigInt(whole) * 100n + BigInt(fraction);
+}
 export async function readPosPaymentEvidence(tx: Executor, ids: string[]): Promise<Evidence> {
   if (!ids.length) return { payments: [], allocations: [], receipts: [], finals: [] };
   const payments = await tx.select().from(posPayments).where(inArray(posPayments.orderId, ids));
@@ -23,14 +28,51 @@ export async function readPosPaymentEvidence(tx: Executor, ids: string[]): Promi
   const finals = await tx.select().from(posDocuments).where(and(inArray(posDocuments.orderId, ids), eq(posDocuments.kind, 'FINAL')));
   return {payments, allocations, receipts, finals};
 }
-export function verifiedPosPayment(order: Order, evidence: Evidence): Payment {
-  const payments = evidence.payments.filter(p => p.orderId === order.id), allocations = evidence.allocations.filter(a => a.orderId === order.id), receipts = evidence.receipts.filter(r => r.orderId === order.id), finals = evidence.finals.filter(f => f.orderId === order.id);
-  if (!order.paymentCaptured || !['PAID', 'COMPLETED'].includes(order.status) || payments.length !== 1 || allocations.length !== 1 || receipts.length !== 1 || finals.length > 1) throw unavailable();
-  const p = payments[0], a = allocations[0], r = receipts[0], f = finals[0];
-  if (p.branchId !== order.branchId || r.branchId !== order.branchId || p.receiptId !== r.id || p.receiptNumber !== r.receiptNumber || a.paymentId !== p.id || a.receiptId !== r.id || money(p.amount) !== money(order.totalAmount) || money(a.amount) !== money(p.amount) || p.tenderType !== order.tenderType || p.tenderCurrencyCode !== order.tenderCurrencyCode || money(p.tenderCurrencyAmount) !== money(order.tenderCurrencyAmount) || p.fxRateToInr !== order.fxRateToInr || !Number.isFinite(Number(p.fxRateToInr)) || Number(p.fxRateToInr) <= 0 || p.shiftRunId !== order.shiftRunId || !p.collectorId || !p.collectorName?.trim() || !['CREATE','SETTLE'].includes(p.sourceAction) || !['CASH','UPI','CARD','SWIGGY','ZOMATO'].includes(p.tenderType) || !/^[A-Z]{3}$/.test(p.tenderCurrencyCode) || p.finalDocumentId !== (f?.id ?? null) || p.finalDocumentNumber !== (f?.number ?? null) || a.finalDocumentId !== p.finalDocumentId) throw unavailable();
-  if (f && (f.branchId !== order.branchId || f.sourceType !== 'ORDER' || f.sourceId !== order.id || f.snapshot.orderId !== order.id || f.snapshot.receiptNumber !== r.receiptNumber || money(f.snapshot.totalAmount) !== money(p.amount))) throw unavailable();
-  const date = new Date(p.collectedAt); if (!Number.isFinite(date.getTime())) throw unavailable();
-  return {id:p.id,branchId:p.branchId,orderId:p.orderId,receiptId:p.receiptId,receiptNumber:p.receiptNumber,amount:money(p.amount),tenderType:p.tenderType,tenderCurrencyCode:p.tenderCurrencyCode,tenderCurrencyAmount:p.tenderCurrencyAmount,fxRateToInr:p.fxRateToInr,collectorId:p.collectorId,collectorName:p.collectorName,shiftRunId:p.shiftRunId,collectedAt:date.toISOString(),sourceAction:p.sourceAction,finalDocumentId:p.finalDocumentId,finalDocumentNumber:p.finalDocumentNumber,allocation:{id:a.id,orderId:a.orderId,receiptId:a.receiptId,finalDocumentId:a.finalDocumentId,amount:money(a.amount)}};
+// Nov 2026 (Bill-Split, real-use audit): a settled table can now be paid
+// with MORE THAN ONE tender (e.g. half cash, half card between two
+// guests) — see settlePosOrder's split path in pos-orders.ts. This
+// verifies the WHOLE set of payment rows for one order (1 row for a
+// normal sale, 2+ for a split) rather than assuming exactly one, keeping
+// every one of the original per-row consistency checks, plus a rule
+// unique to the split case: every individual tender amount must sum to
+// EXACTLY the order's totalAmount, never more, never less, or the whole
+// set is rejected as unavailable.
+export function verifiedPosPayments(order: Order, evidence: Evidence): Payment[] {
+  const payments = evidence.payments.filter(p => p.orderId === order.id).sort((a, b) => a.id.localeCompare(b.id));
+  const allocations = evidence.allocations.filter(a => a.orderId === order.id);
+  const receipts = evidence.receipts.filter(r => r.orderId === order.id);
+  const finals = evidence.finals.filter(f => f.orderId === order.id);
+  if (!order.paymentCaptured || !['PAID', 'COMPLETED'].includes(order.status) || !payments.length || allocations.length !== payments.length || receipts.length !== 1 || finals.length > 1) throw unavailable();
+  const r = receipts[0], f = finals[0];
+  const isSplit = payments.length > 1;
+  // Non-split orders keep storing the real tender on order.tenderType, same
+  // as always. A split settle stores the sentinel "SPLIT" there instead —
+  // the real per-tender breakdown lives only in these payment rows.
+  if (isSplit !== (order.tenderType === 'SPLIT')) throw unavailable();
+  let sumPaise = 0n;
+  const results: Payment[] = [];
+  for (const p of payments) {
+    const a = allocations.find(x => x.paymentId === p.id);
+    if (!a) throw unavailable();
+    if (
+      p.branchId !== order.branchId || r.branchId !== order.branchId || p.receiptId !== r.id || p.receiptNumber !== r.receiptNumber ||
+      a.paymentId !== p.id || a.receiptId !== r.id || money(a.amount) !== money(p.amount) ||
+      p.tenderCurrencyCode !== order.tenderCurrencyCode || p.fxRateToInr !== order.fxRateToInr ||
+      !Number.isFinite(Number(p.fxRateToInr)) || Number(p.fxRateToInr) <= 0 ||
+      p.shiftRunId !== order.shiftRunId || !p.collectorId || !p.collectorName?.trim() ||
+      !['CREATE', 'SETTLE'].includes(p.sourceAction) || !['CASH', 'UPI', 'CARD', 'CREDIT_CARD', 'DEBIT_CARD', 'SWIGGY', 'ZOMATO'].includes(p.tenderType) ||
+      !/^[A-Z]{3}$/.test(p.tenderCurrencyCode) ||
+      p.finalDocumentId !== (f?.id ?? null) || p.finalDocumentNumber !== (f?.number ?? null) || a.finalDocumentId !== p.finalDocumentId
+    ) throw unavailable();
+    if (!isSplit && p.tenderType !== order.tenderType) throw unavailable();
+    if (!isSplit && money(p.tenderCurrencyAmount) !== money(order.tenderCurrencyAmount)) throw unavailable();
+    sumPaise += toPaise(p.amount);
+    const date = new Date(p.collectedAt); if (!Number.isFinite(date.getTime())) throw unavailable();
+    results.push({ id: p.id, branchId: p.branchId, orderId: p.orderId, receiptId: p.receiptId, receiptNumber: p.receiptNumber, amount: money(p.amount), tenderType: p.tenderType, tenderCurrencyCode: p.tenderCurrencyCode, tenderCurrencyAmount: p.tenderCurrencyAmount, fxRateToInr: p.fxRateToInr, collectorId: p.collectorId, collectorName: p.collectorName, shiftRunId: p.shiftRunId, collectedAt: date.toISOString(), sourceAction: p.sourceAction as 'CREATE' | 'SETTLE', finalDocumentId: p.finalDocumentId, finalDocumentNumber: p.finalDocumentNumber, allocation: { id: a.id, orderId: a.orderId, receiptId: a.receiptId, finalDocumentId: a.finalDocumentId, amount: money(a.amount) } });
+  }
+  if (sumPaise !== toPaise(order.totalAmount)) throw unavailable();
+  if (f && (f.branchId !== order.branchId || f.sourceType !== 'ORDER' || f.sourceId !== order.id || f.snapshot.orderId !== order.id || f.snapshot.receiptNumber !== r.receiptNumber || money(f.snapshot.totalAmount) !== money(order.totalAmount))) throw unavailable();
+  return results;
 }
 export async function listPosPayments(tx: Executor, actor: Identity, options: {branchId?: unknown; orderId?: unknown} = {}): Promise<import('../pos-payments').PaymentList> {
   assertModule(actor, 'POS_CASHIER');
@@ -41,9 +83,13 @@ export async function listPosPayments(tx: Executor, actor: Identity, options: {b
   if (id && !rows.length) throw new HttpError(404,'Order not found');
   const orders = rows.slice(0,200), evidence = await readPosPaymentEvidence(tx,orders.map(o=>o.id));
   const summaries = orders.map(o => {
-    const base = {id:o.id,branchId:o.branchId,orderNumber:o.orderNumber,status:o.status as 'OPEN'|'PAID'|'COMPLETED',totalAmount:o.totalAmount,collectedAmount:null as string|null,outstandingAmount:null as string|null,legacyRecordedAmount:null as string|null,unavailableReason:null as string|null,payment:null as Payment|null};
+    const base = {id:o.id,branchId:o.branchId,orderNumber:o.orderNumber,status:o.status as 'OPEN'|'PAID'|'COMPLETED',totalAmount:o.totalAmount,collectedAmount:null as string|null,outstandingAmount:null as string|null,legacyRecordedAmount:null as string|null,unavailableReason:null as string|null,payment:null as Payment|null,payments:null as Payment[]|null};
     try {
-      if (o.paymentCaptured) { const payment=verifiedPosPayment(o,evidence); return {...base,coverage:'CAPTURED' as const,collectedAmount:payment.amount,outstandingAmount:'0.00',payment}; }
+      if (o.paymentCaptured) {
+        const all = verifiedPosPayments(o, evidence);
+        const collectedAmount = all.reduce((sum, p) => (Number(sum) + Number(p.amount)).toFixed(2), '0.00');
+        return {...base, coverage:'CAPTURED' as const, collectedAmount, outstandingAmount:'0.00', payment: all.length === 1 ? all[0] : null, payments: all};
+      }
       if (evidence.payments.some(p=>p.orderId===o.id) || evidence.allocations.some(a=>a.orderId===o.id)) throw unavailable();
       if (o.status==='OPEN') return {...base,coverage:'OPEN' as const,collectedAmount:'0.00',outstandingAmount:money(o.totalAmount)};
       return {...base,coverage:'LEGACY' as const,legacyRecordedAmount:o.totalAmount};
@@ -52,17 +98,34 @@ export async function listPosPayments(tx: Executor, actor: Identity, options: {b
   return {orders:summaries,visibilityScope:actor.role==='SUPER_ADMIN'?'actual':'access-filtered',limit:200,truncated:rows.length>200,legacyNotice:'Legacy paid orders preserve recorded totals; historical collection and collector evidence is unavailable.'};
 }
 
-export async function capturePosPayment(tx: Executor, actor: Identity, orderId: string, sourceAction: 'CREATE' | 'SETTLE'): Promise<{payment: Payment}> {
+// Nov 2026 (Bill-Split): captures ONE OR MORE tender rows for an order.
+// `tenders` omitted (the overwhelming majority of calls, unchanged from
+// before) captures exactly one payment for order.totalAmount at
+// order.tenderType — identical behavior to the pre-split code. `tenders`
+// given (only from settlePosOrder's split path) captures one row PER
+// tender; caller is responsible for having already validated the amounts
+// sum to order.totalAmount and for having stored order.tenderType =
+// "SPLIT" so verifiedPosPayments' isSplit check matches. Split payments
+// are always local-currency only (no foreign-currency tenderCurrencyCode)
+// — each row's own tenderCurrencyAmount is just its own amount.
+export async function capturePosPayment(tx: Executor, actor: Identity, orderId: string, sourceAction: 'CREATE' | 'SETTLE', tenders?: { tenderType: string; amount: string }[]): Promise<{ payment: Payment; payments: Payment[] }> {
   assertModule(actor, "POS_CASHIER");
   const [order] = await tx.select().from(posOrders).where(eq(posOrders.id, orderId)).limit(1);
   if (!order || (order.ownerOnly && actor.role !== 'SUPER_ADMIN')) throw new HttpError(404, 'Order not found');
   branchScope(actor, order.branchId);
   const [receipt] = await tx.select().from(posReceipts).where(eq(posReceipts.orderId, orderId)).limit(1);
   const [final] = await tx.select().from(posDocuments).where(and(eq(posDocuments.orderId, orderId), eq(posDocuments.kind, 'FINAL'))).limit(1);
-  const payment = { id: randomUUID(), branchId: order.branchId, orderId, receiptId: receipt.id, receiptNumber: receipt.receiptNumber, amount: order.totalAmount, tenderType: order.tenderType, tenderCurrencyCode: order.tenderCurrencyCode, tenderCurrencyAmount: order.tenderCurrencyAmount, fxRateToInr: order.fxRateToInr, collectorId: actor.id, collectorName: actor.name, shiftRunId: order.shiftRunId, collectedAt: new Date(), sourceAction, finalDocumentId: final?.id ?? null, finalDocumentNumber: final?.number ?? null };
-  const allocation = { id: randomUUID(), paymentId: payment.id, orderId, receiptId: receipt.id, finalDocumentId: payment.finalDocumentId, amount: payment.amount };
-  await tx.insert(posPayments).values(payment);
-  await tx.insert(posPaymentAllocations).values(allocation);
+  const isSplit = !!(tenders && tenders.length);
+  const rows = (isSplit ? tenders! : [{ tenderType: order.tenderType, amount: order.totalAmount }]).map(t => ({
+    id: randomUUID(), branchId: order.branchId, orderId, receiptId: receipt.id, receiptNumber: receipt.receiptNumber,
+    amount: t.amount, tenderType: t.tenderType, tenderCurrencyCode: order.tenderCurrencyCode, tenderCurrencyAmount: isSplit ? t.amount : order.tenderCurrencyAmount, fxRateToInr: order.fxRateToInr,
+    collectorId: actor.id, collectorName: actor.name, shiftRunId: order.shiftRunId, collectedAt: new Date(), sourceAction,
+    finalDocumentId: final?.id ?? null, finalDocumentNumber: final?.number ?? null,
+  }));
+  const allocationRows = rows.map(payment => ({ id: randomUUID(), paymentId: payment.id, orderId, receiptId: receipt.id, finalDocumentId: payment.finalDocumentId, amount: payment.amount }));
+  await tx.insert(posPayments).values(rows);
+  await tx.insert(posPaymentAllocations).values(allocationRows);
   await tx.update(posOrders).set({ paymentCaptured: true }).where(eq(posOrders.id, orderId));
-  return {payment: {...payment, collectedAt: payment.collectedAt.toISOString(), allocation: {id: allocation.id, orderId, receiptId: allocation.receiptId, finalDocumentId: allocation.finalDocumentId, amount: allocation.amount}}};
+  const payments: Payment[] = rows.map((payment, i) => ({ ...payment, collectedAt: payment.collectedAt.toISOString(), allocation: { id: allocationRows[i].id, orderId, receiptId: allocationRows[i].receiptId, finalDocumentId: allocationRows[i].finalDocumentId, amount: allocationRows[i].amount } }));
+  return { payment: payments[0], payments };
 }

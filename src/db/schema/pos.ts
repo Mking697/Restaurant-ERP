@@ -3,7 +3,7 @@ import { branches, branchOperatingConceptEnum } from "./platform";
 import { menuItems } from "./menu";
 import { users } from "./auth";
 
-export const orderChannelEnum = pgEnum("order_channel", ["DINE_IN", "TAKEAWAY", "SWIGGY", "ZOMATO"]);
+export const orderChannelEnum = pgEnum("order_channel", ["DINE_IN", "TAKEAWAY", "SWIGGY", "ZOMATO", "PIKI", "BOLT_FOOD", "SELCOM_DUKA", "KUKURICO"]);
 export const orderStatusEnum = pgEnum("order_status", ["OPEN", "PAID", "COMPLETED", "VOIDED"]);
 export const posAttemptActionEnum = pgEnum("pos_attempt_action", ["CREATE", "ADD_LINES", "SETTLE"]);
 export const posTicketStationEnum = pgEnum("pos_ticket_station", ["KITCHEN", "BAR"]);
@@ -34,6 +34,12 @@ export const posOrders = pgTable(
     subtotal: numeric("subtotal", { precision: 10, scale: 2 }).notNull(),
     discountPercent: numeric("discount_percent", { precision: 5, scale: 2 }).notNull().default("0"),
     discountAmount: numeric("discount_amount", { precision: 10, scale: 2 }).notNull().default("0"),
+    // Nov 2026 (real-use audit): required whenever a discount is applied
+    // (see applyOrderDiscount in pos-orders.ts) — a plain-text reason
+    // ("staff meal", "complaint comp", "birthday") so a HIGH_DISCOUNT
+    // posAlerts row and any later review always has context, not just a
+    // bare percentage.
+    discountReason: text("discount_reason").notNull().default(""),
     taxAmount: numeric("tax_amount", { precision: 10, scale: 2 }).notNull().default("0"),
     totalAmount: numeric("total_amount", { precision: 10, scale: 2 }).notNull(),
     // Multi-currency (confirmed scope: NRI/export billing). totalAmount

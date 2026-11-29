@@ -3,6 +3,7 @@ import { branches } from "./platform";
 import { rawMaterials } from "./menu";
 import { users } from "./auth";
 import { internalRequisitionLines } from "./requisitions";
+import { indents, indentLines } from "./purchase";
 
 // ---------------------------------------------------------------------------
 // WAREHOUSE — 2-level stock model (per the process-flow roadmap): one or
@@ -69,6 +70,15 @@ export const stockTransfers = pgTable(
     // (fully backward compatible). Never a second source of truth for
     // qtyIssued; that is always derived by summing linked transfers.
     requisitionLineId: text("requisition_line_id").references(() => internalRequisitionLines.id),
+    // Nov 2026 (Owner-requested): a branch "Raise Indent" (raw material) no
+    // longer becomes a vendor Purchase Order — it is fulfilled from the
+    // Central Warehouse via this SAME transfer mechanism. indentId/
+    // indentLineId are optional (an ad-hoc dispatch with no indent stays
+    // unlinked) and are validated against the indent's APPROVED status and
+    // requested qty in assertIndentLineFulfillable (src/lib/server/purchase.ts)
+    // — never a duplicated dispatch path, same pattern as requisitionLineId.
+    indentId: text("indent_id").references(() => indents.id),
+    indentLineId: text("indent_line_id").references(() => indentLines.id),
   },
   (table) => [
     index("stock_transfers_from_idx").on(table.fromWarehouseId),

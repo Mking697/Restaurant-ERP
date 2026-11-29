@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { centralPurchaseRequests, centralPurchaseOrders, centralPurchaseOrderLines, centralGrns, centralGrnLines, centralVendorInvoices, centralThreeWayMatch } from "../../db/schema/central-purchase";
 import type { Executor } from "./auth";
-import { assertCentralStoreAccess, assertModule, assertOwner, HttpError, type Identity } from "./permissions";
+import { assertModule, assertCentralStoreAccess, assertOwner, HttpError, type Identity } from "./permissions";
 import { assertCentralWarehouse, creditWarehouseStock } from "./warehouse-stock";
 import { creditLocatedBatch } from "./stock-batches";
 import { parseBatchInput } from "./batch-policy";
 import { allowedFields, computeThreeWayMatch, generatePoNumber, parseInvoiceInput } from "./purchase";
+import { assertCentralVendorEligible } from "./vendor-approval";
 import { numeric, string } from "./http";
 import { decimal, quantity } from "./production-quantity";
 
@@ -66,6 +67,7 @@ function linesEqual(a: CentralLineInput[], b: CentralLineInput[]): boolean {
 
 export async function submitCentralPurchaseRequest(tx: Executor, actor: Identity, warehouseId: string, vendorId: string, lines: CentralLineInput[], thresholdTsh: string | null) {
   assertCentralStoreAccess(actor);
+  await assertCentralVendorEligible(tx, vendorId);
   const valueTsh = computeCentralPurchaseValueTsh(lines);
   const gated = appliesCentralValueGate(valueTsh, thresholdTsh);
   const id = randomUUID();

@@ -5,7 +5,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { currencyRates } from "../../db/schema/currency";
 import { menuItems } from "../../db/schema/menu";
 import { branches } from "../../db/schema/platform";
-import { posOrderAttempts, posOrderLines, posOrders, posProductionTicketLines, posProductionTickets, posReceipts } from "../../db/schema/pos";
+import { posOrderAttempts, posOrderLines, posOrders, posProductionTicketLines, posProductionTickets, posReceipts, posAlerts } from "../../db/schema/pos";
 import type { Executor } from "./auth";
 import { computeOrderCogs } from "./cogs";
 import { assertAnyModule, assertModule, branchScope, hasModule, HttpError, type Identity } from "./permissions";
@@ -16,9 +16,13 @@ import { allocatePickupToken } from "./pos-tokens";
 import { vatInvoiceSummary } from "./vat";
 import { validOptionalPhone } from "./whatsapp-triggers";
 import { postPosSaleJournal } from "./accounts-ledger";
-import { assertAllowedFields, idempotencyKey, orderFlow, parsePolicyLines, productionTickets, sameReplayPayload, tableNumber, type BranchConcept, type OrderChannel, type ProductionStation } from "./pos-order-policy";
+import { assertAllowedFields, idempotencyKey, ORDER_CHANNELS, orderFlow, parsePolicyLines, productionTickets, sameReplayPayload, tableNumber, type BranchConcept, type OrderChannel, type ProductionStation } from "./pos-order-policy";
 
-const TENDERS = ["CASH", "UPI", "CREDIT_CARD", "DEBIT_CARD", "SWIGGY", "ZOMATO"] as const;
+// Nov 2026 (real-use audit): SWIGGY/ZOMATO kept for backward compatibility
+// with historical orders only — see ORDER_CHANNELS in pos-order-policy.ts
+// for why they are never offered as a NEW choice. The 4 Tanzania aggregator
+// channels double as their own tenderType (same convention as before).
+const TENDERS = ["CASH", "UPI", "CREDIT_CARD", "DEBIT_CARD", "SWIGGY", "ZOMATO", "PIKI", "BOLT_FOOD", "SELCOM_DUKA", "KUKURICO"] as const;
 const POS_COUNTERS = ["COUNTER_1", "COUNTER_2"] as const;
 type Action = "CREATE" | "ADD_LINES" | "SETTLE";
 type InputLine = { menuItemId: string; qty: number };
@@ -31,6 +35,30 @@ export function parseOrderLines(value: unknown): InputLine[] {
 function tender(value: unknown) {
   if (typeof value !== "string" || !(TENDERS as readonly string[]).includes(value)) throw new HttpError(400, "Invalid tenderType");
   return value;
+}
+
+// Nov 2026 (Bill-Split, real-use audit): same POS_CASHIER permission as
+// Discount (user's explicit decision — not Owner/Branch-Manager-only).
+// Validates the cashier's manual split entries against the ACTUAL amount
+// due (post-discount): 2-6 portions, each a real tender type + a positive
+// amount, and the portions must sum to EXACTLY totalAmount in paise — not
+// "close enough", since this is the money the drawer/bank must reconcile
+// against. Returns null when splitPayments was not supplied at all (the
+// normal, non-split path), so callers can tell "no split requested" apart
+// from "split requested but invalid" (which throws).
+function splitTenders(value: unknown, totalAmount: string): { tenderType: string; amount: string }[] | null {
+  if (value === undefined) return null;
+  if (!Array.isArray(value) || value.length < 2 || value.length > 6) throw new HttpError(400, "A split bill needs between 2 and 6 payment portions");
+  const rows = value.map(entry => {
+    if (!entry || typeof entry !== "object") throw new HttpError(400, "Invalid split payment entry");
+    const tenderType = tender((entry as Record<string, unknown>).tenderType);
+    const amountRaw = (entry as Record<string, unknown>).amount;
+    if (typeof amountRaw !== "string" || !/^\d+(?:\.\d{1,2})?$/.test(amountRaw) || toPaise(amountRaw) <= 0n) throw new HttpError(400, "Invalid split payment amount");
+    return { tenderType, amount: amountRaw };
+  });
+  const sum = rows.reduce((total, row) => total + toPaise(row.amount), 0n);
+  if (sum !== toPaise(totalAmount)) throw new HttpError(400, `Split payment portions (TSh ${fromPaise(sum)}) must add up to exactly the bill total (TSh ${totalAmount})`);
+  return rows;
 }
 
 function assertOrderVisible(actor: Identity, order: { ownerOnly: boolean } | undefined) {
@@ -87,6 +115,55 @@ function addMoney(left: string, right: string): string {
   return fromPaise(toPaise(left) + toPaise(right));
 }
 
+// Nov 2026 (real-use audit): a real restaurant needs to give a discount at
+// the till — staff meal, birthday, complaint comp — in seconds, not through
+// a separate approvals pipeline. discountPercent/discountAmount columns
+// already existed on pos_orders (unused) with a HIGH_DISCOUNT posAlerts
+// type already anticipated in schema — this wires both up.
+//
+// The discount is applied PRE-TAX, proportionally scaling the tax down with
+// it (standard VAT treatment: tax is charged on the net selling price after
+// discount) — this keeps subtotal/taxAmount/totalAmount internally
+// consistent so postPosSaleJournal's Cash-or-Bank/Sales Revenue/VAT Payable
+// legs always reconcile exactly with the money actually collected
+// (capturePosPayment records order.totalAmount verbatim). A reason is
+// mandatory whenever a discount is given, so a HIGH_DISCOUNT alert (and any
+// future review) always has context, never a bare percentage.
+const HIGH_DISCOUNT_THRESHOLD_PERCENT = 15;
+function applyOrderDiscount(subtotal: string, taxAmount: string, input: Record<string, unknown>): { subtotal: string; taxAmount: string; totalAmount: string; discountPercent: string; discountAmount: string; discountReason: string; isHighDiscount: boolean } {
+  const hasPercent = input.discountPercent !== undefined;
+  const hasAmount = input.discountAmount !== undefined;
+  if (hasPercent && hasAmount) throw new HttpError(400, "Provide only one of discountPercent or discountAmount, not both");
+  if (!hasPercent && !hasAmount) return { subtotal, taxAmount, totalAmount: addMoney(subtotal, taxAmount), discountPercent: "0.00", discountAmount: "0.00", discountReason: "", isHighDiscount: false };
+  if (input.discountReason !== undefined && typeof input.discountReason !== "string") throw new HttpError(400, "Invalid discountReason");
+  const discountReason = typeof input.discountReason === "string" ? input.discountReason.trim() : "";
+  if (!discountReason || discountReason.length > 200) throw new HttpError(400, "A short reason (1-200 characters) is required when applying a discount");
+  const subtotalPaise = toPaise(subtotal);
+  let discountPaise: bigint;
+  if (hasPercent) {
+    const pct = Number(input.discountPercent);
+    if (!Number.isFinite(pct) || pct < 0 || pct > 100) throw new HttpError(400, "discountPercent must be between 0 and 100");
+    discountPaise = (subtotalPaise * BigInt(Math.round(pct * 100))) / 10000n;
+  } else {
+    if (typeof input.discountAmount !== "string" || !/^\d+(?:\.\d{1,2})?$/.test(input.discountAmount)) throw new HttpError(400, "Invalid discountAmount");
+    discountPaise = toPaise(input.discountAmount);
+    if (discountPaise > subtotalPaise) discountPaise = subtotalPaise; // never discount more than the bill itself
+  }
+  if (discountPaise <= 0n) throw new HttpError(400, "Discount must be greater than zero");
+  const discountPercentValue = subtotalPaise > 0n ? Number((discountPaise * 10000n) / subtotalPaise) / 100 : 0;
+  const newSubtotalPaise = subtotalPaise - discountPaise;
+  const taxPaise = toPaise(taxAmount);
+  const newTaxPaise = subtotalPaise > 0n ? (taxPaise * newSubtotalPaise) / subtotalPaise : 0n;
+  const newSubtotal = fromPaise(newSubtotalPaise);
+  const newTax = fromPaise(newTaxPaise);
+  return { subtotal: newSubtotal, taxAmount: newTax, totalAmount: addMoney(newSubtotal, newTax), discountPercent: discountPercentValue.toFixed(2), discountAmount: fromPaise(discountPaise), discountReason, isHighDiscount: discountPercentValue > HIGH_DISCOUNT_THRESHOLD_PERCENT };
+}
+
+async function maybeAlertHighDiscount(tx: Executor, branchId: string, orderId: string, discount: { isHighDiscount: boolean; discountReason: string }) {
+  if (!discount.isHighDiscount) return;
+  await tx.insert(posAlerts).values({ id: randomUUID(), orderId, branchId, alertType: "HIGH_DISCOUNT", reason: discount.discountReason, sentToOwner: false });
+}
+
 function bill(lines: InputLine[], itemById: Map<string, Item>, branchVatOverride: string | null) {
   const snapshots = lines.map(line => {
     const item = itemById.get(line.menuItemId)!;
@@ -135,12 +212,12 @@ function receipt(lines: { menuItemId: string; name: string; qty: number; price: 
 export async function createPosOrder(tx: Executor, actor: Identity, branchId: string, input: Record<string, unknown>, documentContext?: { draftId: string; draftRevision: number }) {
   assertAnyModule(actor, ["POS_CASHIER", "POS_WAITER"]);
   branchScope(actor, branchId);
-  assertAllowedFields(input, ["branchId", "channel", "tableNo", "counterNo", "customerPhone", "customerName", "tenderType", "tenderCurrencyCode", "lines", "idempotencyKey"]);
+  assertAllowedFields(input, ["branchId", "channel", "tableNo", "counterNo", "customerPhone", "customerName", "tenderType", "tenderCurrencyCode", "lines", "idempotencyKey", "discountPercent", "discountAmount", "discountReason"]);
   const key = idempotencyKey(input.idempotencyKey);
   const previous = await replay(tx, branchId, actor, "CREATE", key, input); if (previous) return previous;
   const branch = await branchSettings(tx, branchId);
   const channel = input.channel as OrderChannel;
-  if (!(["DINE_IN", "TAKEAWAY", "SWIGGY", "ZOMATO"] as string[]).includes(channel)) throw new HttpError(400, "Invalid channel");
+  if (!(ORDER_CHANNELS as readonly string[]).includes(channel)) throw new HttpError(400, "Invalid channel");
   const flow = orderFlow(branch.operatingConcept as BranchConcept, channel);
   // A Waiter-only actor (no POS_CASHIER) never collects payment: only the
   // unpaid, kitchen-first flow (Conventional dine-in) may be created this way.
@@ -162,7 +239,12 @@ export async function createPosOrder(tx: Executor, actor: Identity, branchId: st
   // two locks in the documented order while this one holds them reversed.
   await lockRecipeStock(tx, branchId);
   const billing = bill(lines, itemById, branch.vatRatePercent);
-  const payment = flow === "PAYMENT_FIRST" ? await currency(tx, input.tenderCurrencyCode, billing.totalAmount) : { tenderCurrencyCode: "INR", fxRateToInr: "1.000000", tenderCurrencyAmount: "0.00" };
+  // Discount only makes sense where money is actually collected right now
+  // (PAYMENT_FIRST) — a PRODUCTION_FIRST conventional dine-in order isn't
+  // billed until settlePosOrder, which has its own discount support.
+  if (flow !== "PAYMENT_FIRST" && (input.discountPercent !== undefined || input.discountAmount !== undefined)) throw new HttpError(400, "A discount can only be applied when the order is actually being paid — settle this table's bill instead");
+  const discount = flow === "PAYMENT_FIRST" ? applyOrderDiscount(billing.subtotal, billing.taxAmount, input) : { subtotal: billing.subtotal, taxAmount: billing.taxAmount, totalAmount: billing.totalAmount, discountPercent: "0.00", discountAmount: "0.00", discountReason: "", isHighDiscount: false };
+  const payment = flow === "PAYMENT_FIRST" ? await currency(tx, input.tenderCurrencyCode, discount.totalAmount) : { tenderCurrencyCode: "INR", fxRateToInr: "1.000000", tenderCurrencyAmount: "0.00" };
   const tenderType = flow === "PAYMENT_FIRST" ? tender(input.tenderType) : "";
   const orderId = randomUUID();
   const { shiftRunId } = await requireOperableShift(tx, branchId);
@@ -170,21 +252,23 @@ export async function createPosOrder(tx: Executor, actor: Identity, branchId: st
   const required = directRequirements(branchId, recipeRows, lines.map(line => ({ menuItemId: line.menuItemId, quantity: String(line.qty) })));
   const deductions = await deductStock(tx, branchId, required, { type: "POS_ORDER", id: orderId, actorId: actor.id });
   // Cost belongs to this dispatch, including an unpaid conventional table.
+  // Discount never changes COGS — it only reduces the selling price.
   const cogs = await computeOrderCogs(tx, branchId, lines);
   const now = new Date();
   const orderNumber = `ORD-${Date.now()}-${orderId.slice(0, 4)}`;
   const pickupToken = await allocatePickupToken(tx, branchId, channel, now);
-  await tx.insert(posOrders).values({ id: orderId, branchId, orderNumber, channel, operatingConcept: branch.operatingConcept, tableNo, counterNo, customerPhone, customerName, serviceStatus: "ACTIVE", revision: 1, subtotal: billing.subtotal, taxAmount: billing.taxAmount, totalAmount: billing.totalAmount, tenderCurrencyCode: payment.tenderCurrencyCode, fxRateToInr: payment.fxRateToInr, tenderCurrencyAmount: payment.tenderCurrencyAmount, tenderType, status: flow === "PRODUCTION_FIRST" ? "OPEN" : "PAID", cashierId: actor.id, shiftRunId, cogsAmount: cogs.cogsAmount, cogsComplete: cogs.complete, stockDeductedAt: now, settledAt: flow === "PAYMENT_FIRST" ? now : null, pickupToken });
+  await tx.insert(posOrders).values({ id: orderId, branchId, orderNumber, channel, operatingConcept: branch.operatingConcept, tableNo, counterNo, customerPhone, customerName, serviceStatus: "ACTIVE", revision: 1, subtotal: discount.subtotal, discountPercent: discount.discountPercent, discountAmount: discount.discountAmount, discountReason: discount.discountReason, taxAmount: discount.taxAmount, totalAmount: discount.totalAmount, tenderCurrencyCode: payment.tenderCurrencyCode, fxRateToInr: payment.fxRateToInr, tenderCurrencyAmount: payment.tenderCurrencyAmount, tenderType, status: flow === "PRODUCTION_FIRST" ? "OPEN" : "PAID", cashierId: actor.id, shiftRunId, cogsAmount: cogs.cogsAmount, cogsComplete: cogs.complete, stockDeductedAt: now, settledAt: flow === "PAYMENT_FIRST" ? now : null, pickupToken });
+  await maybeAlertHighDiscount(tx, branchId, orderId, discount);
   const tickets = await insertLinesAndTickets(tx, orderId, branchId, lines, itemById, branch.vatRatePercent);
   let receiptResult = null;
   if (flow === "PAYMENT_FIRST") {
     const receiptNumber = `RCP-${Date.now()}-${orderId.slice(0, 4)}`;
     await tx.insert(posReceipts).values({ id: randomUUID(), orderId, branchId, receiptNumber });
-    receiptResult = { receiptNumber, pickupToken, ...receipt(billing.snapshots.map(line => ({ menuItemId: line.menuItemId, name: line.item.name, qty: line.qty, price: line.item.price, vatRatePercent: line.vatRatePercent, productCode: line.item.productCode })), billing.subtotal, billing.taxAmount, billing.totalAmount, payment.tenderCurrencyCode, payment.fxRateToInr, payment.tenderCurrencyAmount) };
+    receiptResult = { receiptNumber, pickupToken, discountPercent: discount.discountPercent, discountAmount: discount.discountAmount, ...receipt(billing.snapshots.map(line => ({ menuItemId: line.menuItemId, name: line.item.name, qty: line.qty, price: line.item.price, vatRatePercent: line.vatRatePercent, productCode: line.item.productCode })), discount.subtotal, discount.taxAmount, discount.totalAmount, payment.tenderCurrencyCode, payment.fxRateToInr, payment.tenderCurrencyAmount) };
   }
   const final = flow === "PAYMENT_FIRST" ? await issueFinalPosDocument(tx, actor, orderId, documentContext) : null;
   const collection = flow === "PAYMENT_FIRST" ? await capturePosPayment(tx, actor, orderId, "CREATE") : {};
-  if (flow === "PAYMENT_FIRST") await postPosSaleJournal(tx, actor, { id: orderId, branchId, tenderType, subtotal: billing.subtotal, taxAmount: billing.taxAmount });
+  if (flow === "PAYMENT_FIRST") await postPosSaleJournal(tx, actor, { id: orderId, branchId, tenderType, subtotal: discount.subtotal, taxAmount: discount.taxAmount });
   const result = { order: { id: orderId, orderNumber, pickupToken, branchId, branchName: branch.name, channel, tableNo, status: flow === "PRODUCTION_FIRST" ? "OPEN" : "PAID", flow, customerPhone, customerName }, tickets: tickets.map(ticket => ({ ...ticket, pickupToken })), kot: tickets.flatMap(ticket => ticket.lines), receipt: receiptResult, ...(final ? { finalDocument: final.document, ...(final.unavailableReason ? { documentUnavailableReason: final.unavailableReason } : {}) } : {}), inventoryDeducted: deductions.inventoryDeducted.map(row => ({ ...row, qtyDeducted: Number(row.qtyDeducted) })), semiFgDeducted: deductions.semiFgDeducted.map(row => ({ ...row, qtyDeducted: Number(row.qtyDeducted) })) };
   Object.assign(result, collection);
   await saveAttempt(tx, branchId, orderId, actor.id, "CREATE", key, input, result);
@@ -226,7 +310,7 @@ export async function addPosOrderLines(tx: Executor, actor: Identity, orderId: s
 
 export async function settlePosOrder(tx: Executor, actor: Identity, orderId: string, input: Record<string, unknown>) {
   assertModule(actor, "POS_CASHIER");
-  assertAllowedFields(input, ["tenderType", "tenderCurrencyCode", "idempotencyKey"]);
+  assertAllowedFields(input, ["tenderType", "tenderCurrencyCode", "idempotencyKey", "discountPercent", "discountAmount", "discountReason", "splitPayments"]);
   const [order] = await tx.select().from(posOrders).where(eq(posOrders.id, orderId)).limit(1);
   assertOrderVisible(actor, order);
   branchScope(actor, order.branchId);
@@ -237,21 +321,33 @@ export async function settlePosOrder(tx: Executor, actor: Identity, orderId: str
   if (order.operatingConcept !== "CONVENTIONAL" || order.channel !== "DINE_IN" || order.status !== "OPEN") throw new HttpError(409, "Only an OPEN conventional dine-in order can be settled");
   if (!order.stockDeductedAt) throw new HttpError(409, "Order stock has not been posted; do not settle until the kitchen posting is verified");
   const { shiftRunId } = await requireOperableShift(tx, order.branchId);
-  const tenderType = tender(input.tenderType);
-  const payment = await currency(tx, input.tenderCurrencyCode, order.totalAmount);
+  // Discount decided at the moment the bill is actually settled — the
+  // natural point to comp a table (complaint, staff meal, birthday). See
+  // applyOrderDiscount's comment for why this is pre-tax and reconciles
+  // exactly with postPosSaleJournal/capturePosPayment below.
+  const discount = applyOrderDiscount(order.subtotal, order.taxAmount, input);
+  // Nov 2026 (Bill-Split): split payments are local-currency only (a split
+  // settle with foreign-currency tenders is an edge case this pass does
+  // not support) — reject tenderCurrencyCode alongside splitPayments so a
+  // cashier gets a clear error instead of a silently-ignored currency.
+  const split = splitTenders(input.splitPayments, discount.totalAmount);
+  if (split && input.tenderCurrencyCode !== undefined) throw new HttpError(400, "A split bill cannot also use a foreign tenderCurrencyCode");
+  const tenderType = split ? "SPLIT" : tender(input.tenderType);
+  const payment = await currency(tx, input.tenderCurrencyCode, discount.totalAmount);
   const savedLines = await tx.select({ id: posOrderLines.id, menuItemId: posOrderLines.menuItemId, qty: posOrderLines.qty, price: posOrderLines.price, vatRatePercent: posOrderLines.vatRatePercent, nameSnapshot: posOrderLines.nameSnapshot, productCodeSnapshot: posOrderLines.productCodeSnapshot, name: menuItems.name, productCode: menuItems.productCode }).from(posOrderLines).innerJoin(menuItems, eq(menuItems.id, posOrderLines.menuItemId)).where(eq(posOrderLines.orderId, orderId));
   if (!savedLines.length) throw new HttpError(409, "Open order has no lines");
   // Collection changes the shift attribution, never the dispatch-time stock/COGS.
   const now = new Date();
   const receiptNumber = `RCP-${Date.now()}-${orderId.slice(0, 4)}`;
   await tx.insert(posReceipts).values({ id: randomUUID(), orderId, branchId: order.branchId, receiptNumber });
-  const [settled] = await tx.update(posOrders).set({ revision: (order.revision ?? 1) + 1, tenderType, tenderCurrencyCode: payment.tenderCurrencyCode, fxRateToInr: payment.fxRateToInr, tenderCurrencyAmount: payment.tenderCurrencyAmount, status: "PAID", settledAt: now, shiftRunId }).where(and(eq(posOrders.id, orderId), eq(posOrders.revision, order.revision), eq(posOrders.status, "OPEN"))).returning({ id: posOrders.id });
+  const [settled] = await tx.update(posOrders).set({ revision: (order.revision ?? 1) + 1, tenderType, tenderCurrencyCode: payment.tenderCurrencyCode, fxRateToInr: payment.fxRateToInr, tenderCurrencyAmount: payment.tenderCurrencyAmount, status: "PAID", settledAt: now, shiftRunId, subtotal: discount.subtotal, taxAmount: discount.taxAmount, totalAmount: discount.totalAmount, discountPercent: discount.discountPercent, discountAmount: discount.discountAmount, discountReason: discount.discountReason }).where(and(eq(posOrders.id, orderId), eq(posOrders.revision, order.revision), eq(posOrders.status, "OPEN"))).returning({ id: posOrders.id });
   if (!settled) throw new HttpError(409, "Order changed concurrently; reload and retry");
+  await maybeAlertHighDiscount(tx, order.branchId, orderId, discount);
   const receiptLines = savedLines.map(({ nameSnapshot, productCodeSnapshot, ...line }) => ({ ...line, name: nameSnapshot ?? line.name, productCode: productCodeSnapshot ?? line.productCode, vatRatePercent: line.vatRatePercent ?? branch.vatRatePercent ?? "18.00" }));
-  const receiptResult = { receiptNumber, ...receipt(receiptLines, order.subtotal, order.taxAmount, order.totalAmount, payment.tenderCurrencyCode, payment.fxRateToInr, payment.tenderCurrencyAmount) };
+  const receiptResult = { receiptNumber, discountPercent: discount.discountPercent, discountAmount: discount.discountAmount, ...receipt(receiptLines, discount.subtotal, discount.taxAmount, discount.totalAmount, payment.tenderCurrencyCode, payment.fxRateToInr, payment.tenderCurrencyAmount) };
   const final = await issueFinalPosDocument(tx, actor, orderId);
-  const collection = await capturePosPayment(tx, actor, orderId, "SETTLE");
-  await postPosSaleJournal(tx, actor, { id: orderId, branchId: order.branchId, tenderType, subtotal: order.subtotal, taxAmount: order.taxAmount });
+  const collection = await capturePosPayment(tx, actor, orderId, "SETTLE", split ?? undefined);
+  await postPosSaleJournal(tx, actor, { id: orderId, branchId: order.branchId, tenderType, subtotal: discount.subtotal, taxAmount: discount.taxAmount }, split ?? undefined);
   const result = { order: { id: orderId, orderNumber: order.orderNumber, status: "PAID", tenderType }, receipt: receiptResult, finalDocument: final.document, ...(final.unavailableReason ? { documentUnavailableReason: final.unavailableReason } : {}), inventoryDeducted: [], semiFgDeducted: [] };
   Object.assign(result, collection);
   await saveAttempt(tx, order.branchId, orderId, actor.id, "SETTLE", key, input, result);

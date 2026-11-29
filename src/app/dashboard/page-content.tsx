@@ -11,7 +11,7 @@ import { RevenueTrendChart, BranchRevenueBarChart, ChannelSplitPieChart } from "
 import { useSelectedBranchId } from "@/lib/current-branch";
 import { hasCurrentModule, requestJson, RequestJsonError, useCurrentUser } from "@/lib/current-user";
 import { formatInr, formatPercent } from "@/lib/utils";
-import { TrendingUp, TrendingDown, AlertTriangle, Trophy, Boxes, BookOpenCheck, ArrowRight, Activity } from "lucide-react";
+import { TrendingUp, TrendingDown, AlertTriangle, Trophy, Boxes, BookOpenCheck, ArrowRight, Activity, CheckCircle2, Circle, X } from "lucide-react";
 import { MyPerformanceCard } from "@/components/my-performance-card";
 
 interface BranchKpi {
@@ -101,6 +101,8 @@ function DashboardContent() {
         <ArrowRight className="size-4 shrink-0 text-primary" />
       </a>
 
+      {actor.role === "SUPER_ADMIN" && <OnboardingChecklistCard uiText={uiText} />}
+
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <KpiCard
           label={isSingleBranch ? uiText("Sales — Today") : uiText("Total Sales — Today (all branches)")}
@@ -147,7 +149,7 @@ function DashboardContent() {
         <Card>
           <CardHeader>
             <CardTitle>{uiText("Order channel split")}</CardTitle>
-            <CardDescription>{uiText("Dine-in / Takeaway / Swiggy / Zomato — month to date revenue")}</CardDescription>
+            <CardDescription>{uiText("Dine-in / Takeaway / Aggregator (Piki, Bolt Food, Selcom Duka, Kukurico) — month to date revenue")}</CardDescription>
           </CardHeader>
           <CardContent>
             {channelSplitForChart.length ? <ChannelSplitPieChart data={channelSplitForChart} /> : <p className="text-sm text-muted-foreground">{uiText(kpis ? "No completed sales this month yet." : "Loading real records…")}</p>}
@@ -303,6 +305,64 @@ function KpiCard({
         </div>
         <div className="mt-2 text-2xl font-semibold tracking-tight">{value}</div>
         {footer && <div className="mt-1 text-xs text-muted-foreground">{footer}</div>}
+      </CardContent>
+    </Card>
+  );
+}
+
+interface OnboardingStatus { hasBranch: boolean; hasVendor: boolean; hasMenuItem: boolean; hasStaff: boolean; hasShiftConfig: boolean; hasChartOfAccounts: boolean }
+const ONBOARDING_DISMISS_KEY = "restaurant-erp.onboarding-dismissed.v1";
+
+// Nov 2026 (real-use audit, GAP: "no onboarding checklist for first-time
+// setup" — the Owner's own example was literally "vendor add karne ka
+// option nahi tha", i.e. nothing ever pointed them at Purchase > Vendors).
+// Owner-only; computed from REAL data via /api/onboarding/status, never a
+// client-side guess — so it is impossible for this to claim "done" on a
+// step that was not actually completed. Auto-hides once every real step is
+// done; "Hide for now" (localStorage, same pattern as preferences.ts) lets
+// an Owner dismiss it earlier without faking completion.
+function OnboardingChecklistCard({ uiText }: { uiText: ReturnType<typeof useUiCopy> }) {
+  const [status, setStatus] = React.useState<OnboardingStatus | null>(null);
+  const [dismissed, setDismissed] = React.useState(true); // default hidden until localStorage is read, to avoid an SSR/hydration flash
+  React.useEffect(() => {
+    try { setDismissed(window.localStorage.getItem(ONBOARDING_DISMISS_KEY) === "1"); } catch { /* best-effort */ }
+    requestJson<OnboardingStatus>("/api/onboarding/status").then(setStatus).catch(() => setStatus(null));
+  }, []);
+  if (!status || dismissed) return null;
+  const steps: { done: boolean; label: string; hrefLabel: string; href: string }[] = [
+    { done: status.hasBranch, label: uiText("Add your first branch", "Apni pehli branch add karo"), hrefLabel: uiText("Admin → Branches"), href: "/admin/branches" },
+    { done: status.hasMenuItem, label: uiText("Add menu items (dishes, prices)", "Menu items (dishes, prices) add karo"), hrefLabel: uiText("Menu"), href: "/menu" },
+    { done: status.hasVendor, label: uiText("Add a vendor to buy from", "Khareedne ke liye vendor add karo"), hrefLabel: uiText("Purchase → Vendors"), href: "/purchase" },
+    { done: status.hasStaff, label: uiText("Add staff accounts (cashier, waiter...)", "Staff accounts add karo (cashier, waiter...)"), hrefLabel: uiText("Admin → Users"), href: "/admin/users" },
+    { done: status.hasShiftConfig, label: uiText("Configure shift windows", "Shift windows configure karo"), hrefLabel: uiText("Admin → Settings → Shifts"), href: "/admin/settings/shifts" },
+    { done: status.hasChartOfAccounts, label: uiText("Seed the chart of accounts", "Chart of accounts seed karo"), hrefLabel: uiText("Accounts"), href: "/accounts" },
+  ];
+  if (steps.every(s => s.done)) return null;
+  const doneCount = steps.filter(s => s.done).length;
+  return (
+    <Card className="mb-6 border-primary/30 bg-primary/5">
+      <CardHeader className="flex-row items-center justify-between gap-3 space-y-0">
+        <div>
+          <CardTitle className="text-base">{uiText(`Getting started (${doneCount}/${steps.length})`, `Shuruwaat karo (${doneCount}/${steps.length})`)}</CardTitle>
+          <CardDescription>{uiText("First-time setup — real checks, not a demo tour.", "Pehli baar ka setup — real checks, demo tour nahi.")}</CardDescription>
+        </div>
+        <button
+          type="button"
+          aria-label={uiText("Hide for now")}
+          className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          onClick={() => { try { window.localStorage.setItem(ONBOARDING_DISMISS_KEY, "1"); } catch { /* best-effort */ } setDismissed(true); }}
+        >
+          <X className="size-4" />
+        </button>
+      </CardHeader>
+      <CardContent className="grid gap-2 sm:grid-cols-2">
+        {steps.map(step => (
+          <a key={step.href} href={step.href} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-muted">
+            {step.done ? <CheckCircle2 className="size-4 shrink-0 text-success" /> : <Circle className="size-4 shrink-0 text-muted-foreground" />}
+            <span className={step.done ? "text-muted-foreground line-through" : ""}>{step.label}</span>
+            {!step.done && <span className="ml-auto shrink-0 text-xs text-primary">{step.hrefLabel} →</span>}
+          </a>
+        ))}
       </CardContent>
     </Card>
   );

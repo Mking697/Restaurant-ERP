@@ -143,7 +143,7 @@ function ScopedCashDrop() {
       <ToastHost />
       <PageHeader
         title={uiText("Blind Cash Drop")}
-        description={uiText("Expected cash stays hidden until submission. Count the denominations, then end this shift manually to hand over cash, card and UPI totals to the next shift.", "Expected cash submit tak hidden hai. Denominations gino, phir shift manually end karke agli shift ko cash, card aur UPI totals handover karo.")}
+        description={uiText("Expected cash stays hidden until submission. Count the denominations, then end this shift manually to hand over cash, card and Mobile Money totals to the next shift.", "Expected cash submit tak hidden hai. Denominations gino, phir shift manually end karke agli shift ko cash, card aur Mobile Money totals handover karo.")}
       />
 
       <PendingWorkWidget />
@@ -169,7 +169,7 @@ function ScopedCashDrop() {
                       <div className="grid grid-cols-2 gap-3">
                         <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{uiText("Cash")}</p><p className="break-words font-semibold">{formatInr(Number(submitted.handover.cashAmount))}</p></div>
                         <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{uiText("Card")}</p><p className="break-words font-semibold">{formatInr(Number(submitted.handover.cardAmount))}</p></div>
-                        <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{uiText("UPI")}</p><p className="break-words font-semibold">{formatInr(Number(submitted.handover.upiAmount))}</p></div>
+                        <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{uiText("Mobile Money")}</p><p className="break-words font-semibold">{formatInr(Number(submitted.handover.upiAmount))}</p></div>
                         <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{uiText("Other")}</p><p className="break-words font-semibold">{formatInr(Number(submitted.handover.otherAmount))}</p></div>
                       </div>
                     </div>

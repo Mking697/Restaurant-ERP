@@ -117,11 +117,12 @@ export default function MenuWorkspace() {
           {visibleItems.map(item => <TableRow key={item.id} className={item.id === activeItemId ? "bg-accent/40" : ""}>
             <TableCell>{item.name}</TableCell>
             <TableCell>{branches.find(b => b.id === item.branchId)?.name ?? uiText("Own branch", "Apni branch")}</TableCell>
-            <TableCell>₹{item.price}</TableCell>
+            <TableCell>TSh {item.price}</TableCell>
             <TableCell>{item.outputUnit}</TableCell>
             <TableCell className="flex flex-wrap gap-1">
               {item.isSemiFg && <Badge variant="outline">{uiText("Semi-FG")}</Badge>}
               {!item.isSellable && <Badge variant="outline">{uiText("Not sellable", "Nahi bikta")}</Badge>}
+              {branches.find(b => b.id === item.branchId)?.operatingConcept === "FAST_FOOD" && <Badge variant="secondary" title={uiText("Editing the recipe here updates every other Fast Food branch too. Only price and Active/Inactive stay separate per branch.", "Yahan recipe badlne se har Fast Food branch bhi badal jaati hai. Sirf price aur Active/Inactive branch-wise alag rehta hai.")}>{uiText("Shared · Fast Food", "Shared · Fast Food")}</Badge>}
             </TableCell>
             <TableCell className="flex gap-2">
               <Button size="sm" variant="outline" onClick={() => openRecipe(item.id)}>{uiText("View recipe", "Recipe dekhein")}</Button>
@@ -160,7 +161,7 @@ export default function MenuWorkspace() {
           <div className="rounded-md border p-3 text-sm space-y-2">
             <p className="font-medium">{uiText("Theoretical raw requirement (costing only):", "Theoretical raw requirement (sirf costing ke liye):")}</p>
             <ul className="list-disc pl-5">{explodeResult.requirements.map(req => <li key={req.rawMaterialId}>{req.name}: {req.qty} {req.unit}{!req.rateAvailable && <span className="text-destructive"> ({uiText("no vendor rate", "vendor rate nahi hai")})</span>}</li>)}</ul>
-            <p>{uiText("Estimated cost:", "Andaazan cost:")} {explodeResult.estimatedCost !== null ? `₹${explodeResult.estimatedCost}` : uiText("unavailable", "available nahi")}
+            <p>{uiText("Estimated cost:", "Andaazan cost:")} {explodeResult.estimatedCost !== null ? `TSh ${explodeResult.estimatedCost}` : uiText("unavailable", "available nahi")}
               {explodeResult.estimatedCost !== null && <> · {uiText("Food cost", "Food cost")} {(() => { const pct = foodCostPercent(explodeResult.estimatedCost, activeItem.price, explodeQty); return pct === null ? "—" : `${pct.toFixed(1)}%`; })()}</>}
             </p>
             <p className="text-xs text-muted-foreground">{explodeResult.costNote}</p>
@@ -201,7 +202,12 @@ export default function MenuWorkspace() {
         item={editingItem} recipe={editingRecipe} items={visibleItems} materials={materials}
         branches={branches} branchId={actor.branchId ?? (selected !== "all" ? selected : "")} owner={owner}
         onClose={() => setBuilderOpen(false)}
-        onSaved={async () => { await load(); if (editingItem) await openRecipe(editingItem.id); setMessage(uiText("Recipe saved.", "Recipe save ho gayi.")); }}
+        onSaved={async (syncedToBranches) => {
+          await load(); if (editingItem) await openRecipe(editingItem.id);
+          setMessage(syncedToBranches && syncedToBranches.length > 0
+            ? uiText(`Recipe saved and synced to ${syncedToBranches.length} other Fast Food branch(es): ${syncedToBranches.join(", ")}.`, `Recipe save ho gayi aur ${syncedToBranches.length} aur Fast Food branch(es) mein bhi sync ho gayi: ${syncedToBranches.join(", ")}.`)
+            : uiText("Recipe saved.", "Recipe save ho gayi."));
+        }}
       />}
     </>}
   </AppShell>;

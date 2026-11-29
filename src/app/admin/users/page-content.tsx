@@ -16,6 +16,49 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 interface UserRow { id: string; name: string; email: string; phoneE164: string; role: string; branchId: string | null; moduleAccess: ModuleKey[]; status: "Active" | "Inactive"; }
 const ROLES = ["SUPER_ADMIN", "CENTRAL_STORE_MGR", "BRANCH_MANAGER", "CASHIER", "KITCHEN_STAFF", "ACCOUNTANT"];
+// Nov 2026 (real-use audit): raw role/module enum codes meant nothing to a
+// non-technical owner setting up staff permissions — the only human-readable
+// text lived in source comments, invisible in the actual UI. Surface plain
+// labels/descriptions here instead of `.replace(/_/g," ")`-ing the raw code.
+const ROLE_LABELS: Record<string, string> = {
+  SUPER_ADMIN: "Owner (all branches, everything)",
+  CENTRAL_STORE_MGR: "Warehouse Manager (Central Warehouse, all branches)",
+  BRANCH_MANAGER: "Branch Manager (one branch)",
+  CASHIER: "Cashier (till/POS)",
+  KITCHEN_STAFF: "Kitchen Staff (preparation queue)",
+  ACCOUNTANT: "Accountant",
+};
+const MODULE_LABELS: Record<ModuleKey, string> = {
+  DASHBOARD_OWNER: "Dashboard — company-wide + per-branch view",
+  BRANCH_ADMIN: "Create/edit branches",
+  USER_ADMIN: "Create users, assign roles & permissions",
+  MENU_BOM: "Menu items & recipes",
+  VENDOR_RATES: "Vendor master & agreed rates",
+  INVENTORY: "Stock, batches, wastage, stock counts",
+  PURCHASE_INDENT: "Raise/approve material indents",
+  PURCHASE_ORDER: "Purchase orders, GRN & bill matching",
+  TASKS_RECURRING: "Recurring task checklists (setup)",
+  TASKS_DELEGATION: "One-time task delegation",
+  CHECKLISTS: "Opening/closing & audit checklists",
+  POS_CASHIER: "POS billing (take payment)",
+  POS_KITCHEN: "Kitchen prep queue only — no billing",
+  POS_WAITER: "Table order-taking only — no billing",
+  OFFICIAL_SALES_REPORTS: "Official VAT/accounting sales exports",
+  CASH_DROP: "Cash drop entry (till reconciliation)",
+  PETTY_CASH: "Petty cash ledger",
+  AGGREGATOR_RECON: "Delivery-partner payout reconciliation",
+  MIS_PERFORMANCE: "Performance scorecards",
+  REPORTS: "Reports module",
+  HO_STOCK_REVIEW: "Head-office stock review queue",
+  WHATSAPP_LOGS: "WhatsApp message log viewer",
+  VENDOR_REFUNDS: "Vendor refund claims (view only)",
+  ACCOUNTS_EXPENSES: "Branch expenses & profit/loss",
+  PAYROLL: "Employee pay & monthly payroll",
+  ATTENDANCE: "Daily attendance marking",
+  LEAVE_APPROVAL: "Approve staff leave requests",
+  LEAVE_SELF: "Apply for own leave",
+  SHIFT_MANAGEMENT: "Cash shift windows & handover",
+};
 const inputClass = "w-full rounded-md border border-input bg-card px-3 py-2 text-sm";
 export default function UsersAdminPage() {
   const uiText = useUiCopy();
@@ -71,7 +114,7 @@ export default function UsersAdminPage() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <Card className="min-w-0"><CardContent className="pt-5">
           {loading ? <TableSkeleton cols={7} /> : <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{t("Email", "Email")}</TableHead><TableHead>{uiText("Role")}</TableHead><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Grants")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead>{uiText("Action")}</TableHead></TableRow></TableHeader><TableBody>
-            {(loadedScope === scopeKey ? users : []).map(user => <TableRow key={user.id}><TableCell>{user.name}</TableCell><TableCell>{user.email}</TableCell><TableCell>{user.role.replace(/_/g, " ")}</TableCell><TableCell>{branches.find(branch => branch.id === user.branchId)?.name ?? (user.branchId ? uiText("Own branch") : uiText("HQ"))}</TableCell><TableCell>{user.moduleAccess.length}</TableCell><TableCell>{user.status}</TableCell><TableCell><Button size="sm" variant="ghost" disabled={!canEdit(user) || busy} onClick={() => open(user)}>{uiText("Edit")}</Button></TableCell></TableRow>)}
+            {(loadedScope === scopeKey ? users : []).map(user => <TableRow key={user.id}><TableCell>{user.name}</TableCell><TableCell>{user.email}</TableCell><TableCell>{ROLE_LABELS[user.role] ?? user.role.replace(/_/g, " ")}</TableCell><TableCell>{branches.find(branch => branch.id === user.branchId)?.name ?? (user.branchId ? uiText("Own branch") : uiText("HQ"))}</TableCell><TableCell>{user.moduleAccess.length}</TableCell><TableCell>{user.status}</TableCell><TableCell><Button size="sm" variant="ghost" disabled={!canEdit(user) || busy} onClick={() => open(user)}>{uiText("Edit")}</Button></TableCell></TableRow>)}
           </TableBody></Table>}
           {!loading && !error && !users.length && <p>{uiText("No users in this scope.")}</p>}
         </CardContent></Card>
@@ -81,9 +124,9 @@ export default function UsersAdminPage() {
             <Field label={t("Email (used to sign in)", "Email (login ke liye)")}><Input required type="email" maxLength={254} value={editing.email} onChange={event => setEditing({ ...editing, email: event.target.value })} /></Field>
             <Field label={t("Mobile number (optional — WhatsApp reminders only, not used to sign in)", "Mobile number (optional — sirf WhatsApp reminders ke liye, login ke liye nahi)")}><Input type="tel" pattern="([67][0-9]{8})|(0[67][0-9]{8})|(\+[1-9][0-9]{7,14})" minLength={9} maxLength={16} value={editing.phoneE164} onChange={event => setEditing({ ...editing, phoneE164: event.target.value })} /></Field>
             <Field label={editing.id ? uiText("New password (blank keeps existing)") : uiText("Password (at least 12 characters)")}><PasswordField autoComplete="new-password" required={!editing.id} minLength={12} className={inputClass} value={password} onChange={event => setPassword(event.target.value)} /></Field>
-            <Field label={uiText("Role")}><Select value={editing.role} onChange={event => { const role = event.target.value; setEditing({ ...editing, role, branchId: ["SUPER_ADMIN", "CENTRAL_STORE_MGR"].includes(role) ? null : owner ? "" : actor.branchId }); }}>{ROLES.filter(role => owner || !["SUPER_ADMIN", "CENTRAL_STORE_MGR"].includes(role)).map(role => <option key={role}>{role}</option>)}</Select></Field>
+            <Field label={uiText("Role")}><Select value={editing.role} onChange={event => { const role = event.target.value; setEditing({ ...editing, role, branchId: ["SUPER_ADMIN", "CENTRAL_STORE_MGR"].includes(role) ? null : owner ? "" : actor.branchId }); }}>{ROLES.filter(role => owner || !["SUPER_ADMIN", "CENTRAL_STORE_MGR"].includes(role)).map(role => <option key={role} value={role}>{ROLE_LABELS[role] ?? role}</option>)}</Select></Field>
             <Field label={uiText("Branch")}><Select required={!hq} disabled={!!hq || !owner} value={editing.branchId ?? ""} onChange={event => setEditing({ ...editing, branchId: event.target.value })}><option value="">{hq ? uiText("HQ — no branch") : uiText("Select branch")}</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.code} — {branch.name}</option>)}</Select></Field>
-            <Field label={uiText("Module grants")}><div className="grid max-h-56 gap-2 overflow-y-auto rounded-md border p-2">{grants.map(key => <label key={key} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={editing.moduleAccess.includes(key)} onChange={event => setEditing({ ...editing, moduleAccess: event.target.checked ? [...editing.moduleAccess, key] : editing.moduleAccess.filter(grant => grant !== key) })} />{key.replace(/_/g, " ")}</label>)}</div></Field>
+            <Field label={uiText("Module grants")}><div className="grid max-h-56 gap-2 overflow-y-auto rounded-md border p-2">{grants.map(key => <label key={key} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={editing.moduleAccess.includes(key)} onChange={event => setEditing({ ...editing, moduleAccess: event.target.checked ? [...editing.moduleAccess, key] : editing.moduleAccess.filter(grant => grant !== key) })} />{MODULE_LABELS[key] ?? key.replace(/_/g, " ")}</label>)}</div></Field>
             <Field label={uiText("Status")}><Select value={editing.status} onChange={event => setEditing({ ...editing, status: event.target.value as UserRow["status"] })}><option value="Active">{uiText("Active")}</option><option value="Inactive">{uiText("Inactive")}</option></Select></Field>
             <div className="flex gap-2"><Button type="submit" disabled={busy}>{busy ? uiText("Saving…") : uiText("Save")}</Button><Button type="button" variant="outline" onClick={() => { setEditing(null); setPassword(""); }}>{uiText("Cancel")}</Button></div>
           </fieldset></form>

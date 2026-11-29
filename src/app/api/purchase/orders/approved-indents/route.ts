@@ -21,7 +21,7 @@ export async function GET(request: Request) {
       .where(and(eq(indents.status, "APPROVED"), scope ? eq(indents.branchId, scope) : undefined))
       .orderBy(desc(indents.createdAt)).limit(200);
     if (!rows.length) return json({ indents: [] });
-    const lines = await db.select({ indentId: indentLines.indentId, rawMaterialId: indentLines.rawMaterialId, qty: indentLines.qty, name: rawMaterials.name, unit: rawMaterials.unit })
+    const lines = await db.select({ id: indentLines.id, indentId: indentLines.indentId, rawMaterialId: indentLines.rawMaterialId, qty: indentLines.qty, name: rawMaterials.name, unit: rawMaterials.unit })
       .from(indentLines).innerJoin(rawMaterials, eq(rawMaterials.id, indentLines.rawMaterialId))
       .where(inArray(indentLines.indentId, rows.map((r) => r.id)));
     return json({ indents: rows.map((row) => ({ ...row, lines: lines.filter((line) => line.indentId === row.id).map(({ indentId: _indentId, ...line }) => line) })) });

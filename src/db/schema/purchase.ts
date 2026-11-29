@@ -9,7 +9,8 @@ export const indentStatusEnum = pgEnum("indent_status", [
   "PENDING_APPROVAL", // >25% spike vs daily average -> owner WhatsApp approval
   "APPROVED",
   "REJECTED",
-  "PO_RAISED",
+  "PO_RAISED", // legacy — raw-material vendor PO path, retired Nov 2026 (see orders/route.ts)
+  "FULFILLED", // Nov 2026: every line's requested qty fully received via Central Warehouse stock-transfer
 ]);
 
 export const indents = pgTable(

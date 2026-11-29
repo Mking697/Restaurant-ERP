@@ -34,7 +34,7 @@ function TooltipCard({ active, payload, label }: any) {
       {payload.map((p: any) => (
         <div key={p.dataKey} className="flex items-center gap-1.5 text-muted-foreground">
           <span className="size-2 rounded-full" style={{ background: p.color }} />
-          {p.name}: <span className="font-medium text-foreground">{p.value.toLocaleString("en-IN")}</span>
+          {p.name}: <span className="font-medium text-foreground">{p.value.toLocaleString("en-GB")}</span>
         </div>
       ))}
     </div>
@@ -55,7 +55,7 @@ export function RevenueTrendChart({ data }: { data: { date: string; revenue: num
         <XAxis dataKey="date" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
         <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} width={48} tickFormatter={(v) => `${v / 1000}k`} />
         <Tooltip content={<TooltipCard />} />
-        <Area type="monotone" dataKey="revenue" name="Revenue (₹)" stroke="var(--color-chart-1)" fill="url(#revFill)" strokeWidth={2} />
+        <Area type="monotone" dataKey="revenue" name="Revenue (TSh)" stroke="var(--color-chart-1)" fill="url(#revFill)" strokeWidth={2} />
       </AreaChart>
     </ResponsiveContainer>
   );
@@ -97,7 +97,7 @@ export function BranchRevenueBarChart({ data }: { data: { branchName: string; re
         <XAxis dataKey="branchName" tick={{ fontSize: 11 }} tickLine={false} axisLine={false} />
         <YAxis tick={{ fontSize: 11 }} tickLine={false} axisLine={false} width={48} tickFormatter={(v) => `${v / 1000}k`} />
         <Tooltip content={<TooltipCard />} />
-        <Bar dataKey="revenueToday" name="Revenue today (₹)" radius={[6, 6, 0, 0]} fill="var(--color-chart-2)" />
+        <Bar dataKey="revenueToday" name="Revenue today (TSh)" radius={[6, 6, 0, 0]} fill="var(--color-chart-2)" />
       </BarChart>
     </ResponsiveContainer>
   );

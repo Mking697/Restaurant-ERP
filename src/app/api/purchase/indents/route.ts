@@ -3,6 +3,8 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { indents, indentLines } from "@/db/schema/purchase";
 import { branches } from "@/db/schema/platform";
+import { rawMaterials } from "@/db/schema/menu";
+import { stockTransfers } from "@/db/schema/warehouses";
 import { users } from "@/db/schema/auth";
 import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json, string } from "@/lib/server/http";
@@ -16,6 +18,17 @@ export const dynamic = "force-dynamic";
 // GET /api/purchase/indents?branchId=&status= — branch-scoped list for the
 // Indents tab. Line count is a cheap aggregate, not a full line dump (the UI
 // only needs a count per the mock-data shape it previously rendered).
+//
+// Nov 2026 (real-use audit, GAP: "approved Indent is a dead end"): once an
+// indent is APPROVED, the branch Purchase page previously showed nothing
+// else until the status silently flipped to FULFILLED — no visibility into
+// how much of each raw material has actually arrived via Central Warehouse
+// stock-transfer in between. `lines` now carries, for every APPROVED or
+// FULFILLED indent only (DRAFT/PENDING/REJECTED have nothing to show and
+// skip the extra query), each line's requested qty alongside the REAL
+// qtyDispatched/qtyReceived summed from linked stock_transfers — the exact
+// same derivation assertIndentLineFulfillable/maybeCloseFulfilledIndent use,
+// never a second source of truth.
 export async function GET(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
@@ -51,7 +64,32 @@ export async function GET(request: Request) {
       .where(inArray(indentLines.indentId, rows.map((r) => r.id)))
       .groupBy(indentLines.indentId);
     const countMap = new Map(lineCounts.map((l) => [l.indentId, l.count]));
-    return json({ indents: rows.map((r) => ({ ...r, lineCount: countMap.get(r.id) ?? 0 })) });
+
+    const fulfillmentIndentIds = rows.filter((r) => r.status === "APPROVED" || r.status === "FULFILLED").map((r) => r.id);
+    const fulfillmentByIndentId = new Map<string, { rawMaterialId: string; name: string; unit: string; qtyRequested: string; qtyDispatched: string; qtyReceived: string }[]>();
+    if (fulfillmentIndentIds.length) {
+      const lineRows = await db
+        .select({ indentId: indentLines.indentId, lineId: indentLines.id, rawMaterialId: indentLines.rawMaterialId, qty: indentLines.qty, name: rawMaterials.name, unit: rawMaterials.unit })
+        .from(indentLines)
+        .innerJoin(rawMaterials, eq(rawMaterials.id, indentLines.rawMaterialId))
+        .where(inArray(indentLines.indentId, fulfillmentIndentIds));
+      const transferSums = lineRows.length
+        ? await db
+            .select({ indentLineId: stockTransfers.indentLineId, dispatched: sql<string>`coalesce(sum(${stockTransfers.qtyDispatched}), 0)`, received: sql<string>`coalesce(sum(${stockTransfers.qtyReceived}), 0)` })
+            .from(stockTransfers)
+            .where(inArray(stockTransfers.indentLineId, lineRows.map((l) => l.lineId)))
+            .groupBy(stockTransfers.indentLineId)
+        : [];
+      const sumsByLineId = new Map(transferSums.map((t) => [t.indentLineId, t]));
+      for (const line of lineRows) {
+        const sums = sumsByLineId.get(line.lineId);
+        const entry = { rawMaterialId: line.rawMaterialId, name: line.name, unit: line.unit, qtyRequested: line.qty, qtyDispatched: sums?.dispatched ?? "0", qtyReceived: sums?.received ?? "0" };
+        const existing = fulfillmentByIndentId.get(line.indentId) ?? [];
+        existing.push(entry);
+        fulfillmentByIndentId.set(line.indentId, existing);
+      }
+    }
+    return json({ indents: rows.map((r) => ({ ...r, lineCount: countMap.get(r.id) ?? 0, lines: fulfillmentByIndentId.get(r.id) ?? null })) });
   });
 }
 

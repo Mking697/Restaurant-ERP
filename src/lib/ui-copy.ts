@@ -84,9 +84,9 @@ const COPY: Record<string, readonly [string, string]> = {
     "Illustrative MIS scores: higher is better. Late and missed tasks reduce the sample score. Live score calculation is pending.",
     "Sample MIS score mein zyada score behtar hai. Late aur missed tasks score kam karte hain. Live calculation abhi pending hai."
   ],
-  "Live orders across channels — dine-in, takeaway, Swiggy, Zomato.": [
-    "Demo orders across dine-in, takeaway, Swiggy and Zomato. Changes reset when the page reloads.",
-    "Dine-in, takeaway, Swiggy aur Zomato ke demo orders. Page reload par changes reset ho jaate hain."
+  "Live orders across channels — dine-in, takeaway, Piki, Bolt Food, Selcom Duka, Kukurico.": [
+    "Demo orders across dine-in, takeaway and aggregator channels (Piki, Bolt Food, Selcom Duka, Kukurico). Changes reset when the page reloads.",
+    "Dine-in, takeaway aur aggregator channels (Piki, Bolt Food, Selcom Duka, Kukurico) ke demo orders. Page reload par changes reset ho jaate hain."
   ],
   "Store-related material ya general (non-store) item — dono same 3-step flow follow karte hain.": [
     "Purchases are saved to PostgreSQL. Store materials require an approved indent with locked quantities; general purchases do not need an indent.",
@@ -1032,9 +1032,9 @@ const COPY: Record<string, readonly [string, string]> = {
     "Shortage/Excess",
     "Kami/Zyada"
   ],
-  "Swiggy/Zomato — order value vs net payout": [
-    "Swiggy/Zomato — order value vs net payout",
-    "Swiggy/Zomato — order value aur net payout"
+  "Aggregator (Piki/Bolt Food/Selcom Duka/Kukurico) — order value vs net payout": [
+    "Aggregator (Piki/Bolt Food/Selcom Duka/Kukurico) — order value vs net payout",
+    "Aggregator (Piki/Bolt Food/Selcom Duka/Kukurico) — order value aur net payout"
   ],
   "Order Value": [
     "Order Value",

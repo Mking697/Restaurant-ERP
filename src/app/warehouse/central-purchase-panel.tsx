@@ -60,7 +60,7 @@ export function CentralPurchasePanel({ warehouses, materials }: { warehouses: { 
     setLoading(true);
     try {
       const [v, r, o, g] = await Promise.all([
-        requestJson<{ vendors: Vendor[] }>("/api/purchase/vendors"),
+        requestJson<{ vendors: Vendor[] }>("/api/purchase/vendors?scope=CENTRAL"),
         requestJson<{ centralPurchaseRequests: RequestRow[] }>(`/api/central-purchase/requests?warehouseId=${encodeURIComponent(warehouseId)}`),
         requestJson<{ centralPurchaseOrders: PoRow[] }>(`/api/central-purchase/orders?warehouseId=${encodeURIComponent(warehouseId)}`),
         requestJson<{ centralGrns: GrnRow[] }>(`/api/central-purchase/grns?warehouseId=${encodeURIComponent(warehouseId)}`),

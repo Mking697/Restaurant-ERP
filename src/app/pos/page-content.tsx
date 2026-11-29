@@ -29,10 +29,10 @@ import type { Document } from "@/lib/pos-documents";
 interface OrdersResponse { orders: OrderRow[]; visibilityScope: "actual" | "access-filtered"; salesSummary: { visibleTotal: string; actualTotal?: string; privateTotal?: string }; }
 interface OrderRow { ownerOnly?: boolean; operatingConcept: "FAST_FOOD" | "CONVENTIONAL"; id: string; branchId: string; orderNumber: string; channel: string; tableNo: string; counterNo: string; totalAmount: string; tenderType: string; tenderCurrencyCode: string; tenderCurrencyAmount: string; status: string; createdAt: string; }
 interface MenuItemRow { id: string; branchId: string; name: string; price: string; category?: string; isActive: boolean; isSellable: boolean; imageUrl?: string | null; }
-interface OrderResult { finalDocument?: Document | null; documentUnavailableReason?: string; order: { id?: string; orderNumber: string; pickupToken?: string; status?: string; flow?: "PAYMENT_FIRST" | "PRODUCTION_FIRST" }; tickets?: { ticketNumber: string; ticketType: "KOT" | "BOT"; pickupToken?: string; lines: { name: string; qty: number }[] }[]; kot: { name: string; qty: number }[]; receipt: { receiptNumber?: string; pickupToken?: string; lines: { name: string; qty: number; price: string; lineTotal: string }[]; subtotal: string; taxAmount: string; totalAmount: string; vat: { rates: { ratePercent: string; taxableAmount: string; vatAmount: string }[] }; currency: { tenderCurrencyCode: string; fxRateToInr: string; tenderCurrencyAmount: string } | null } | null; inventoryDeducted: { rawMaterialId: string; qtyDeducted: number }[]; whatsapp: { attempted: boolean; sent: boolean; error?: string }; }
+interface OrderResult { finalDocument?: Document | null; documentUnavailableReason?: string; order: { id?: string; orderNumber: string; pickupToken?: string; status?: string; flow?: "PAYMENT_FIRST" | "PRODUCTION_FIRST" }; tickets?: { ticketNumber: string; ticketType: "KOT" | "BOT"; pickupToken?: string; lines: { name: string; qty: number }[] }[]; kot: { name: string; qty: number }[]; receipt: { receiptNumber?: string; pickupToken?: string; discountPercent?: string; discountAmount?: string; lines: { name: string; qty: number; price: string; lineTotal: string }[]; subtotal: string; taxAmount: string; totalAmount: string; vat: { rates: { ratePercent: string; taxableAmount: string; vatAmount: string }[] }; currency: { tenderCurrencyCode: string; fxRateToInr: string; tenderCurrencyAmount: string } | null } | null; inventoryDeducted: { rawMaterialId: string; qtyDeducted: number }[]; whatsapp: { attempted: boolean; sent: boolean; error?: string }; }
 interface CurrencyRateRow { id: string; currencyCode: string; rateToInr: string; updatedAt: string; }
 
-const CHANNEL_VARIANT: Record<string, "default" | "secondary" | "warning" | "destructive"> = { DINE_IN: "default", TAKEAWAY: "secondary", SWIGGY: "warning", ZOMATO: "destructive" };
+const CHANNEL_VARIANT: Record<string, "default" | "secondary" | "warning" | "destructive"> = { DINE_IN: "default", TAKEAWAY: "secondary", SWIGGY: "warning", ZOMATO: "destructive", PIKI: "warning", BOLT_FOOD: "destructive", SELCOM_DUKA: "warning", KUKURICO: "destructive" };
 const inputClass = "w-full rounded-md border border-input bg-card px-3 py-2 text-sm";
 const newAttemptKey = () => `pos-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 type MutationLock = { kind: "legacy" | "lifecycle" | "documents"; identity: string } | null;
@@ -125,6 +125,19 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
   const [tenderType, setTenderType] = React.useState("CASH");
   const [tenderCurrencyCode, setTenderCurrencyCode] = React.useState("INR");
   const [currencyRates, setCurrencyRates] = React.useState<CurrencyRateRow[]>([]);
+  // Nov 2026 (real-use audit): a real sit-down restaurant needs to comp a
+  // discount (staff meal, complaint, birthday) at the moment a table is
+  // actually settled — see applyOrderDiscount in pos-orders.ts. UI-only;
+  // left blank, no discount is applied (the default, unchanged behavior).
+  const [discountMode, setDiscountMode] = React.useState<"NONE" | "PERCENT" | "AMOUNT">("NONE");
+  const [discountValue, setDiscountValue] = React.useState("");
+  const [discountReason, setDiscountReason] = React.useState("");
+  // Nov 2026 (Bill-Split, real-use audit): same POS_CASHIER permission as
+  // Discount (owner's explicit decision — any Cashier, not Owner/Branch-
+  // Manager-only). Only offered when settling an OPEN dine-in table, same
+  // scope as Discount. UI-only state; left off, nothing changes.
+  const [splitOn, setSplitOn] = React.useState(false);
+  const [splitPortions, setSplitPortions] = React.useState<{ tenderType: string; amount: string }[]>([{ tenderType: "CASH", amount: "" }, { tenderType: "CASH", amount: "" }]);
   const [lines, setLines] = React.useState<{ menuItemId: string; qty: number }[]>([]);
   const [newOrderItemsView, setNewOrderItemsView] = React.useState<"tiles" | "list">("tiles");
   const [busy, setBusy] = React.useState(false);
@@ -135,6 +148,21 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
   const orderAttempt = React.useRef<{ key: string; payload: Record<string, unknown>; hadUnknown?: boolean } | null>(null);
   const openOrderAttempt = React.useRef<{ kind: "ADD" | "SETTLE"; orderId: string; key: string; payload: Record<string, unknown>; hadUnknown?: boolean } | null>(null);
   const mutationLocked = !documentIntentReady || busy || !!orderAttempt.current || !!openOrderAttempt.current || !!sharedLock.current || !!pendingLifecycle.current || !!pendingDocuments.current;
+  // Nov 2026 (Bill-Split): a client-side-only estimate of the amount still
+  // due (pre-discount total minus the discount being entered in THIS same
+  // dialog) purely to validate/guide the split portions before submit —
+  // the server independently recomputes the real post-discount total and
+  // is the actual source of truth (toPaise-exact match, see
+  // pos-orders.ts's splitTenders), so a cent of client/server rounding
+  // drift here can never let a bad split through.
+  const splitTargetTotal = (() => {
+    const total = Number(openOrderTarget?.totalAmount ?? 0);
+    if (discountMode === "PERCENT" && discountValue) return Math.max(0, total * (1 - Number(discountValue) / 100));
+    if (discountMode === "AMOUNT" && discountValue) return Math.max(0, total - Number(discountValue));
+    return total;
+  })();
+  const splitSum = splitPortions.reduce((sum, portion) => sum + (Number(portion.amount) || 0), 0);
+  const splitValid = splitPortions.length >= 2 && splitPortions.every(portion => portion.amount && Number(portion.amount) > 0) && Math.abs(splitSum - splitTargetTotal) < 0.005;
 
   const [ratesOpen, setRatesOpen] = React.useState(false);
   const [newCode, setNewCode] = React.useState("USD");
@@ -240,7 +268,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
   const orderInFlight = React.useRef(false);
   function beginOpenOrder(target: OrderRow, mode: "ADD" | "SETTLE") {
     if (!allowed || loading || ordersError || visibilityUnknown || visibilityBusy || sharedLock.current || pendingLifecycle.current || orderInFlight.current || orderAttempt.current || openOrderAttempt.current) return;
-    setOpen(false); setOpenOrderMode(mode); setOpenOrderTarget(target); setError("");
+    setOpen(false); setOpenOrderMode(mode); setOpenOrderTarget(target); setError(""); setDiscountMode("NONE"); setDiscountValue(""); setDiscountReason(""); setSplitOn(false); setSplitPortions([{ tenderType: "CASH", amount: "" }, { tenderType: "CASH", amount: "" }]);
     setTenderType("CASH"); setTenderCurrencyCode("INR");
     setOpenOrderLines(target.branchId === orderBranchId && menuOptions[0] ? [{ menuItemId: menuOptions[0].id, qty: 1 }] : []);
   }
@@ -277,19 +305,23 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
     const kind = openOrderMode;
     const payload = openOrderAttempt.current?.orderId === openOrderTarget.id && openOrderAttempt.current.kind === kind
       ? openOrderAttempt.current.payload
-      : kind === "ADD" ? { lines: openOrderLines, idempotencyKey: newAttemptKey() } : { tenderType, tenderCurrencyCode, idempotencyKey: newAttemptKey() };
+      : kind === "ADD" ? { lines: openOrderLines, idempotencyKey: newAttemptKey() } : {
+          ...(splitOn ? { splitPayments: splitPortions.map(p => ({ tenderType: p.tenderType, amount: p.amount })) } : { tenderType, tenderCurrencyCode }),
+          idempotencyKey: newAttemptKey(),
+          ...(discountMode === "PERCENT" ? { discountPercent: discountValue, discountReason } : discountMode === "AMOUNT" ? { discountAmount: discountValue, discountReason } : {}),
+        };
     openOrderAttempt.current ??= { kind, orderId: openOrderTarget.id, key: String(payload.idempotencyKey), payload };
     setBusy(true); setError("");
     try {
       const url = `/api/pos/orders/${encodeURIComponent(openOrderTarget.id)}/${kind === "ADD" ? "lines" : "settle"}`;
       const data = await requestJson<Record<string, unknown>>(url, { method: "POST", body: JSON.stringify(payload) });
-      openOrderAttempt.current = null; setOpenOrderTarget(null); setOpenOrderLines([]);
+      openOrderAttempt.current = null; setOpenOrderTarget(null); setOpenOrderLines([]); setDiscountMode("NONE"); setDiscountValue(""); setDiscountReason(""); setSplitOn(false); setSplitPortions([{ tenderType: "CASH", amount: "" }, { tenderType: "CASH", amount: "" }]);
       refreshLifecycle(value => value + 1); refreshDocuments(value => value + 1); refreshPayments(value => value + 1);
       if (kind === "SETTLE") {
         const settlement = data as unknown as OrderResult;
         const settlementResult = { ...settlement, order: { ...settlement.order, flow: "PRODUCTION_FIRST" as const }, kot: [], whatsapp: { attempted: false, sent: false } };
         if (!await reloadOrders(settlementResult)) setError("Settlement confirmed. Could not reload the order list; do not submit it again.");
-        notify("Order settled.");
+        notify(settlement.receipt?.discountAmount && Number(settlement.receipt.discountAmount) > 0 ? `Order settled with a discount of TSh ${settlement.receipt.discountAmount}.` : "Order settled.");
       } else {
         const dispatchResult = { ...(data as unknown as OrderResult), kot: [], receipt: null, whatsapp: { attempted: false, sent: false } };
         if (!await reloadOrders(dispatchResult)) setError("Items confirmed. Could not reload the order list; do not submit them again.");
@@ -376,12 +408,12 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
             {!orderBranchId ? <p role="alert" className="text-destructive">{uiText("Select a branch first.")}</p> : <fieldset disabled={mutationLocked} className="space-y-3">
               {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
               <div className="grid grid-cols-2 gap-3">
-                <label className="block space-y-1 text-xs font-medium"><span>{uiText("Channel")}</span><Select value={channel} onChange={(e) => setChannel(e.target.value)}><option value="DINE_IN">{uiText("Dine-in")}</option><option value="TAKEAWAY">{uiText("Takeaway")}</option><option value="SWIGGY">{uiText("Swiggy")}</option><option value="ZOMATO">{uiText("Zomato")}</option></Select></label>
+                <label className="block space-y-1 text-xs font-medium"><span>{uiText("Channel")}</span><Select value={channel} onChange={(e) => setChannel(e.target.value)}><option value="DINE_IN">{uiText("Dine-in")}</option><option value="TAKEAWAY">{uiText("Takeaway")}</option><option value="PIKI">{uiText("Piki")}</option><option value="BOLT_FOOD">{uiText("Bolt Food")}</option><option value="SELCOM_DUKA">{uiText("Selcom Duka")}</option><option value="KUKURICO">{uiText("Kukurico")}</option></Select></label>
                 <label className="block space-y-1 text-xs font-medium"><span>{uiText("Table no.")}</span><Input value={tableNo} onChange={(e) => setTableNo(e.target.value)} placeholder="T-12" /></label>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1 text-xs font-medium"><span>{uiText("Counter")}</span><Select value={counterNo} onChange={(e) => setCounterNo(e.target.value)}><option value="COUNTER_1">{uiText("Counter 1")}</option><option value="COUNTER_2">{uiText("Counter 2")}</option></Select></label>
-                <label className="block space-y-1 text-xs font-medium"><span>{uiText("Tender")}</span><Select value={tenderType} onChange={(e) => setTenderType(e.target.value)}><option value="CASH">{uiText("Cash")}</option><option value="UPI">{uiText("UPI")}</option><option value="CREDIT_CARD">{uiText("Credit Card")}</option><option value="DEBIT_CARD">{uiText("Debit Card")}</option></Select></label>
+                <label className="block space-y-1 text-xs font-medium"><span>{uiText("Tender")}</span><Select value={tenderType} onChange={(e) => setTenderType(e.target.value)}><option value="CASH">{uiText("Cash")}</option><option value="UPI">{uiText("Mobile Money")}</option><option value="CREDIT_CARD">{uiText("Credit Card")}</option><option value="DEBIT_CARD">{uiText("Debit Card")}</option></Select></label>
               </div>
               <label className="block space-y-1 text-xs font-medium"><span>{uiText("Payment currency")}</span><Select value={tenderCurrencyCode} onChange={(e) => setTenderCurrencyCode(e.target.value)}><option value="INR">{uiText("TZS (TSh)")}</option>{currencyRates.map((r) => <option key={r.id} value={r.currencyCode}>{r.currencyCode} (1 = TSh {r.rateToInr})</option>)}</Select></label>
               <div className="grid grid-cols-2 gap-3">
@@ -474,9 +506,42 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
             {openOrderMode === "ADD" ? <div className="space-y-2">
               {openOrderLines.map((line, index) => <div key={index} className="flex gap-2"><Select value={line.menuItemId} onChange={event => setOpenOrderLines(current => current.map((row, i) => i === index ? { ...row, menuItemId: event.target.value } : row))}>{menuOptions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select><Input className="w-20" type="number" min={1} max={500} value={line.qty} onChange={event => setOpenOrderLines(current => current.map((row, i) => i === index ? { ...row, qty: Math.max(1, Number(event.target.value) || 1) } : row))} /><Button variant="outline" onClick={() => setOpenOrderLines(current => current.filter((_, i) => i !== index))}>{uiText("Remove")}</Button></div>)}
               <Button variant="outline" disabled={!menuOptions.length} onClick={() => setOpenOrderLines(current => [...current, { menuItemId: menuOptions[0]?.id ?? "", qty: 1 }])}>{uiText("Add Item Line")}</Button>
-            </div> : <div className="grid grid-cols-2 gap-3"><label className="space-y-1 text-xs"><span>{uiText("Tender")}</span><Select value={tenderType} onChange={event => setTenderType(event.target.value)}><option value="CASH">{uiText("Cash")}</option><option value="UPI">{uiText("UPI")}</option><option value="CREDIT_CARD">{uiText("Credit Card")}</option><option value="DEBIT_CARD">{uiText("Debit Card")}</option></Select></label><label className="space-y-1 text-xs"><span>{uiText("Payment currency")}</span><Select value={tenderCurrencyCode} onChange={event => setTenderCurrencyCode(event.target.value)}><option value="INR">{uiText("TZS (TSh)")}</option>{currencyRates.map(rate => <option key={rate.id} value={rate.currencyCode}>{rate.currencyCode}</option>)}</Select></label></div>}
+            </div> : <div className="space-y-3">
+              {!splitOn && <div className="grid grid-cols-2 gap-3"><label className="space-y-1 text-xs"><span>{uiText("Tender")}</span><Select value={tenderType} onChange={event => setTenderType(event.target.value)}><option value="CASH">{uiText("Cash")}</option><option value="UPI">{uiText("Mobile Money")}</option><option value="CREDIT_CARD">{uiText("Credit Card")}</option><option value="DEBIT_CARD">{uiText("Debit Card")}</option></Select></label><label className="space-y-1 text-xs"><span>{uiText("Payment currency")}</span><Select value={tenderCurrencyCode} onChange={event => setTenderCurrencyCode(event.target.value)}><option value="INR">{uiText("TZS (TSh)")}</option>{currencyRates.map(rate => <option key={rate.id} value={rate.currencyCode}>{rate.currencyCode}</option>)}</Select></label></div>}
+              <div className="rounded-md border p-2 space-y-2">
+                <label className="space-y-1 text-xs"><span>{uiText("Discount (optional — staff meal, birthday, complaint comp)", "Discount (optional — staff meal, birthday, complaint comp)")}</span><Select value={discountMode} onChange={event => { setDiscountMode(event.target.value as "NONE" | "PERCENT" | "AMOUNT"); setDiscountValue(""); }}><option value="NONE">{uiText("No discount", "Koi discount nahi")}</option><option value="PERCENT">{uiText("Percent off", "Percent off")}</option><option value="AMOUNT">{uiText("Flat TSh off", "Flat TSh off")}</option></Select></label>
+                {discountMode !== "NONE" && <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1 text-xs"><span>{discountMode === "PERCENT" ? uiText("Discount %") : uiText("Discount (TSh)")}</span><Input type="number" min="0" max={discountMode === "PERCENT" ? "100" : undefined} step="0.01" value={discountValue} onChange={event => setDiscountValue(event.target.value)} /></label>
+                  <label className="space-y-1 text-xs"><span>{uiText("Reason (required)", "Reason (zaroori hai)")}</span><Input maxLength={200} value={discountReason} onChange={event => setDiscountReason(event.target.value)} placeholder={uiText("e.g. staff meal", "jaise staff meal")} /></label>
+                </div>}
+              </div>
+              {/* Nov 2026 (Bill-Split, real-use audit): any Cashier can split a
+                  table's bill between several guests/tenders — same POS_CASHIER
+                  permission as Discount above, per the owner's explicit decision. */}
+              <div className="rounded-md border p-2 space-y-2">
+                <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={splitOn} onChange={event => setSplitOn(event.target.checked)} /><span>{uiText("Split this bill between multiple payments (e.g. half cash, half card)", "Bill ko multiple payments me split karo (jaise half cash, half card)")}</span></label>
+                {splitOn && <div className="space-y-2">
+                  {splitPortions.map((portion, index) => <div key={index} className="flex gap-2">
+                    <Select value={portion.tenderType} onChange={event => setSplitPortions(current => current.map((row, i) => i === index ? { ...row, tenderType: event.target.value } : row))}><option value="CASH">{uiText("Cash")}</option><option value="UPI">{uiText("Mobile Money")}</option><option value="CREDIT_CARD">{uiText("Credit Card")}</option><option value="DEBIT_CARD">{uiText("Debit Card")}</option></Select>
+                    <Input type="number" min="0" step="0.01" placeholder={uiText("Amount (TSh)")} value={portion.amount} onChange={event => setSplitPortions(current => current.map((row, i) => i === index ? { ...row, amount: event.target.value } : row))} />
+                    {splitPortions.length > 2 && <Button variant="outline" onClick={() => setSplitPortions(current => current.filter((_, i) => i !== index))}>{uiText("Remove")}</Button>}
+                  </div>)}
+                  <div className="flex gap-2">
+                    <Button variant="outline" disabled={splitPortions.length >= 6} onClick={() => setSplitPortions(current => [...current, { tenderType: "CASH", amount: "" }])}>{uiText("Add another portion", "Ek aur portion jodo")}</Button>
+                    <Button variant="outline" onClick={() => {
+                      const n = splitPortions.length;
+                      const totalCents = Math.round(splitTargetTotal * 100);
+                      const base = Math.floor(totalCents / n);
+                      const remainder = totalCents - base * n;
+                      setSplitPortions(current => current.map((row, i) => ({ ...row, amount: ((base + (i === 0 ? remainder : 0)) / 100).toFixed(2) })));
+                    }}>{uiText(`Split evenly (${splitPortions.length} ways)`, `Barabar split karo (${splitPortions.length} logo me)`)}</Button>
+                  </div>
+                  <p className="text-xs">{uiText(`Portions total TSh ${splitSum.toFixed(2)} of TSh ${splitTargetTotal.toFixed(2)} due.`, `Portions ka total TSh ${splitSum.toFixed(2)} hai, bill TSh ${splitTargetTotal.toFixed(2)} ka hai.`)} {!splitValid && <span className="text-destructive">{uiText(" Must add up exactly before settling.", " Settle karne se pehle exact match hona chahiye.")}</span>}</p>
+                </div>}
+              </div>
+            </div>}
             </fieldset>
-            <DialogFooter><Button variant="outline" disabled={busy || !!openOrderAttempt.current} onClick={() => { if (!orderInFlight.current && !openOrderAttempt.current) setOpenOrderTarget(null); }}>{uiText("Cancel")}</Button><Button disabled={busy || !canOrder || openOrderTarget?.branchId !== orderBranchId || (openOrderMode === "ADD" && !openOrderLines.length)} onClick={mutateOpenOrder}>{busy ? uiText("Saving…") : uiText(openOrderAttempt.current ? "Replay exact request" : openOrderMode === "ADD" ? "Add items" : "Settle order")}</Button></DialogFooter>
+            <DialogFooter><Button variant="outline" disabled={busy || !!openOrderAttempt.current} onClick={() => { if (!orderInFlight.current && !openOrderAttempt.current) setOpenOrderTarget(null); }}>{uiText("Cancel")}</Button><Button disabled={busy || !canOrder || openOrderTarget?.branchId !== orderBranchId || (openOrderMode === "ADD" && !openOrderLines.length) || (openOrderMode === "SETTLE" && discountMode !== "NONE" && (!discountValue || !discountReason.trim())) || (openOrderMode === "SETTLE" && splitOn && !splitValid)} onClick={mutateOpenOrder}>{busy ? uiText("Saving…") : uiText(openOrderAttempt.current ? "Replay exact request" : openOrderMode === "ADD" ? "Add items" : "Settle order")}</Button></DialogFooter>
           </DialogContent>
         </Dialog>
         <Card>

@@ -13,14 +13,25 @@ export const inputClass = "w-full min-w-0 rounded-md border border-input bg-back
 export function Field({ label, children }: { label: string; children: React.ReactNode }) { return <label className="block min-w-0 space-y-1.5 text-xs font-medium"><span>{label}</span>{children}</label>; }
 const newRow = (): IngredientDraft => ({ key: crypto.randomUUID(), componentType: "RAW_MATERIAL", componentId: "", quantity: "", search: "", locked: false });
 export function RecipeBuilder({ item, recipe, items, materials, branches, branchId, owner, onClose, onSaved }: {
-  item: MenuItemRow | null; recipe: BomRow[]; items: MenuItemRow[]; materials: RawMaterialRow[]; branches: { id: string; name: string }[]; branchId: string; owner: boolean; onClose: () => void; onSaved: () => Promise<void>;
+  item: MenuItemRow | null; recipe: BomRow[]; items: MenuItemRow[]; materials: RawMaterialRow[]; branches: { id: string; name: string; operatingConcept?: "FAST_FOOD" | "CONVENTIONAL" }[]; branchId: string; owner: boolean; onClose: () => void; onSaved: (syncedToBranches?: string[]) => Promise<void>;
 }) {
   const uiText = useUiCopy();
   const [metadata, setMetadata] = React.useState({ name: item?.name ?? "", branchId: item?.branchId ?? branchId, category: item?.category ?? "", price: item?.price ?? "0", outputUnit: item?.outputUnit ?? "portion", productionStation: item?.productionStation ?? "KITCHEN", isSemiFg: item?.isSemiFg ?? false });
+  // Nov 2026 (real-use audit — Fast Food sync disclosure): saving a recipe
+  // on a FAST_FOOD branch silently rewrites every sibling FAST_FOOD
+  // branch's own copy of this item (see fast-food-sync.ts). This was
+  // previously invisible to the owner — only a generic "Recipe saved" toast.
+  // Compute the sibling list client-side (branches are already loaded) and
+  // show it plainly before they commit, so nobody is surprised that editing
+  // one branch just changed N others.
+  const fastFoodSiblings = metadata.branchId && branches.find(b => b.id === metadata.branchId)?.operatingConcept === "FAST_FOOD"
+    ? branches.filter(b => b.id !== metadata.branchId && b.operatingConcept === "FAST_FOOD")
+    : [];
   const [rows, setRows] = React.useState<IngredientDraft[]>(() => recipe.length ? recipe.map(row => ({ key: row.id, componentType: row.componentType, componentId: row.rawMaterialId ?? row.componentMenuItemId ?? "", quantity: row.qtyPerUnit, search: "", locked: row.lockedByHq && !owner })) : [newRow()]);
   const [recipeYield, setRecipeYield] = React.useState("1");
   const [busy, setBusy] = React.useState(false);
   const [uncertain, setUncertain] = React.useState(false);
+  const [fastFoodConfirmed, setFastFoodConfirmed] = React.useState(false);
   const [error, setError] = React.useState("");
   const alive = React.useRef(true);
   const submitting = React.useRef(false);
@@ -63,11 +74,16 @@ export function RecipeBuilder({ item, recipe, items, materials, branches, branch
         if (row.componentType === "SEMI_FG" && !options.some(option => option.id === row.componentId) && !row.locked) throw new Error(uiText("Select an active Semi-FG from this branch.", "Isi branch ka active Semi-FG chunein."));
       }
     } catch (err) { setError(err instanceof Error ? err.message : uiText("Invalid recipe", "Recipe sahi nahi hai")); return; }
+    // Nov 2026 (Fast Food sync disclosure): require an explicit second click
+    // before committing a write that is about to fan out to other branches —
+    // same spirit as a destructive-action confirm, since this silently
+    // overwrites each sibling's ingredient list.
+    if (fastFoodSiblings.length > 0 && !fastFoodConfirmed) { setFastFoodConfirmed(true); return; }
     submitting.current = true; setBusy(true);
     try {
       await requestJson(item ? "/api/bom-recipes" : "/api/menu-items", { method: item ? "PUT" : "POST", body: JSON.stringify(item ? { menuItemId: item.id, branchId: item.branchId, productionStation: metadata.productionStation, components } : { ...metadata, components }) });
       if (!alive.current) return;
-      await onSaved();
+      await onSaved(fastFoodSiblings.map(sibling => sibling.name));
       if (alive.current) onClose();
     } catch (err) {
       if (!alive.current) return;
@@ -82,14 +98,18 @@ export function RecipeBuilder({ item, recipe, items, materials, branches, branch
     {error && <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
     <section className="grid gap-3 rounded-lg border bg-muted/20 p-4 sm:grid-cols-2 lg:grid-cols-4">
       <div className="sm:col-span-2"><Field label={uiText("Dish / Semi-FG name", "Dish / Semi-FG ka naam")}><Input required maxLength={120} disabled={!!item} value={metadata.name} onChange={e => setMetadata({ ...metadata, name: e.target.value })} /></Field></div>
-      <Field label={uiText("Branch")}><Select required disabled={!!item || !owner} value={metadata.branchId} onChange={e => { setMetadata({ ...metadata, branchId: e.target.value }); setRows([newRow()]); }}><option value="">{uiText("Select branch")}</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</Select></Field>
+      <Field label={uiText("Branch")}><Select required disabled={!!item || !owner} value={metadata.branchId} onChange={e => { setMetadata({ ...metadata, branchId: e.target.value }); setRows([newRow()]); setFastFoodConfirmed(false); }}><option value="">{uiText("Select branch")}</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</Select></Field>
       <Field label={uiText("Item type", "Item ka type")}><Select disabled={!!item} value={metadata.isSemiFg ? "SEMI_FG" : "DISH"} onChange={e => setMetadata({ ...metadata, isSemiFg: e.target.value === "SEMI_FG", outputUnit: e.target.value === "SEMI_FG" ? "kg" : "portion" })}><option value="DISH">{uiText("Sellable dish", "Bechne wali dish")}</option><option value="SEMI_FG">{uiText("Semi-FG base", "Semi-FG base")}</option></Select></Field>
       <Field label={uiText("Production station")}><Select value={metadata.productionStation} onChange={e => setMetadata({ ...metadata, productionStation: e.target.value as "KITCHEN" | "BAR" })}><option value="KITCHEN">{uiText("Kitchen (KOT)")}</option><option value="BAR">{uiText("Bar (BOT)")}</option></Select></Field>
       <Field label={uiText("Category", "Category")}><Input disabled={!!item} value={metadata.category} onChange={e => setMetadata({ ...metadata, category: e.target.value })} /></Field>
-      <Field label={uiText("Selling price (₹)", "Bechne ki keemat (₹)")}><Input required disabled={!!item} type="number" min="0" step="0.01" value={metadata.price} onChange={e => setMetadata({ ...metadata, price: e.target.value })} /></Field>
+      <Field label={uiText("Selling price (TSh)", "Bechne ki keemat (TSh)")}><Input required disabled={!!item} type="number" min="0" step="0.01" value={metadata.price} onChange={e => setMetadata({ ...metadata, price: e.target.value })} /></Field>
       <Field label={uiText("Output unit", "Taiyar item ki unit")}><Input required disabled={!!item} maxLength={20} list="recipe-output-units" value={metadata.outputUnit} onChange={e => setMetadata({ ...metadata, outputUnit: e.target.value })} /><datalist id="recipe-output-units">{["portion", "kg", "ltr", "pcs"].map(unit => <option key={unit} value={unit} />)}</datalist></Field>
       <Field label={uiText("Recipe yield (batch output)", "Recipe yield (batch mein taiyar quantity)")}><Input required type="number" min="0.001" step="any" disabled={rows.some(row => row.locked)} value={recipeYield} onChange={e => setRecipeYield(e.target.value)} /></Field>
-      {item && <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">{uiText("Only the ingredient recipe is updated here; existing item details stay unchanged. HQ-locked ingredients cannot be changed by branch users.", "Yahan sirf ingredient recipe badlegi; item details wahi rahengi. Branch users HQ-locked ingredients nahi badal sakte.")}</p>}
+      {item && <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">{uiText("Only the ingredient recipe is updated here; existing item details stay unchanged.", "Yahan sirf ingredient recipe badlegi; item details wahi rahengi.")}<br />{uiText("HQ-locked ingredients cannot be changed by branch users.", "Branch users HQ-locked ingredients nahi badal sakte.")}</p>}
+      {fastFoodSiblings.length > 0 && <div className="rounded-md border border-amber-500 bg-amber-500/10 p-3 text-xs sm:col-span-2 lg:col-span-4">
+        <p className="font-semibold">{uiText(`This is a Fast Food item — saving will immediately update the SAME recipe on ${fastFoodSiblings.length} other branch(es):`, `Yeh Fast Food item hai — save karne se ${fastFoodSiblings.length} aur branch(es) ki recipe bhi turant badal jaayegi:`)} {fastFoodSiblings.map(b => b.name).join(", ")}</p>
+        <p className="mt-1">{uiText("Shared: ingredients, category, VAT rate, production station and photo. Stays branch-own: selling price and Active/Inactive status.", "Shared: ingredients, category, VAT rate, production station aur photo. Branch-own rehta hai: selling price aur Active/Inactive status.")}</p>
+      </div>}
     </section>
     {item && <section className="space-y-2 rounded-lg border bg-muted/20 p-4">
       <h3 className="font-semibold">{uiText("Dish photo", "Dish ki photo")}</h3>
@@ -125,6 +145,6 @@ export function RecipeBuilder({ item, recipe, items, materials, branches, branch
       })}
       <Button type="button" variant="outline" onClick={() => setRows(current => [...current, newRow()])}><Plus className="mr-2 size-4" />{uiText("Add Item")}</Button>
     </section>
-    <div className="flex flex-wrap justify-between gap-3 border-t pt-4"><p className="max-w-md text-xs text-muted-foreground">{uiText("One atomic save: dish + complete recipe. No inventory movement.", "Ek atomic save: dish aur poori recipe. Stock nahi badlega.")}</p><div className="flex gap-2"><Button type="button" variant="outline" onClick={onClose}>{uiText("Cancel")}</Button><Button type="submit" disabled={!metadata.branchId || !rows.length}>{busy ? uiText("Saving…") : uiText("Save recipe", "Recipe save karein")}</Button></div></div>
+    <div className="flex flex-wrap justify-between gap-3 border-t pt-4"><p className="max-w-md text-xs text-muted-foreground">{uiText("One atomic save: dish + complete recipe. No inventory movement.", "Ek atomic save: dish aur poori recipe. Stock nahi badlega.")}</p><div className="flex gap-2"><Button type="button" variant="outline" onClick={onClose}>{uiText("Cancel")}</Button><Button type="submit" disabled={!metadata.branchId || !rows.length}>{busy ? uiText("Saving…") : fastFoodSiblings.length > 0 && !fastFoodConfirmed ? uiText(`Yes, update ${fastFoodSiblings.length} branch(es) too`, `Haan, ${fastFoodSiblings.length} branch(es) bhi update karo`) : uiText("Save recipe", "Recipe save karein")}</Button></div></div>
   </fieldset>{uncertain && <div className="mt-3 space-y-2 rounded border p-3 text-sm"><p>{uiText("Save outcome is unknown. Close and reload saved records before creating or editing again.", "Save ka result confirm nahi hua. Band karke saved records reload karein, phir dobara badlein.")}</p><Button type="button" variant="outline" onClick={async () => { if (submitting.current) return; submitting.current = true; try { await onSaved(); if (alive.current) onClose(); } catch (err) { if (alive.current) setError(err instanceof Error ? err.message : uiText("Load failed", "Load nahi hua")); } finally { submitting.current = false; } }}>{uiText("Reload saved records", "Saved records reload karein")}</Button></div>}</form></DialogContent></Dialog>;
 }

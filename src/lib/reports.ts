@@ -4,7 +4,7 @@ export const REPORT_DEFS = [
   { slug: "food-cost", title: "Food Cost & Menu Margin", description: "Sold-item recipe cost estimates using current rates; missing costs stay unavailable." },
   { slug: "inventory-variance", title: "Inventory Variance", description: "Night variance (theoretical vs physical), pilferage flags." },
   { slug: "cash-reconciliation", title: "Cash Reconciliation", description: "Blind cash drop shortage/excess by cashier and branch." },
-  { slug: "aggregator-recon", title: "Swiggy/Zomato Reconciliation", description: "Order value vs net payout, commission & ads spend." },
+  { slug: "aggregator-recon", title: "Aggregator Reconciliation", description: "Piki/Bolt Food/Selcom Duka/Kukurico — order value vs net payout, commission & ads spend." },
   { slug: "eod-stock", title: "End-of-Day Stock & Reorder", description: "Historical RAW movement, Prepared/expiry counts, and captured inbound/reorder status by branch and EAT business date." },
 ] as const;
 

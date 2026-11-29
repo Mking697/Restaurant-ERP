@@ -47,10 +47,16 @@ interface IndentRow {
   branch: string;
   raisedById: string;
   raisedBy: string;
-  status: "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "PO_RAISED";
+  status: "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "PO_RAISED" | "FULFILLED";
   spikePercent: string | null;
   lineCount: number;
   createdAt: string;
+  // Nov 2026 (real-use audit, GAP: "approved Indent is a dead end"): the
+  // real per-line fulfillment breakdown (requested vs actually
+  // dispatched/received via Central Warehouse stock-transfer), present
+  // only for APPROVED/FULFILLED indents — null for DRAFT/PENDING/REJECTED,
+  // which have nothing to show yet.
+  lines: { rawMaterialId: string; name: string; unit: string; qtyRequested: string; qtyDispatched: string; qtyReceived: string }[] | null;
 }
 
 interface PurchaseOrderLineApi { rawMaterialId: string | null; itemDescription: string; qty: string; rate: string; }
@@ -89,6 +95,7 @@ const INDENT_VARIANT: Record<string, "secondary" | "warning" | "success" | "dest
   APPROVED: "success",
   REJECTED: "destructive",
   PO_RAISED: "outline",
+  FULFILLED: "success",
 };
 
 function errMsg(err: unknown, fallback: string) {
@@ -119,6 +126,9 @@ export default function PurchasePage() {
   const [vendors, setVendors] = React.useState<VendorOption[]>([]);
   const [approvedIndents, setApprovedIndents] = React.useState<ApprovedIndentOption[]>([]);
   const [indents, setIndents] = React.useState<IndentRow[]>([]);
+  // Nov 2026 (real-use audit): which APPROVED/FULFILLED indent rows have
+  // their per-line fulfillment breakdown expanded. UI-only, resets on reload.
+  const [expandedIndentIds, setExpandedIndentIds] = React.useState<Set<string>>(new Set());
   const [pos, setPos] = React.useState<PurchaseOrderRow[]>([]);
   const [grnRefresh, setGrnRefresh] = React.useState(0);
   const [loadError, setLoadError] = React.useState("");
@@ -140,7 +150,7 @@ export default function PurchasePage() {
 
   React.useEffect(() => {
     requestJson<{ rawMaterials: RawMaterialOption[] }>("/api/raw-materials").then((data) => setMaterials(data.rawMaterials)).catch(() => setMaterials([]));
-    requestJson<{ vendors: VendorOption[] }>("/api/purchase/vendors").then((data) => setVendors(data.vendors)).catch(() => setVendors([]));
+    requestJson<{ vendors: VendorOption[] }>("/api/purchase/vendors?scope=STORE").then((data) => setVendors(data.vendors)).catch(() => setVendors([]));
     loadIndents();
     loadApprovedIndents();
     loadOrders();
@@ -158,7 +168,12 @@ export default function PurchasePage() {
     lines: [{ rawMaterialId: "", qty: "" }],
   });
   const [poForm, setPoForm] = React.useState({
-    isGeneral: false,
+    // Nov 2026 (Owner-requested): a branch can no longer buy raw material
+    // from a vendor at all — only General Purchase (non-raw-material items,
+    // no Indent). Raw-material indents are now fulfilled by the Central
+    // Warehouse via a real stock-transfer, not a vendor PO (see Warehouse &
+    // Transfers → Dispatch Transfer). Always true; the old toggle is removed.
+    isGeneral: true,
     branchId: "",
     vendorId: "",
     itemDescription: "",
@@ -307,7 +322,7 @@ export default function PurchasePage() {
         body: JSON.stringify({ branchId: poForm.branchId, vendorId: poForm.vendorId, isGeneralPurchase: poForm.isGeneral, ...(!poForm.isGeneral ? { indentId: poForm.indentId } : {}), lines }),
       });
       notify(uiText(`${result.purchaseOrder.poNumber} created (Step 1: Buy).`, `${result.purchaseOrder.poNumber} bana (Step 1: Buy).`));
-      setPoForm({ isGeneral: false, branchId: "", vendorId: "", itemDescription: "", indentId: "", rates: {}, rate: "" });
+      setPoForm({ isGeneral: true, branchId: "", vendorId: "", itemDescription: "", indentId: "", rates: {}, rate: "" });
       setPoOpen(false);
       loadOrders();
       loadIndents();
@@ -370,13 +385,15 @@ export default function PurchasePage() {
             </DialogHeader>
             <fieldset disabled={poBusy} className="space-y-3">
               {loadError && <p role="alert" className="text-sm text-destructive">{uiText(loadError)}</p>}
-              <label className="flex items-center gap-2 text-sm">
+              <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                {uiText(" General purchase only — raw material is no longer bought from a vendor here; it is dispatched from the Central Warehouse (see Warehouse & Transfers). ", " Sirf General purchase — raw material ab yahan vendor se nahi khareeda jaata; Central Warehouse se dispatch hota hai (Warehouse & Transfers dekhein). ")}</label>
+              {false && <label className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
                   checked={poForm.isGeneral}
                   onChange={(e) => { clearIndentLookup(); setPoForm({ ...poForm, isGeneral: e.target.checked, indentId: "", rates: {} }); }}
                 />
-                {uiText(" General purchase (store/raw-material se related nahi — no Indent needed) ")}</label>
+                {uiText(" General purchase (store/raw-material se related nahi — no Indent needed) ")}</label>}
               <Field label={uiText("Branch")}>
                 <select
                   className="w-full rounded-md border border-input bg-card px-3 py-1.5 text-sm"
@@ -437,7 +454,7 @@ export default function PurchasePage() {
                   {selectedIndent?.lines.map((line, index) => (
                     <div key={index} className="grid min-w-0 gap-2 rounded-md border p-3 sm:grid-cols-2">
                       <p className="min-w-0 break-words text-sm">{line.name} — {line.qty} {line.unit}</p>
-                      <Field label={uiText("Rate (₹ per unit)")}>
+                      <Field label={uiText("Rate (TSh per unit)")}>
                         <input
                           type="number" min="0" step="0.01"
                           aria-label={`Rate for ${line.name}`}
@@ -566,12 +583,18 @@ export default function PurchasePage() {
                     <TableHead>{uiText("Lines")}</TableHead>
                     <TableHead>{uiText("Spike vs Avg")}</TableHead>
                     <TableHead>{uiText("Status")}</TableHead>
+                    <TableHead>{uiText("Fulfillment", "Fulfillment")}</TableHead>
                     <TableHead>{uiText("Manager Action")}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {indents.map((i) => (
-                    <TableRow key={i.id}>
+                  {indents.map((i) => {
+                    const fulfillmentLines = i.lines ?? [];
+                    const linesReceivedCount = fulfillmentLines.filter((l) => Number(l.qtyReceived) >= Number(l.qtyRequested)).length;
+                    const expanded = expandedIndentIds.has(i.id);
+                    return (
+                    <React.Fragment key={i.id}>
+                    <TableRow>
                       <TableCell className="font-medium">{i.id.slice(0, 8)}</TableCell>
                       <TableCell>{i.branch}</TableCell>
                       <TableCell>{i.raisedBy}</TableCell>
@@ -585,6 +608,23 @@ export default function PurchasePage() {
                       </TableCell>
                       <TableCell>
                         <Badge variant={INDENT_VARIANT[i.status]}>{i.status.replace(/_/g, " ")}</Badge>
+                      </TableCell>
+                      <TableCell>
+                        {/* Nov 2026 (real-use audit, GAP: "approved Indent is a
+                            dead end"): an APPROVED indent previously showed
+                            nothing until it silently flipped to FULFILLED —
+                            now the branch can see real per-line progress
+                            (requested vs actually received via Central
+                            Warehouse stock-transfer) at any point in between. */}
+                        {i.status === "FULFILLED" ? (
+                          <Badge variant="success">{uiText("Fully received", "Pura mil gaya")}</Badge>
+                        ) : i.status === "APPROVED" ? (
+                          <button type="button" className="text-xs underline text-muted-foreground hover:text-foreground" onClick={() => setExpandedIndentIds((prev) => { const next = new Set(prev); if (next.has(i.id)) next.delete(i.id); else next.add(i.id); return next; })}>
+                            {uiText(`${linesReceivedCount}/${fulfillmentLines.length} lines received`, `${linesReceivedCount}/${fulfillmentLines.length} lines mil gayi`)} {expanded ? "▲" : "▼"}
+                          </button>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
                       </TableCell>
                       <TableCell className="space-x-1">
                         {i.status === "DRAFT" && (
@@ -604,7 +644,32 @@ export default function PurchasePage() {
                         )}
                       </TableCell>
                     </TableRow>
-                  ))}
+                    {expanded && i.status === "APPROVED" && (
+                      <TableRow>
+                        <TableCell colSpan={8} className="bg-muted/30">
+                          <div className="space-y-1 py-2">
+                            {fulfillmentLines.map((line) => {
+                              const requested = Number(line.qtyRequested), received = Number(line.qtyReceived), dispatched = Number(line.qtyDispatched);
+                              const pct = requested > 0 ? Math.min(100, Math.round((received / requested) * 100)) : 0;
+                              return (
+                                <div key={line.rawMaterialId} className="flex items-center gap-3 text-xs">
+                                  <span className="w-40 shrink-0">{line.name}</span>
+                                  <div className="h-2 flex-1 max-w-48 rounded bg-muted"><div className="h-2 rounded bg-primary" style={{ width: `${pct}%` }} /></div>
+                                  <span className="w-48 shrink-0 text-muted-foreground">
+                                    {uiText(`${line.qtyReceived} / ${line.qtyRequested} ${line.unit} received`, `${line.qtyReceived} / ${line.qtyRequested} ${line.unit} mila`)}
+                                    {dispatched > received && ` (${uiText(`${(dispatched - received).toFixed(3)} ${line.unit} in transit`, `${(dispatched - received).toFixed(3)} ${line.unit} raste me hai`)})`}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                            {!fulfillmentLines.length && <p className="text-xs text-muted-foreground">{uiText("No dispatch recorded yet — the Central Warehouse Manager has not sent any stock transfer against this indent.", "Abhi tak koi dispatch nahi hua — Warehouse Manager ne is indent ke liye koi stock transfer nahi bheja.")}</p>}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    </React.Fragment>
+                    );
+                  })}
                 </TableBody>
               </Table>
             </CardContent>
@@ -792,8 +857,8 @@ function InvoiceStep({ po, accountsAllowed, notify, uiText }: { po: PurchaseOrde
       )}
       {!loading && data.invoice && data.match && (
         <div className="space-y-2 text-sm">
-          <p>{uiText("Invoice", "Invoice")} {data.invoice.invoiceNumber}: ₹{data.invoice.amount}{Number(data.invoice.taxAdjustmentInr) !== 0 && ` (${uiText("adjustment", "adjustment")} ${data.invoice.taxAdjustmentInr}: ${data.invoice.taxAdjustmentNote})`}</p>
-          <p>{uiText("PO total", "PO total")}: ₹{data.match.poTotalInr} · {uiText("GRN accepted", "GRN accepted")}: ₹{data.match.grnAcceptedTotalInr} · {uiText("Invoice (adjusted)", "Invoice (adjusted)")}: ₹{data.match.invoiceAdjustedTotalInr}</p>
+          <p>{uiText("Invoice", "Invoice")} {data.invoice.invoiceNumber}: TSh {data.invoice.amount}{Number(data.invoice.taxAdjustmentInr) !== 0 && ` (${uiText("adjustment", "adjustment")} ${data.invoice.taxAdjustmentInr}: ${data.invoice.taxAdjustmentNote})`}</p>
+          <p>{uiText("PO total", "PO total")}: TSh {data.match.poTotalInr} · {uiText("GRN accepted", "GRN accepted")}: TSh {data.match.grnAcceptedTotalInr} · {uiText("Invoice (adjusted)", "Invoice (adjusted)")}: TSh {data.match.invoiceAdjustedTotalInr}</p>
           <Badge variant={data.match.matched ? "success" : "destructive"}>{data.match.matched ? uiText("Matched", "Matched") : uiText("Mismatch", "Mismatch")}</Badge>
           {!data.match.matched && <p className="text-xs text-destructive">{data.match.mismatchReason}</p>}
           <Badge variant="outline">{data.match.paymentStatus}</Badge>
