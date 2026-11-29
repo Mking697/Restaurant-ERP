@@ -1,9 +1,10 @@
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { aggregatorOrders } from "@/db/schema/accounts";
+import { branches } from "@/db/schema/platform";
 import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json } from "@/lib/server/http";
-import { aggregatorColumns, aggregatorTotals, aggregatorWindow, ensureLedgerBranch, ledgerMonth, postAggregatorOrder, queryBranchId } from "@/lib/server/accounts-ledger";
+import { aggregatorColumnsWithBranch, aggregatorTotals, aggregatorWindow, ensureLedgerBranch, ledgerMonth, postAggregatorOrder, queryBranchId } from "@/lib/server/accounts-ledger";
 import { assertModule, branchScope } from "@/lib/server/permissions";
 
 export const runtime = "nodejs";
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
     const scope = branchScope(actor, queryBranchId(query.get("branchId")));
     const range = ledgerMonth(query.get("month"));
     await ensureLedgerBranch(db, scope);
-    const orders = await db.select(aggregatorColumns).from(aggregatorOrders).where(aggregatorWindow(scope, range)).orderBy(asc(aggregatorOrders.orderDate), asc(aggregatorOrders.id));
+    const orders = await db.select(aggregatorColumnsWithBranch).from(aggregatorOrders).innerJoin(branches, eq(branches.id, aggregatorOrders.branchId)).where(aggregatorWindow(scope, range)).orderBy(asc(aggregatorOrders.orderDate), asc(aggregatorOrders.id));
     return json({ orders, totals: aggregatorTotals(orders), month: range.month });
   });
 }

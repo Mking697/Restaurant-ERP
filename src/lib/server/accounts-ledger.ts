@@ -555,6 +555,14 @@ export const aggregatorColumns = {
   adsAmount: aggregatorOrders.adsAmount, refundPenalty: aggregatorOrders.refundPenalty,
   netPayout: aggregatorOrders.netPayout, orderDate: aggregatorOrders.orderDate,
 };
+// Nov 2026 (real-use audit, GAP: Reports' aggregator-recon showed a raw
+// branch UUID, never a name, because the SELECT never joined branches).
+// A separate object from aggregatorColumns above — `.returning()` on the
+// INSERT in postAggregatorOrder can only return columns of the table being
+// inserted into, never a joined branches.name, so that insert path keeps
+// using the plain aggregatorColumns; only the GET-list SELECT (which can
+// freely join) uses this one.
+export const aggregatorColumnsWithBranch = { ...aggregatorColumns, branchName: branches.name };
 export function parseAggregatorInput(input: Record<string, unknown>) {
   const fields = ["branchId", "channel", "orderValue", "commissionAmount", "adsAmount", "refundPenalty", "orderDate"];
   if (Object.keys(input).some(key => !fields.includes(key))) throw new HttpError(400, "Unexpected field");

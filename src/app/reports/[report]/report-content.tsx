@@ -73,13 +73,13 @@ function LoadedReport({ slug, branch, month, days, from, to }: { slug: ReportSlu
       if (slug === "sales-trend") {
         params.set("days", days);
         const data = await get<{ trend: { date: string; revenueInr: string; orderCount: number }[] }>("/api/reports/sales-trend");
-        next = data.trend.map((r) => ({ Date: r.date, RevenueInr: Number(r.revenueInr), Orders: r.orderCount }));
+        next = data.trend.map((r) => ({ Date: r.date, RevenueTSh: Number(r.revenueInr), Orders: r.orderCount }));
         messages = ["Daily prime cost trend unavailable: period-allocated labor cost is not connected."];
       } else if (slug === "food-cost") {
         params.set("month", month);
         const data = await get<{ branches: FoodBranch[] }>("/api/reports/food-cost");
         summaries = data.branches.map((b) => ({ Branch: b.branchName, RevenueTSh: b.revenueInr, EstimatedCogsTSh: b.cogsInr, EstimatedFoodCostPercent: b.foodCostPercent, ActualPostedCogsTSh: b.actualCogsInr, ActualPostedFoodCostPercent: b.actualFoodCostPercent, EstimateReason: b.reason, ActualReason: b.actualReason }));
-        next = data.branches.flatMap((b) => b.items.map((r) => ({ Branch: b.branchName, MenuItem: r.name, QtySold: r.qtySold, RevenueInr: r.revenueInr, BomCostPerUnit: r.bomCostPerUnit, CogsInr: r.lineCogsInr, FoodCostPercent: r.foodCostPercent, Reason: r.exclusionReason ?? null })));
+        next = data.branches.flatMap((b) => b.items.map((r) => ({ Branch: b.branchName, MenuItem: r.name, QtySold: r.qtySold, RevenueTSh: r.revenueInr, BomCostPerUnit: r.bomCostPerUnit, CogsTSh: r.lineCogsInr, FoodCostPercent: r.foodCostPercent, Reason: r.exclusionReason ?? null })));
         messages = [...new Set(data.branches.flatMap((b) => [...b.notes, ...b.excludedOrders.map((o) => `${b.branchName}: order ${o.orderId}: ${o.reason}`)]))];
       } else if (slug === "mis-scorecard") {
         const window = misCalendarWindow(from, to);
@@ -90,16 +90,20 @@ function LoadedReport({ slug, branch, month, days, from, to }: { slug: ReportSlu
       } else if (slug === "cash-reconciliation") {
         params.set("from", from); params.set("to", to);
         const data = await get<{ rows: { branchName: string; cashierName: string; shiftDate: string; closedAt: string; expectedCashInr: string; countedCashInr: string; shortageExcessInr: string }[] }>("/api/reports/cash-reconciliation");
-        next = data.rows.map((r) => ({ Branch: r.branchName, Cashier: r.cashierName, ShiftStart: r.shiftDate, ClosedAt: r.closedAt, ExpectedInr: r.expectedCashInr, CountedInr: r.countedCashInr, VarianceInr: r.shortageExcessInr }));
+        next = data.rows.map((r) => ({ Branch: r.branchName, Cashier: r.cashierName, ShiftStart: r.shiftDate, ClosedAt: r.closedAt, ExpectedTSh: r.expectedCashInr, CountedTSh: r.countedCashInr, VarianceTSh: r.shortageExcessInr }));
         messages = ["Actual stored closing variance includes all physical cash, including Owner-only sales. Filter is the shift closing date (EAT)."];
       } else if (slug === "aggregator-recon") {
         params.set("month", month);
-        const data = await get<{ orders: { branchId: string; orderDate: string; channel: string; orderValue: string; commissionAmount: string; adsAmount: string; refundPenalty: string; netPayout: string }[] }>("/api/accounts/aggregator-orders");
-        next = data.orders.map((r) => ({ BranchId: r.branchId, Date: r.orderDate, Channel: r.channel, OrderValueInr: r.orderValue, CommissionInr: r.commissionAmount, AdsInr: r.adsAmount, RefundPenaltyInr: r.refundPenalty, NetPayoutInr: r.netPayout }));
+        const data = await get<{ orders: { branchId: string; branchName: string; orderDate: string; channel: string; orderValue: string; commissionAmount: string; adsAmount: string; refundPenalty: string; netPayout: string }[]; totals: { orderValue: string; commissionAmount: string; adsAmount: string; refundPenalty: string; netPayout: string } }>("/api/accounts/aggregator-orders");
+        next = data.orders.map((r) => ({ Branch: r.branchName, Date: r.orderDate, Channel: r.channel, OrderValueTSh: r.orderValue, CommissionTSh: r.commissionAmount, AdsTSh: r.adsAmount, RefundPenaltyTSh: r.refundPenalty, NetPayoutTSh: r.netPayout }));
+        summaries = data.orders.length ? [{ OrderValueTSh: data.totals.orderValue, CommissionTSh: data.totals.commissionAmount, AdsTSh: data.totals.adsAmount, RefundPenaltyTSh: data.totals.refundPenalty, NetPayoutTSh: data.totals.netPayout }] : [];
+        messages = ["Totals row below sums every order shown for this month/scope — the net payout you should expect from the aggregator."];
       } else {
         params.set("from", from); params.set("to", to);
-        const data = await get<{ entries: { branchId: string; rawMaterialName: string; shiftDate: string; theoreticalQty: string; physicalQty: string; varianceValueInr: string; flaggedPilferage: boolean }[] }>("/api/inventory/variance");
-        next = data.entries.map((r) => ({ BranchId: r.branchId, Material: r.rawMaterialName, Date: r.shiftDate, TheoreticalQty: r.theoreticalQty, PhysicalQty: r.physicalQty, VarianceInr: r.varianceValueInr, PilferageFlag: r.flaggedPilferage }));
+        const data = await get<{ entries: { branchId: string; branchName: string; rawMaterialName: string; shiftDate: string; theoreticalQty: string; physicalQty: string; varianceValueInr: string; flaggedPilferage: boolean }[]; wastage: { branchName: string; rawMaterialName: string; unit: string; qty: string; reason: string; loggedByName: string; loggedAt: string }[]; summary: { totalVarianceValueInr: string; pilferageFlagCount: number; wastageCount: number; wastageValueReason: string } }>("/api/inventory/variance");
+        next = data.entries.map((r) => ({ Branch: r.branchName, Material: r.rawMaterialName, Date: r.shiftDate, TheoreticalQty: r.theoreticalQty, PhysicalQty: r.physicalQty, VarianceTSh: r.varianceValueInr, PilferageFlag: r.flaggedPilferage }));
+        summaries = data.entries.length ? [{ TotalVarianceTSh: data.summary.totalVarianceValueInr, PilferageFlagCount: data.summary.pilferageFlagCount, WastageLogCount: data.summary.wastageCount }] : [];
+        messages = [data.summary.wastageValueReason, ...data.wastage.map((w) => `${w.branchName}: ${w.qty} ${w.unit} ${w.rawMaterialName} wasted (${w.reason}) — logged by ${w.loggedByName}`)];
       }
       if (active) { setRows(next); setSummary(summaries); setNotes(messages); setLoading(false); }
     };
@@ -111,9 +115,9 @@ function LoadedReport({ slug, branch, month, days, from, to }: { slug: ReportSlu
     {loading && <p role="status">{t("Loading real records…")}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {notes.map((note) => <p key={note} className="mb-2 text-xs text-muted-foreground">{t(note)}</p>)}
-    {summary.length > 0 && <Card className="mb-4"><CardHeader><CardTitle>{t("Per-branch food cost summary")}</CardTitle></CardHeader><CardContent><RowsTable rows={summary} /></CardContent></Card>}
+    {summary.length > 0 && <Card className="mb-4"><CardHeader><CardTitle>{t(slug === "aggregator-recon" ? "Month totals" : slug === "inventory-variance" ? "Variance & wastage summary" : "Per-branch food cost summary")}</CardTitle></CardHeader><CardContent><RowsTable rows={summary} /></CardContent></Card>}
     {!error && !loading && <Card><CardContent className="pt-5">
-      {slug === "sales-trend" && <RevenueChart data={rows.map((r) => ({ date: String(r.Date), revenue: Number(r.RevenueInr) }))} />}
+      {slug === "sales-trend" && <RevenueChart data={rows.map((r) => ({ date: String(r.Date), revenue: Number(r.RevenueTSh) }))} />}
       {slug === "mis-scorecard" && rows.length > 0 && <MisLeaderboardChart data={rows.map((r) => ({ name: `${r.Branch} (${r.PeriodStart} – ${r.PeriodEnd})`, totalScore: Number(r.Score) }))} />}
       {rows.length ? <RowsTable rows={rows} /> : <p className="text-sm text-muted-foreground">{t("No real rows in this scope/period. No values have been invented.")}</p>}
     </CardContent></Card>}
