@@ -4,6 +4,7 @@ import { getSetting, upsertSetting } from "@/lib/settings";
 import { requireIdentity, mutate } from "@/lib/server/auth";
 import { assertOwner, HttpError } from "@/lib/server/permissions";
 import { api, body } from "@/lib/server/http";
+import { WA_TRIGGER_KEYS } from "@/lib/server/whatsapp-triggers";
 export const dynamic = "force-dynamic";
 
 // HQ-global provider settings: only authenticated Owner can read/write.
@@ -13,14 +14,24 @@ function maskToken(token: string): string {
   return `${token.slice(0, 4)}${"•".repeat(Math.max(token.length - 8, 4))}${token.slice(-4)}`;
 }
 
+// Real-use audit (Nov 2026, GAP: WhatsApp automation not Owner-configurable)
+// — the 5 background/automated triggers that previously had no off switch
+// anywhere except a developer editing source code. Missing setting = ON
+// (the pre-existing always-on behavior), so an Owner who never opens this
+// page sees nothing change.
+const TRIGGER_ENTRIES = Object.entries(WA_TRIGGER_KEYS) as [keyof typeof WA_TRIGGER_KEYS, string][];
+
 async function readSettings() {
-  const [token, phoneNumber, baseUrl, communityUrl, appPublicUrl] = await Promise.all([
+  const [token, phoneNumber, baseUrl, communityUrl, appPublicUrl, ...triggerValues] = await Promise.all([
     getSetting("CHATXFLOW_API_TOKEN"),
     getSetting("CHATXFLOW_PHONE_NUMBER"),
     getSetting("CHATXFLOW_BASE_URL"),
     getSetting("WHATSAPP_COMMUNITY_URL"),
     getSetting("APP_PUBLIC_URL"),
+    ...TRIGGER_ENTRIES.map(([, key]) => getSetting(key)),
   ]);
+
+  const triggers = Object.fromEntries(TRIGGER_ENTRIES.map(([name], i) => [name, triggerValues[i] !== "false"]));
 
   return NextResponse.json({
     hasToken: Boolean(token),
@@ -29,6 +40,7 @@ async function readSettings() {
     baseUrl: baseUrl || DEFAULT_BASE_URL,
     communityUrl: communityUrl ?? "",
     appPublicUrl: appPublicUrl ?? "",
+    triggers,
   });
 }
 
@@ -38,8 +50,10 @@ interface SettingsBody {
   baseUrl?: string;
   communityUrl?: string;
   appPublicUrl?: string;
+  triggers?: Record<string, boolean>;
 }
-const SETTINGS_FIELDS = ["token", "phoneNumber", "baseUrl", "communityUrl", "appPublicUrl"];
+const SETTINGS_FIELDS = ["token", "phoneNumber", "baseUrl", "communityUrl", "appPublicUrl", "triggers"];
+const TRIGGER_NAMES = new Set(TRIGGER_ENTRIES.map(([name]) => name));
 
 async function writeSettings(request: Request) {
   const raw = await body(request);
@@ -72,6 +86,12 @@ async function writeSettings(request: Request) {
   // is never pre-filled with the real value, so an empty submit means "leave as-is".
   if (input.token?.trim()) {
     writes.push(upsertSetting("CHATXFLOW_API_TOKEN", input.token.trim()));
+  }
+  if (input.triggers) {
+    for (const [name, enabled] of Object.entries(input.triggers)) {
+      if (!TRIGGER_NAMES.has(name as keyof typeof WA_TRIGGER_KEYS)) throw new HttpError(400, `Unknown trigger: ${name}`);
+      writes.push(upsertSetting(WA_TRIGGER_KEYS[name as keyof typeof WA_TRIGGER_KEYS], enabled ? "true" : "false"));
+    }
   }
 
   await Promise.all(writes);

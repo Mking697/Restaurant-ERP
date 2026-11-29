@@ -11,9 +11,10 @@ import { taskInstances } from "@/db/schema/tasks";
 import { locked } from "./auth";
 import { businessDateString, businessDayRange } from "./business-calendar";
 import { branchEscalationRecipients } from "./task-notifications";
-import { dailySummaryMessage } from "./whatsapp-triggers";
+import { dailySummaryMessage, WA_TRIGGER_KEYS } from "./whatsapp-triggers";
 import { countPreparedStockBreaches } from "./prepared-stock-thresholds";
 import { sendWhatsAppMessage } from "@/lib/chatxflow";
+import { settingEnabled } from "@/lib/settings";
 
 // ---------------------------------------------------------------------------
 // AUTOMATION-1b — daily ~8AM operational summary. Per-branch, sent to that
@@ -104,6 +105,7 @@ export async function runDailySummary(now: Date = new Date()): Promise<DailySumm
 
     const recipients = await branchEscalationRecipients(db, branch.id);
     if (!recipients.length) continue;
+    if (!(await settingEnabled(WA_TRIGGER_KEYS.dailySummary))) continue;
 
     for (const recipient of recipients) {
       const message = dailySummaryMessage({

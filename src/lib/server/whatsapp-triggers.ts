@@ -29,21 +29,21 @@ export function requiredPhone(value: unknown): string {
 
 export function thankYouMessage(params: { customerName: string; orderNumber: string; totalAmount: string; branchName: string; communityUrl?: string; optOutUrl?: string }): string {
   const name = params.customerName.trim() || "Guest";
-  let message = `Namaste ${name}! Aapka order #${params.orderNumber} confirm ho gaya hai — Total TSh ${params.totalAmount} (${params.branchName}). Dhanyawad, phir se aaiyega! 🙏`;
+  let message = `Habari ${name}! Agizo lako #${params.orderNumber} limethibitishwa — Jumla TSh ${params.totalAmount} (${params.branchName}). Asante, karibu tena! 🙏`;
   // GAP-037: the link is only ever offered, never auto-joined — clicking it
   // is the customer's own voluntary act on WhatsApp's side; we never create
   // membership/consent ourselves just because a phone was captured on an
   // order. Only shown when an Owner has actually configured a real
   // community link (empty by default — no link, no line at all).
   const community = params.communityUrl?.trim();
-  if (community) message += ` Humari WhatsApp community join karna chahein to (optional, aap chaahein to hi): ${community}`;
+  if (community) message += ` Kama unataka kujiunga na jumuiya yetu ya WhatsApp (si lazima): ${community}`;
   message += optOutSuffix(params.optOutUrl);
   return message;
 }
 
 export function offerMessage(params: { offerText: string; validUntil: string; branchName: string; optOutUrl?: string }): string {
   const text = params.offerText.trim();
-  return `${params.branchName}: ${text}${params.validUntil ? ` (Valid tak ${params.validUntil})` : ""}${optOutSuffix(params.optOutUrl)}`;
+  return `${params.branchName}: ${text}${params.validUntil ? ` (Inatumika hadi ${params.validUntil})` : ""}${optOutSuffix(params.optOutUrl)}`;
 }
 
 // GAP-037: printed on every customer-facing message (thank-you + offer) so
@@ -52,7 +52,7 @@ export function offerMessage(params: { offerText: string; validUntil: string; br
 // Owner hasn't configured a public URL to build the link from yet.
 function optOutSuffix(optOutUrl?: string): string {
   const url = optOutUrl?.trim();
-  return url ? ` Future messages band karne ke liye: ${url}` : "";
+  return url ? ` Kuzuia ujumbe ujao: ${url}` : "";
 }
 
 // ---------------------------------------------------------------------------
@@ -60,11 +60,25 @@ function optOutSuffix(optOutUrl?: string): string {
 // escalation notices, the ~8AM daily operational summary). Explicitly NOT
 // customer-facing — thankYouMessage/offerMessage above are untouched and
 // remain the only customer-facing templates. Plain, clear English by
-// default with an optional short Hinglish line, same mixed-bilingual
-// convention as the two functions above (no t()/uiText() call here because
-// those exist for CLIENT UI copy only — every WhatsApp body in this file,
-// customer- or staff-facing, has always been a plain string builder).
+// default with a short Swahili line (Nov 2026 real-use audit: this was
+// previously a Hindi line, wrong for a Tanzania restaurant — fixed to
+// match the Tanzania aggregator/currency rebrand already done elsewhere).
+// No t()/uiText() call here because those exist for CLIENT UI copy only —
+// every WhatsApp body in this file, customer- or staff-facing, has always
+// been a plain string builder.
 // ---------------------------------------------------------------------------
+
+// Real-use audit (Nov 2026, GAP: WhatsApp automation not Owner-configurable)
+// — settings keys an Owner can flip off in /admin/settings/whatsapp. See
+// settingEnabled() in src/lib/settings.ts: missing/unset always reads as
+// enabled, matching the pre-existing always-on behavior.
+export const WA_TRIGGER_KEYS = {
+  taskReminder: "WA_TASK_REMINDER_ENABLED",
+  taskEscalation: "WA_TASK_ESCALATION_ENABLED",
+  dailySummary: "WA_DAILY_SUMMARY_ENABLED",
+  indentApproval: "WA_INDENT_APPROVAL_ENABLED",
+  thankYou: "WA_THANKYOU_ENABLED",
+} as const;
 
 function shortClock(date: Date): string {
   // Fixed +03:00 Tanzania EAT wall-clock label, matching
@@ -81,12 +95,12 @@ function shortClock(date: Date): string {
 
 export function taskReminderMessage(params: { doerName: string; title: string; branchName: string; dueAt: Date }): string {
   const name = params.doerName.trim() || "Team";
-  return `Reminder: "${params.title}" at ${params.branchName} is due now (${shortClock(params.dueAt)}). Please complete it and mark it done. / ${name}, yeh kaam ab due ho gaya hai, kripya turant complete karein. 🙏`;
+  return `Reminder: "${params.title}" at ${params.branchName} is due now (${shortClock(params.dueAt)}). Please complete it and mark it done. / ${name}, kazi hii imefikia wakati wake, tafadhali ikamilishe sasa. 🙏`;
 }
 
 export function taskEscalationMessage(params: { title: string; doerName: string; branchName: string; dueAt: Date }): string {
   const doer = params.doerName.trim() || "the assigned staff member";
-  return `OVERDUE: "${params.title}" at ${params.branchName}, assigned to ${doer}, is more than 30 minutes overdue (due ${shortClock(params.dueAt)}). Please follow up. / Yeh kaam samay se zyada late ho gaya hai, kripya abhi follow-up karein.`;
+  return `OVERDUE: "${params.title}" at ${params.branchName}, assigned to ${doer}, is more than 30 minutes overdue (due ${shortClock(params.dueAt)}). Please follow up. / Kazi hii imechelewa zaidi ya muda, tafadhali fuatilia sasa.`;
 }
 
 export function dailySummaryMessage(params: {
@@ -106,7 +120,7 @@ export function dailySummaryMessage(params: {
   // which inventory kind needs attention.
   const preparedLowLine = (params.preparedLowStockCount ?? 0) > 0 ? `, ${params.preparedLowStockCount} prepared item(s) below minimum` : "";
   const preparedHighLine = (params.preparedHighStockCount ?? 0) > 0 ? `, ${params.preparedHighStockCount} prepared item(s) above maximum` : "";
-  return `Good morning! Daily summary for ${params.branchName}: ${salesLine} today so far, ${params.overdueTasks} overdue task(s)${handoverLine}${lowStockLine}${preparedLowLine}${preparedHighLine}. / Aaj ka branch summary; kripya review karein. 🙏`;
+  return `Good morning! Daily summary for ${params.branchName}: ${salesLine} today so far, ${params.overdueTasks} overdue task(s)${handoverLine}${lowStockLine}${preparedLowLine}${preparedHighLine}. / Muhtasari wa leo wa tawi; tafadhali pitia. 🙏`;
 }
 
 // ---------------------------------------------------------------------------
@@ -120,5 +134,5 @@ export function indentApprovalMessage(params: { branchName: string; indentId: st
   const reason = !params.hasData
     ? "not enough purchase history yet to compare"
     : `${params.spikePercent}% over the rolling average`;
-  return `Indent approval needed at ${params.branchName}: ${reason}. Open Purchase & GRN to approve/reject indent #${params.indentId.slice(0, 8)}. / Ek indent approval ke liye ruka hai, kripya review karein. 🙏`;
+  return `Indent approval needed at ${params.branchName}: ${reason}. Open Purchase & GRN to approve/reject indent #${params.indentId.slice(0, 8)}. / Ombi la bidhaa linasubiri idhini, tafadhali pitia. 🙏`;
 }

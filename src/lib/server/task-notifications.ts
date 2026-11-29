@@ -2,9 +2,10 @@ import { eq, inArray } from "drizzle-orm";
 import { branches } from "@/db/schema/platform";
 import { users } from "@/db/schema/auth";
 import { sendWhatsAppMessage } from "@/lib/chatxflow";
+import { settingEnabled } from "@/lib/settings";
 import type { Executor } from "./auth";
 import type { DueReminderInstance, EscalatedInstance } from "./task-generation";
-import { taskEscalationMessage, taskReminderMessage } from "./whatsapp-triggers";
+import { taskEscalationMessage, taskReminderMessage, WA_TRIGGER_KEYS } from "./whatsapp-triggers";
 
 // ---------------------------------------------------------------------------
 // AUTOMATION-1b — WhatsApp send orchestration for staff/owner-facing task
@@ -81,6 +82,7 @@ export async function branchEscalationRecipients(executor: Executor, branchId: s
 // for this occurrence, same documented best-effort convention as every
 // other WhatsApp trigger in this app.
 export async function sendDueTaskReminders(executor: Executor, candidates: DueReminderInstance[]): Promise<number> {
+  if (!(await settingEnabled(WA_TRIGGER_KEYS.taskReminder))) return 0;
   let sent = 0;
   for (const row of candidates) {
     const contact = await activeContact(executor, row.assignedToId);
@@ -99,6 +101,7 @@ export async function sendDueTaskReminders(executor: Executor, candidates: DueRe
 // One WhatsApp send per (escalated occurrence x eligible branch manager/Owner
 // recipient). A branch with no eligible recipient at all is skipped.
 export async function sendTaskEscalationNotices(executor: Executor, candidates: EscalatedInstance[]): Promise<number> {
+  if (!(await settingEnabled(WA_TRIGGER_KEYS.taskEscalation))) return 0;
   let sent = 0;
   for (const row of candidates) {
     const recipients = await branchEscalationRecipients(executor, row.branchId);

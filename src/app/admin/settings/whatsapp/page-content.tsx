@@ -18,7 +18,16 @@ export default function WhatsAppSettingsPage() {
   const [appPublicUrl, setAppPublicUrl] = React.useState("");
   const [hasToken, setHasToken] = React.useState(false);
   const [tokenMasked, setTokenMasked] = React.useState("");
+  const [triggers, setTriggers] = React.useState<Record<string, boolean>>({});
   const [status, setStatus] = React.useState<"idle" | "loading" | "saved" | "error">("idle");
+
+  const TRIGGER_LABELS: { key: string; label: string; help: string }[] = [
+    { key: "taskReminder", label: uiText("Task reminders"), help: uiText("Staff ko unka recurring task due hone par WhatsApp reminder.") },
+    { key: "taskEscalation", label: uiText("Overdue task escalation"), help: uiText("Branch Manager/Owner ko alert jab koi task 30+ minute se overdue ho.") },
+    { key: "dailySummary", label: uiText("Daily ~8AM summary"), help: uiText("Har branch ke Manager/Owner ko roz subah sales/stock/overdue ka summary.") },
+    { key: "indentApproval", label: uiText("Indent approval ping"), help: uiText("Jab koi indent unusual spike ki wajah se approval me ruke, Owner/approver ko alert.") },
+    { key: "thankYou", label: uiText("Customer order thank-you"), help: uiText("Har paid order ke baad customer ko thank-you WhatsApp (phone capture hone par).") },
+  ];
 
   React.useEffect(() => {
     fetch("/api/admin/settings/whatsapp")
@@ -30,6 +39,7 @@ export default function WhatsAppSettingsPage() {
         setBaseUrl(data.baseUrl);
         setCommunityUrl(data.communityUrl ?? "");
         setAppPublicUrl(data.appPublicUrl ?? "");
+        setTriggers(data.triggers ?? {});
       })
       .catch(() => undefined);
   }, []);
@@ -39,7 +49,7 @@ export default function WhatsAppSettingsPage() {
     const res = await fetch("/api/admin/settings/whatsapp", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token, phoneNumber, baseUrl, communityUrl, appPublicUrl }),
+      body: JSON.stringify({ token, phoneNumber, baseUrl, communityUrl, appPublicUrl, triggers }),
     });
     setStatus(res.ok ? "saved" : "error");
   }
@@ -115,6 +125,38 @@ export default function WhatsAppSettingsPage() {
                 <CheckCircle2 className="size-4" /> {uiText(" Saved ")}</span>
             )}
             {status === "error" && <span className="text-sm text-destructive">{uiText("Save failed — DB not connected yet?")}</span>}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="max-w-xl mt-4">
+        <CardHeader>
+          <CardTitle>{uiText("Automated WhatsApp messages")}</CardTitle>
+          <CardDescription>
+            {uiText("Yeh sab automatically chalte hain — yahan se individually on/off kar sakte hain. Off karne par wo message kabhi nahi jaayega, bas purane behavior se badlav nahi hoga jab tak aap khud toggle na karein.", "These all run automatically — switch each one on/off here. Turning one off means that message will never be sent; nothing changes until you toggle it yourself.")}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {TRIGGER_LABELS.map(({ key, label, help }) => (
+            <label key={key} className="flex items-start gap-2 rounded-md border border-input p-2">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={triggers[key] !== false}
+                onChange={(e) => setTriggers((prev) => ({ ...prev, [key]: e.target.checked }))}
+              />
+              <span>
+                <span className="block text-sm font-medium">{label}</span>
+                <span className="block text-xs text-muted-foreground">{help}</span>
+              </span>
+            </label>
+          ))}
+          <div className="flex items-center gap-2 pt-1">
+            <Button onClick={save} disabled={status === "loading"}>
+              <Save /> {uiText(" Save Settings ")}</Button>
+            {status === "saved" && (
+              <span className="flex items-center gap-1 text-sm text-success">
+                <CheckCircle2 className="size-4" /> {uiText(" Saved ")}</span>
+            )}
           </div>
         </CardContent>
       </Card>

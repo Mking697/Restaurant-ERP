@@ -21,3 +21,17 @@ export async function upsertSetting(key: string, value: string): Promise<void> {
     .values({ key, value, updatedAt: new Date() })
     .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } });
 }
+
+// Real-use audit (Nov 2026, GAP: WhatsApp automation not Owner-configurable).
+// A background/automated WhatsApp trigger (task reminder, escalation, daily
+// summary, indent-approval ping, order thank-you) previously had NO off
+// switch anywhere in the app — only a developer editing source code could
+// silence it. Every such trigger now checks this before sending. Missing/
+// unset reads as ENABLED (the pre-existing always-on behavior) so this is
+// purely additive — no existing deployment's behavior changes until an
+// Owner explicitly visits Settings and turns one off.
+export async function settingEnabled(key: string, defaultValue = true): Promise<boolean> {
+  const raw = await getSetting(key);
+  if (raw === "") return defaultValue;
+  return raw === "true";
+}

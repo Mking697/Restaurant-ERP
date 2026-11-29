@@ -78,6 +78,7 @@ function harness(orders, contacts, stock = [], branchRows = [{ id: 'a', name: 'B
     // the real end-to-end prepared-stock proof instead.
     './prepared-stock-thresholds': { countPreparedStockBreaches: async () => ({ preparedLowStockCount: 0, preparedHighStockCount: 0 }) },
     '@/lib/chatxflow': { sendWhatsAppMessage: async (phone, message, metadata) => { sent.push({ phone, message, metadata }); return { ok: true }; } },
+    '@/lib/settings': { settingEnabled: async () => true },
   };
   function load(name) {
     if (name in dependencies) return dependencies[name];

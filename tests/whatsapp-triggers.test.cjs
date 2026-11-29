@@ -40,8 +40,8 @@ test('GAP-037: thankYouMessage offers a community link ONLY when one is actually
   assert.doesNotMatch(withoutLink, /chat\.whatsapp\.com|community/i);
   const withLink = thankYouMessage({ ...base, communityUrl: 'https://chat.whatsapp.com/abc123' });
   assert.match(withLink, /https:\/\/chat\.whatsapp\.com\/abc123/);
-  // Explicitly voluntary wording, never a claim of automatic enrollment.
-  assert.match(withLink, /optional/i);
+  // Explicitly voluntary wording ("si lazima" = not obligatory in Swahili), never a claim of automatic enrollment.
+  assert.match(withLink, /si lazima/i);
 });
 
 test('GAP-037: an opt-out link, when configured, is printed on BOTH thank-you and offer messages', () => {

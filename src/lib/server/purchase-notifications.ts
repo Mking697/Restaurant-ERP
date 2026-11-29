@@ -1,9 +1,10 @@
 import { eq, inArray } from "drizzle-orm";
 import { users } from "@/db/schema/auth";
 import { sendWhatsAppMessage } from "@/lib/chatxflow";
+import { settingEnabled } from "@/lib/settings";
 import type { Executor } from "./auth";
 import { branchName } from "./task-notifications";
-import { indentApprovalMessage } from "./whatsapp-triggers";
+import { indentApprovalMessage, WA_TRIGGER_KEYS } from "./whatsapp-triggers";
 
 // PURCHASE-4: SUPER_ADMIN (Owner, always global) plus any active user scoped
 // to this branch who actually holds the PURCHASE_INDENT grant — never a
@@ -35,6 +36,7 @@ export async function sendIndentApprovalPing(
   params: { indentId: string; branchId: string; spikePercent: string | null; hasData: boolean }
 ): Promise<number> {
   try {
+    if (!(await settingEnabled(WA_TRIGGER_KEYS.indentApproval))) return 0;
     const recipients = await indentApprovalRecipients(executor, params.branchId);
     if (!recipients.length) return 0;
     const name = await branchName(executor, params.branchId);

@@ -8,9 +8,9 @@ import { assertAnyModule, branchScope, HttpError } from "@/lib/server/permission
 import { createPosOrder } from "@/lib/server/pos-orders";
 import { businessDayRange } from "@/lib/server/business-calendar";
 import { posSaleTime } from "@/lib/server/pos-reporting";
-import { thankYouMessage } from "@/lib/server/whatsapp-triggers";
+import { thankYouMessage, WA_TRIGGER_KEYS } from "@/lib/server/whatsapp-triggers";
 import { buildOptOutUrl, isOptedOut } from "@/lib/server/whatsapp-preferences";
-import { getSetting } from "@/lib/settings";
+import { getSetting, settingEnabled } from "@/lib/settings";
 import { sendWhatsAppMessage } from "@/lib/chatxflow";
 
 export const runtime = "nodejs";
@@ -59,6 +59,8 @@ export async function POST(request: Request) {
       // ALL contact — the order/receipt itself is unaffected (it already
       // succeeded above), only this best-effort WhatsApp send is skipped.
       if (await isOptedOut(db, order.customerPhone)) {
+        whatsapp = { attempted: false, sent: false };
+      } else if (!(await settingEnabled(WA_TRIGGER_KEYS.thankYou))) {
         whatsapp = { attempted: false, sent: false };
       } else {
         const [communityUrl, appPublicUrl] = await Promise.all([getSetting("WHATSAPP_COMMUNITY_URL"), getSetting("APP_PUBLIC_URL")]);
