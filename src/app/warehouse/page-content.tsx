@@ -427,13 +427,34 @@ export default function WarehousePage() {
             </TabsContent>
           </Tabs>
           <Card className="mt-4"><CardContent className="pt-5">
-            <h3 className="mb-2 text-sm font-semibold">{uiText("All warehouses (including branch stores)", "Sabhi warehouses (branch stores sahit)")}</h3>
-            <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Type")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
-              {warehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell><Badge variant={w.type === "CENTRAL" ? "default" : w.type === "BASE_KITCHEN" ? "warning" : "outline"}>{w.type}</Badge></TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
-            </TableBody></Table>
-            {!loading && !warehouses.length && <p>{uiText("No warehouses yet — create a Central warehouse and a Branch warehouse per branch.")}</p>}
+            {/* Nov 2026 real-use follow-up: everything (Central + Base
+                Kitchen + every branch's store) used to sit in one flat
+                table with just a Type badge to tell them apart — hard to
+                scan once there are several branches. Split into two
+                explicit buttons: "Warehouses" (Central/Base Kitchen —
+                supply points, already covered above) vs "Stores" (each
+                branch's own stock location). */}
+            <Tabs defaultValue="warehouses-list">
+              <TabsList>
+                <TabsTrigger value="warehouses-list">{uiText("Warehouses")} ({centralWarehouses.length + baseKitchenWarehouses.length})</TabsTrigger>
+                <TabsTrigger value="stores-list">{uiText("Stores")} ({branchWarehouses.length})</TabsTrigger>
+              </TabsList>
+              <TabsContent value="warehouses-list">
+                <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Type")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
+                  {[...centralWarehouses, ...baseKitchenWarehouses].map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell><Badge variant={w.type === "CENTRAL" ? "default" : "warning"}>{w.type}</Badge></TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
+                </TableBody></Table>
+                {!loading && !centralWarehouses.length && !baseKitchenWarehouses.length && <p>{uiText("No warehouses yet — create a Central warehouse and a Base Kitchen above.", "Abhi tak koi warehouse nahi — upar Central warehouse aur Base Kitchen banao.")}</p>}
+              </TabsContent>
+              <TabsContent value="stores-list">
+                <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
+                  {branchWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
+                </TableBody></Table>
+                {!loading && !branchWarehouses.length && <p>{uiText("No branch stores yet — create a BRANCH warehouse per branch.", "Abhi tak koi branch store nahi — har branch ke liye BRANCH warehouse banao.")}</p>}
+              </TabsContent>
+            </Tabs>
           </CardContent></Card>
         </TabsContent>
+
 
         <TabsContent value="central-purchase">
           <CentralPurchasePanel key={scopeKey + "-central"} warehouses={centralWarehouses} materials={materials} warehouseTypeLabel={uiText("Central")} />

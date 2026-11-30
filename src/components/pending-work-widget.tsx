@@ -19,6 +19,10 @@ const LABELS: Record<string, [string, string]> = {
   invoice_approval: ["vendor invoice(s) matched, waiting for approval", "vendor invoice(s) match ho gaye, approval baaki hai"],
   invoice_payment: ["vendor invoice(s) approved, waiting for payment", "vendor invoice(s) approve ho gaye, payment baaki hai"],
   ho_stock_review: ["HO stock review item(s) still open", "HO stock review ke item abhi open hain"],
+  central_purchase_approval: ["Central/Base Kitchen purchase request(s) waiting for your approval", "Central/Base Kitchen purchase request(s) aapke approval ka intezaar kar rahe hain"],
+  central_grn_quality: ["Central/Base Kitchen GRN(s) waiting for quality check", "Central/Base Kitchen GRN(s) ka quality check baaki hai"],
+  central_invoice_approval: ["Central/Base Kitchen vendor invoice(s) matched, waiting for approval", "Central/Base Kitchen vendor invoice(s) match ho gaye, approval baaki hai"],
+  central_invoice_payment: ["Central/Base Kitchen vendor invoice(s) approved, waiting for payment", "Central/Base Kitchen vendor invoice(s) approve ho gaye, payment baaki hai"],
 };
 
 /**

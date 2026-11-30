@@ -58,3 +58,28 @@ export async function POST(request: Request) { return api(async () => {
     const [row] = await tx.select(columns).from(inventoryStock).innerJoin(rawMaterials, eq(rawMaterials.id, inventoryStock.rawMaterialId)).where(eq(inventoryStock.id, id)); return row;
   }); return json({ item: inventory }, 201);
 }); }
+
+// PATCH /api/inventory — Nov 2026 real-use follow-up: POST only ever
+// created a brand-new inventory_stock row (and explicitly 409s if one
+// already exists for that branch+material) — there was no way to go back
+// and correct an existing item's min/max par levels afterwards except by
+// editing the database directly. qty_on_hand is deliberately NOT editable
+// here: that must stay a real movement (stock-in/dispatch/stock-count),
+// never a silent overwrite with no batch/audit trail.
+export async function PATCH(request: Request) { return api(async () => {
+  const updated = await mutate(request, async (tx, actor) => {
+    assertModule(actor, "INVENTORY");
+    const input = await body(request);
+    const id = string(input.id, "id");
+    const minStockLevel = numeric(input.minStockLevel, "minStockLevel");
+    const maxStockLevel = numeric(input.maxStockLevel, "maxStockLevel");
+    if (Number(maxStockLevel) > 0 && Number(maxStockLevel) < Number(minStockLevel)) throw new HttpError(400, "Max stock must be at least minimum stock");
+    const [existing] = await tx.select({ id: inventoryStock.id, branchId: inventoryStock.branchId }).from(inventoryStock).where(eq(inventoryStock.id, id)).limit(1);
+    if (!existing) throw new HttpError(404, "Inventory item not found");
+    branchScope(actor, existing.branchId);
+    await tx.update(inventoryStock).set({ minStockLevel, maxStockLevel, updatedAt: new Date() }).where(eq(inventoryStock.id, id));
+    const [row] = await tx.select(columns).from(inventoryStock).innerJoin(rawMaterials, eq(rawMaterials.id, inventoryStock.rawMaterialId)).where(eq(inventoryStock.id, id));
+    return row;
+  });
+  return json({ item: updated });
+}); }

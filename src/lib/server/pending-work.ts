@@ -5,6 +5,8 @@ import { taskInstances } from "@/db/schema/tasks";
 import { shiftHandovers, hoCashDispatches } from "@/db/schema/shifts";
 import { workforceLeaves } from "@/db/schema/workforce";
 import { indents, grns, threeWayMatch } from "@/db/schema/purchase";
+import { centralPurchaseRequests, centralGrns, centralThreeWayMatch } from "@/db/schema/central-purchase";
+import { warehouses } from "@/db/schema/warehouses";
 import { stockCounts } from "@/db/schema/stock-count";
 import { hoStockReviewSubjects, hoStockReviewEvents } from "@/db/schema/stock-review";
 import { hasModule, type Identity } from "./permissions";
@@ -97,6 +99,47 @@ export async function getPendingWorkForActor(actor: Identity): Promise<PendingWo
     const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(hoStockReviewSubjects)
       .where(notExists(db.select().from(hoStockReviewEvents).where(and(eq(hoStockReviewEvents.subjectId, hoStockReviewSubjects.id), eq(hoStockReviewEvents.action, "ACKNOWLEDGE")))));
     push("ho_stock_review", row?.count ?? 0, "/ho-stock-review");
+  }
+
+  // Nov 2026 real-use audit follow-up: the Central/Base Kitchen vendor
+  // Purchase pipeline (central-purchase.ts) added its own parallel
+  // PENDING_APPROVAL requests, quality-pending GRNs and invoice/payment
+  // queue — this widget never learned about any of them, so an Owner (or
+  // a Central Store / Base Kitchen Manager) had no "something is waiting
+  // on you" signal for that entire pipeline. Scoped exactly like
+  // assertWarehouseManagerAccess: Owner sees both warehouse types; a
+  // CENTRAL_STORE_MGR / BASE_KITCHEN_MGR only sees counts for the ONE
+  // type they can actually act on (anyone else can't act on these at all
+  // regardless of module grants, so they see nothing, same as the
+  // underlying route's own access control).
+  const managedWarehouseType = actor.role === "CENTRAL_STORE_MGR" ? "CENTRAL" : actor.role === "BASE_KITCHEN_MGR" ? "BASE_KITCHEN" : null;
+
+  // 11. Central/Base Kitchen purchase requests waiting for Owner approval
+  // (same value-threshold gate as branch indents) — Owner-only, same as
+  // indent_approval above (a warehouse manager raises these, never
+  // approves their own).
+  if (isOwner) {
+    const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(centralPurchaseRequests).where(eq(centralPurchaseRequests.status, "PENDING_APPROVAL"));
+    push("central_purchase_approval", row?.count ?? 0, "/warehouse");
+  }
+
+  // 12. Central/Base Kitchen GRNs received, waiting for quality check.
+  if (hasModule(actor, "PURCHASE_ORDER") && (isOwner || managedWarehouseType)) {
+    const scope = isOwner ? undefined : inArray(centralGrns.warehouseId, db.select({ id: warehouses.id }).from(warehouses).where(eq(warehouses.type, managedWarehouseType!)));
+    const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(centralGrns).where(and(eq(centralGrns.qualityResult, "PENDING"), scope ?? sql`true`));
+    push("central_grn_quality", row?.count ?? 0, "/warehouse");
+  }
+
+  // 13/14. Central/Base Kitchen vendor invoices matched-and-waiting-
+  // approval, or approved-and-waiting-payment.
+  if (hasModule(actor, "ACCOUNTS_EXPENSES") && (isOwner || managedWarehouseType)) {
+    const scope = isOwner ? undefined : inArray(centralThreeWayMatch.warehouseId, db.select({ id: warehouses.id }).from(warehouses).where(eq(warehouses.type, managedWarehouseType!)));
+    const [approvalRow] = await db.select({ count: sql<number>`count(*)::int` }).from(centralThreeWayMatch)
+      .where(and(eq(centralThreeWayMatch.paymentStatus, "PENDING"), eq(centralThreeWayMatch.matched, true), scope ?? sql`true`));
+    push("central_invoice_approval", approvalRow?.count ?? 0, "/warehouse");
+    const [paymentRow] = await db.select({ count: sql<number>`count(*)::int` }).from(centralThreeWayMatch)
+      .where(and(eq(centralThreeWayMatch.paymentStatus, "APPROVED"), scope ?? sql`true`));
+    push("central_invoice_payment", paymentRow?.count ?? 0, "/warehouse");
   }
 
   return items;

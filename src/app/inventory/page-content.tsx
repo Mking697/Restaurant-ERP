@@ -13,12 +13,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { hasCurrentModule, requestJson, useCurrentUser } from "@/lib/current-user";
 import { useBranches, useSelectedBranchId } from "@/lib/current-branch";
 interface StockRow { id: string; branchId: string; rawMaterialId: string; name: string; unit: string; qtyOnHand: string; minStockLevel: string; maxStockLevel: string; isHighValue: boolean; }
+interface BatchRow { rawMaterialId: string; expiryDate: string | null; expiryStatus: string; expired: boolean; held: boolean; qtyRemaining: string; }
 const UNITS = ["kg", "g", "ltr", "ml", "pcs", "box", "pack"];
 const blank = { name: "", branchId: "", unit: "kg", qtyOnHand: "0", minStockLevel: "0", maxStockLevel: "0", batchNo: "", expiryDate: "", nonExpiring: false, evidence: "" };
 export default function InventoryPage() {
@@ -28,10 +29,15 @@ export default function InventoryPage() {
   const { branches, error: branchError } = useBranches();
   const allowed = hasCurrentModule(actor, "INVENTORY");
   const [rows, setRows] = React.useState<StockRow[]>([]);
+  const [nextExpiry, setNextExpiry] = React.useState<Record<string, { date: string | null; held: boolean }>>({});
   const [loadedScope, setLoadedScope] = React.useState("");
   const [loading, setLoading] = React.useState(true);
   const [open, setOpen] = React.useState(false);
   const [item, setItem] = React.useState(blank);
+  const [editTarget, setEditTarget] = React.useState<StockRow | null>(null);
+  const [editMin, setEditMin] = React.useState("0");
+  const [editMax, setEditMax] = React.useState("0");
+  const [editBusy, setEditBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [message, setMessage] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -40,6 +46,34 @@ export default function InventoryPage() {
   const current = () => live.current === scopeKey;
   const [batchRefresh, setBatchRefresh] = React.useState(0);
   const url = "/api/inventory" + (selected !== "all" ? `?branchId=${encodeURIComponent(selected)}` : "");
+  const batchesUrl = "/api/inventory/batches" + (selected !== "all" ? `?branchId=${encodeURIComponent(selected)}` : "");
+  // Nov 2026 real-use follow-up (Owner-requested): "which material's next
+  // expiry is when" needed to be visible directly on the main Inventory
+  // table, not only inside the separate "Expiry batches" section further
+  // down the page. Reuses the SAME /api/inventory/batches data BatchPanel
+  // already fetches (sorted earliest-expiry-first server-side) — just
+  // reduced here to one row per material: its single nearest real expiry
+  // date among batches that still have real stock remaining, or "held"
+  // when the nearest real batch has no known expiry at all.
+  React.useEffect(() => {
+    let active = true;
+    if (!allowed) return;
+    requestJson<{ batches: BatchRow[] }>(batchesUrl).then(data => {
+      if (!active || !current()) return;
+      const next: Record<string, { date: string | null; held: boolean }> = {};
+      for (const b of data.batches) {
+        if (b.expired || Number(b.qtyRemaining) <= 0) continue;
+        const existing = next[b.rawMaterialId];
+        if (!existing) { next[b.rawMaterialId] = { date: b.expiryDate, held: b.held }; continue; }
+        // batches arrive earliest-expiry-first with UNKNOWN/held lots last
+        // (server orders by expiryDate asc, nulls last) — first real DATED
+        // hit wins; only fall back to a HELD note if nothing dated exists.
+        if (existing.date === null && b.expiryDate !== null) next[b.rawMaterialId] = { date: b.expiryDate, held: b.held };
+      }
+      setNextExpiry(next);
+    }).catch(() => { if (active && current()) setNextExpiry({}); });
+    return () => { active = false; };
+  }, [allowed, batchesUrl, scopeKey, batchRefresh]);
   React.useEffect(() => {
     setRows([]); setOpen(false); setMessage("");
     if (!allowed) return;
@@ -60,6 +94,18 @@ export default function InventoryPage() {
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Save failed"); }
     finally { if (current()) setBusy(false); }
   }
+  async function saveMinMax(event: React.FormEvent) {
+    event.preventDefault(); if (!allowed || !current() || editBusy || !editTarget) return;
+    setEditBusy(true); setError(""); setMessage("");
+    try {
+      await requestJson("/api/inventory", { method: "PATCH", body: JSON.stringify({ id: editTarget.id, minStockLevel: editMin, maxStockLevel: editMax }) });
+      if (!current()) return;
+      const data = await requestJson<{ inventory: StockRow[] }>(url);
+      if (!current()) return;
+      setRows(data.inventory); setLoadedScope(scopeKey); setEditTarget(null); setMessage("Min/Max updated.");
+    } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Save failed"); }
+    finally { if (current()) setEditBusy(false); }
+  }
   const visibleRows = loadedScope === scopeKey && allowed ? rows : [];
   const low = visibleRows.filter(row => Number(row.qtyOnHand) < Number(row.minStockLevel)).length;
   const over = visibleRows.filter(row => Number(row.maxStockLevel) > 0 && Number(row.qtyOnHand) > Number(row.maxStockLevel)).length;
@@ -70,8 +116,8 @@ export default function InventoryPage() {
     <PendingWorkWidget />
     {!allowed ? <p role="alert">{uiText("Inventory permission is required.")}</p> : <>
       {(error || branchError) && <p role="alert" className="mb-4 text-destructive">{uiText(error || branchError)}</p>}{message && <p role="status" className="mb-4">{uiText(message)}</p>}
-      <Card><CardContent className="pt-5">{loading ? <TableSkeleton cols={5} /> : <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Qty on hand")}</TableHead><TableHead>{uiText("Min / Max")}</TableHead><TableHead>{uiText("Flags")}</TableHead></TableRow></TableHeader><TableBody>
-        {visibleRows.map(row => <TableRow key={row.id}><TableCell>{row.name}</TableCell><TableCell>{branches.find(branch => branch.id === row.branchId)?.name ?? uiText("Own branch")}</TableCell><TableCell>{row.qtyOnHand} {row.unit}</TableCell><TableCell>{row.minStockLevel} / {row.maxStockLevel} {row.unit}</TableCell><TableCell className="flex flex-wrap gap-1">{Number(row.qtyOnHand) < Number(row.minStockLevel) && <Badge variant="destructive">{uiText("Low stock")}</Badge>}{Number(row.maxStockLevel) > 0 && Number(row.qtyOnHand) > Number(row.maxStockLevel) && <Badge variant="warning">{uiText("Overstock")}</Badge>}{row.isHighValue && <Badge variant="outline">{uiText("High value")}</Badge>}</TableCell></TableRow>)}
+      <Card><CardContent className="pt-5">{loading ? <TableSkeleton cols={6} /> : <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Qty on hand")}</TableHead><TableHead>{uiText("Min / Max")}</TableHead><TableHead>{uiText("Next expiry")}</TableHead><TableHead>{uiText("Flags")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
+        {visibleRows.map(row => { const expiry = nextExpiry[row.rawMaterialId]; return <TableRow key={row.id}><TableCell>{row.name}</TableCell><TableCell>{branches.find(branch => branch.id === row.branchId)?.name ?? uiText("Own branch")}</TableCell><TableCell>{row.qtyOnHand} {row.unit}</TableCell><TableCell>{row.minStockLevel} / {row.maxStockLevel} {row.unit}</TableCell><TableCell>{!expiry ? <span className="text-muted-foreground">{uiText("No batch yet")}</span> : expiry.date ? expiry.date.slice(0, 10) : <Badge variant="warning">{uiText("Unknown (HELD)", "Unknown (HELD)")}</Badge>}</TableCell><TableCell className="flex flex-wrap gap-1">{Number(row.qtyOnHand) < Number(row.minStockLevel) && <Badge variant="destructive">{uiText("Low stock")}</Badge>}{Number(row.maxStockLevel) > 0 && Number(row.qtyOnHand) > Number(row.maxStockLevel) && <Badge variant="warning">{uiText("Overstock")}</Badge>}{row.isHighValue && <Badge variant="outline">{uiText("High value")}</Badge>}</TableCell><TableCell><Button size="sm" variant="outline" onClick={() => { setEditTarget(row); setEditMin(row.minStockLevel); setEditMax(row.maxStockLevel); setError(""); }}>{uiText("Edit Min/Max")}</Button></TableCell></TableRow>; })}
       </TableBody></Table>}{!loading && !error && !visibleRows.length && <p>{uiText("No inventory in this scope.")}</p>}</CardContent></Card>
       <BatchPanel branchId={selected} refreshToken={batchRefresh} />
       <StockCountPanel branchId={selected} refreshToken={batchRefresh} />
@@ -90,8 +136,15 @@ export default function InventoryPage() {
           <div className="flex gap-2"><Button type="submit" disabled={actor.role === "SUPER_ADMIN" && !item.branchId}>{busy ? uiText("Saving…") : uiText("Add Item")}</Button><Button type="button" variant="outline" onClick={() => setOpen(false)}>{uiText("Cancel")}</Button></div>
         </fieldset></form>
       </DialogContent></Dialog>
+      <Dialog open={!!editTarget} onOpenChange={value => { if (!editBusy && !value) setEditTarget(null); }}><DialogContent><DialogHeader><DialogTitle>{uiText("Edit Min/Max")}</DialogTitle><DialogDescription>{uiText(`${editTarget?.name ?? ""} — qty on hand is not editable here; that only changes via a real stock movement.`)}</DialogDescription></DialogHeader>
+        <form onSubmit={saveMinMax}><fieldset disabled={editBusy} className="space-y-3">
+          {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+          <Field label={uiText("Minimum stock")}><Input required type="number" min="0" step="0.001" value={editMin} onChange={e => setEditMin(e.target.value)} /></Field>
+          <Field label={uiText("Maximum stock (0 = no upper alert)")}><Input required type="number" min="0" step="0.001" value={editMax} onChange={e => setEditMax(e.target.value)} /></Field>
+          <DialogFooter><Button type="button" variant="outline" onClick={() => setEditTarget(null)}>{uiText("Cancel")}</Button><Button type="submit">{editBusy ? uiText("Saving…") : uiText("Save")}</Button></DialogFooter>
+        </fieldset></form>
+      </DialogContent></Dialog>
     </>}
   </AppShell>;
 }
 function Field({ label, children }: { label: string; children: React.ReactNode }) { return <label className="block space-y-1 text-xs font-medium"><span>{label}</span>{children}</label>; }
-
