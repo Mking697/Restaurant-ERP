@@ -16,7 +16,18 @@ import { indents, indentLines } from "./purchase";
 // don't assume stock is warehouse-scoped anywhere until that lands.
 // ---------------------------------------------------------------------------
 
-export const warehouseTypeEnum = pgEnum("warehouse_type", ["CENTRAL", "BRANCH"]);
+// Owner's 8-point real-use-audit spec, point #1 (Nov 2026): BASE_KITCHEN is
+// a second, SEPARATE bulk supply point from CENTRAL — a single Base Kitchen
+// that preps/portions certain raw materials before any branch indent can
+// draw them, distinct from the Central Warehouse's bulk-commodity stock.
+// Only one BASE_KITCHEN warehouse is ever created (enforced in
+// src/app/api/warehouses/route.ts), matching how the Owner actually runs
+// this today ("Central Warehouse" also happens to be singular in practice,
+// though nothing enforces that for CENTRAL — BASE_KITCHEN is enforced
+// explicitly since it is brand new and the Owner confirmed exactly one).
+// Which raw materials come from which of the two is tagged on the material
+// itself (rawMaterials.sourceWarehouseType in menu.ts), not inferred here.
+export const warehouseTypeEnum = pgEnum("warehouse_type", ["CENTRAL", "BRANCH", "BASE_KITCHEN"]);
 
 export const warehouses = pgTable(
   "warehouses",

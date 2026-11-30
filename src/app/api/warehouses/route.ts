@@ -10,7 +10,7 @@ import { assertModule, assertOwner, HttpError } from "@/lib/server/permissions";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const WAREHOUSE_TYPES = ["CENTRAL", "BRANCH"] as const;
+const WAREHOUSE_TYPES = ["CENTRAL", "BRANCH", "BASE_KITCHEN"] as const;
 
 export async function GET(request: Request) {
   return api(async () => {
@@ -35,7 +35,14 @@ export async function POST(request: Request) {
         branchId = string(input.branchId, "branchId");
         if (!(await tx.select({ id: branches.id }).from(branches).where(eq(branches.id, branchId)).limit(1)).length) throw new HttpError(400, "Branch not found");
       } else if (input.branchId !== undefined && input.branchId !== null) {
-        throw new HttpError(400, "A CENTRAL warehouse cannot have a branchId");
+        throw new HttpError(400, "A CENTRAL or BASE_KITCHEN warehouse cannot have a branchId");
+      }
+      // Owner's 8-point real-use-audit spec, point #1: the Owner confirmed
+      // exactly one Base Kitchen exists — enforced here so a second
+      // BASE_KITCHEN warehouse can never be created by mistake (CENTRAL
+      // stays unconstrained, matching its existing pre-this-change behavior).
+      if (type === "BASE_KITCHEN" && (await tx.select({ id: warehouses.id }).from(warehouses).where(eq(warehouses.type, "BASE_KITCHEN")).limit(1)).length) {
+        throw new HttpError(409, "A Base Kitchen warehouse already exists — only one is supported");
       }
       const id = randomUUID();
       await tx.insert(warehouses).values({ id, type, branchId, name });

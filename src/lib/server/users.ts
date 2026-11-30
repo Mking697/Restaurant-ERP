@@ -16,7 +16,7 @@ export async function userInput(tx: Executor, actor: Identity, input: Record<str
   const role = merged.role as Role;
   const status = merged.status ?? "Active"; if (status !== "Active" && status !== "Inactive") throw new HttpError(400, "Invalid status");
   const moduleAccess = validateGrants(merged.moduleAccess ?? []);
-  const hq = role === "SUPER_ADMIN" || role === "CENTRAL_STORE_MGR";
+  const hq = role === "SUPER_ADMIN" || role === "CENTRAL_STORE_MGR" || role === "BASE_KITCHEN_MGR";
   const branchId = hq ? null : string(merged.branchId ?? (actor.role === "BRANCH_MANAGER" ? actor.branchId : undefined), "branchId");
   if (hq && merged.branchId != null && merged.branchId !== "") throw new HttpError(400, "HQ users must not have a branch");
   if (existing) assertDelegation(actor, existing);

@@ -36,7 +36,7 @@ const PURCHASE_PIPELINE_STEPS = [
   { label: "Receive" }, { label: "Quality" },
 ];
 
-interface RawMaterialOption { id: string; name: string; unit: string; }
+interface RawMaterialOption { id: string; name: string; unit: string; sourceWarehouseType?: "CENTRAL" | "BASE_KITCHEN"; }
 interface VendorOption { id: string; name: string; status?: "DRAFT" | "APPROVED" | "SUSPENDED"; }
 interface IndentLineInput { rawMaterialId: string; qty: string; }
 interface ApprovedIndentOption { id: string; branchId: string; lines: { rawMaterialId: string; qty: string; name: string; unit: string }[]; }
@@ -568,18 +568,34 @@ export default function PurchasePage() {
               </Field>
               <div className="space-y-2">
                 <label className="block text-xs font-medium text-muted-foreground">{uiText("Line items (1–50)")}</label>
-                {indentForm.lines.map((line, i) => (
+                {indentForm.lines.map((line, i) => {
+                  const selectedMaterial = materials.find((m) => m.id === line.rawMaterialId);
+                  return (
                   <div key={i} className="flex items-center gap-2">
-                    <select
-                      className="flex-1 rounded-md border border-input bg-card px-3 py-1.5 text-sm"
-                      value={line.rawMaterialId}
-                      onChange={(e) => updateIndentLine(i, "rawMaterialId", e.target.value)}
-                    >
-                      <option value="">{uiText("Select material")}</option>
-                      {materials.map((m) => (
-                        <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>
-                      ))}
-                    </select>
+                    <div className="flex-1 space-y-1">
+                      <select
+                        className="w-full rounded-md border border-input bg-card px-3 py-1.5 text-sm"
+                        value={line.rawMaterialId}
+                        onChange={(e) => updateIndentLine(i, "rawMaterialId", e.target.value)}
+                      >
+                        <option value="">{uiText("Select material")}</option>
+                        {materials.map((m) => (
+                          <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>
+                        ))}
+                      </select>
+                      {/* Owner's 8-point real-use-audit spec, point #1 (Nov
+                          2026): auto-suggest which supply point this line
+                          will actually route to once approved, before the
+                          user submits — not a guess, the material's own
+                          server-declared sourceWarehouseType. */}
+                      {selectedMaterial && (
+                        <Badge variant={selectedMaterial.sourceWarehouseType === "BASE_KITCHEN" ? "default" : "outline"}>
+                          {selectedMaterial.sourceWarehouseType === "BASE_KITCHEN"
+                            ? uiText("Will come from Base Kitchen", "Base Kitchen se aayega")
+                            : uiText("Will come from Central Warehouse", "Central Warehouse se aayega")}
+                        </Badge>
+                      )}
+                    </div>
                     <input
                       type="number"
                       min="0"
@@ -599,7 +615,8 @@ export default function PurchasePage() {
                       <Trash2 className="size-3.5" />
                     </Button>
                   </div>
-                ))}
+                  );
+                })}
                 <Button type="button" size="sm" variant="outline" onClick={addIndentLine} disabled={indentForm.lines.length >= 50}>
                   <Plus className="size-3.5" /> {uiText(" Add line ")}</Button>
               </div>

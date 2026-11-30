@@ -100,7 +100,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         .set({ status: "RECEIVED", qtyReceived: parsed.qtyReceived, receivedById: actor.id, receivedAt: new Date() })
         .where(eq(stockTransfers.id, id));
       if (transfer.indentId) await maybeCloseFulfilledIndent(tx, transfer.indentId);
-      if (from?.type === "CENTRAL" && acceptedValueNumerator > 0n) {
+      // Owner's 8-point real-use-audit spec, point #1 (Nov 2026): a Base
+      // Kitchen dispatch gets the exact same accepted-value journal posting
+      // as a Central Warehouse one — both are real non-branch stock sources.
+      if ((from?.type === "CENTRAL" || from?.type === "BASE_KITCHEN") && acceptedValueNumerator > 0n) {
         const valueCenti = (acceptedValueNumerator + 50000n) / 100000n;
         const acceptedValueTsh = `${valueCenti / 100n}.${(valueCenti % 100n).toString().padStart(2, "0")}`;
         await postCentralStockReceiveJournal(tx, actor, { id, branchId: to.branchId }, acceptedValueTsh);

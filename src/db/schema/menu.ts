@@ -46,6 +46,18 @@ export const menuItems = pgTable(
   (table) => [index("menu_items_branch_id_idx").on(table.branchId)]
 );
 
+// Owner's 8-point real-use-audit spec, point #1 (Nov 2026): a raw material
+// is sourced from EXACTLY ONE of two supply points — the bulk CENTRAL
+// Warehouse, or the (single) BASE_KITCHEN that preps/portions certain
+// materials before a branch can use them. This tag drives indent-time
+// auto-routing (src/lib/server/replenishment.ts) and which warehouse type a
+// stock-transfer dispatch for this material is allowed to originate from
+// (src/app/api/stock-transfers/route.ts) — see warehouseTypeEnum in
+// warehouses.ts for the matching warehouse-side type. Default CENTRAL is
+// fully backward compatible: every existing material behaves exactly as it
+// did before this column existed.
+export const rawMaterialSourceEnum = pgEnum("raw_material_source", ["CENTRAL", "BASE_KITCHEN"]);
+
 export const rawMaterials = pgTable("raw_materials", {
   id: text("id").primaryKey(),
   name: text("name").notNull().unique(),
@@ -53,6 +65,7 @@ export const rawMaterials = pgTable("raw_materials", {
   category: text("category").notNull().default(""),
   isHighValue: boolean("is_high_value").notNull().default(false), // Top-20 night variance watchlist
   shelfLifeDays: numeric("shelf_life_days"),
+  sourceWarehouseType: rawMaterialSourceEnum("source_warehouse_type").notNull().default("CENTRAL"),
 });
 
 // ---------------------------------------------------------------------------

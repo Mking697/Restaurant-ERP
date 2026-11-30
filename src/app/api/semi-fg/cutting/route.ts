@@ -11,15 +11,18 @@ export const dynamic = "force-dynamic";
 // src/db/schema/cutting-production.ts for the full design note.
 export async function POST(request: Request) {
   return api(async () => {
-    const result = await mutate(request, async (tx, actor) => {
+    // Owner's 8-point real-use-audit spec, point #2 (Nov 2026):
+    // recordActualCutting now unconditionally rejects every branch call
+    // (403) — never reaches json() below.
+    await mutate(request, async (tx, actor) => {
       assertModule(actor, "MENU_BOM");
       const input = await body(request);
       if (input.branchId !== undefined && (typeof input.branchId !== "string" || !input.branchId)) throw new HttpError(400, "Invalid branchId");
       const branchId = branchScope(actor, input.branchId as string | undefined);
       if (!branchId) throw new HttpError(400, "Select a branch");
       const { branchId: _branchId, ...rest } = input;
-      return recordActualCutting(tx, actor.id, branchId, rest);
+      await recordActualCutting(tx, actor.id, branchId, rest);
     });
-    return json(result, result.replayed ? 200 : 201);
+    return json({}, 201);
   });
 }

@@ -4,61 +4,83 @@ import { semiFgTransfers, semiFgTransferReceipts } from "../../db/schema/semi-fg
 import { semiFgStock } from "../../db/schema/production";
 import { menuItems } from "../../db/schema/menu";
 import { branches } from "../../db/schema/platform";
+import { warehouses } from "../../db/schema/warehouses";
+import { baseKitchenMenuItems, warehouseSemiFgStock } from "../../db/schema/base-kitchen";
 import type { Executor } from "./auth";
-import { assertModule, branchScope, HttpError, type Identity } from "./permissions";
+import { assertBaseKitchenAccess, assertModule, branchScope, HttpError, type Identity } from "./permissions";
 import { canonicalJson, numeric, string } from "./http";
 import { MAX_QUANTITY, decimal, quantity } from "./production-quantity";
 import { assertRequisitionLineFulfillable } from "./requisitions";
 
-// GAP-013. See src/db/schema/semi-fg-transfers.ts for the full design note.
-// Branch-to-branch, name-matched destination identity, full idempotent
+// GAP-013, extended Nov 2026 by the Owner's 8-point real-use-audit spec,
+// point #2. Name-matched destination identity, full idempotent
 // partial-receive flow. Cost-carry explicitly out of scope this pass.
+//
+// Owner decision (Nov 30, 2026): branches may no longer INITIATE a Semi-FG
+// dispatch at all (self-production AND peer-to-peer transfer both removed)
+// — the only path going forward is Base Kitchen -> branch, on that
+// branch's own PREPARED requisition line (required, not optional, per the
+// Owner's own words: dispatch happens "branch ki request par"). Historical
+// branch-to-branch rows are untouched and still readable/receivable.
 
-export async function dispatchSemiFgTransfer(tx: Executor, actor: Identity, raw: Record<string, unknown>) {
-  assertModule(actor, "MENU_BOM");
-  const fromBranchId = string(raw.fromBranchId, "fromBranchId");
+async function resolveDestinationItem(tx: Executor, toBranchId: string, sourceName: string, sourceOutputUnit: string) {
+  const destCandidates = await tx.select().from(menuItems).where(and(eq(menuItems.branchId, toBranchId), eq(menuItems.isSemiFg, true), eq(menuItems.name, sourceName)));
+  if (destCandidates.length === 0) throw new HttpError(409, `No Semi-FG item named "${sourceName}" exists at the destination branch; create one with the exact same name first`);
+  if (destCandidates.length > 1) throw new HttpError(409, `Multiple Semi-FG items named "${sourceName}" exist at the destination branch; reconcile the catalog before transferring`);
+  const destItem = destCandidates[0];
+  if (destItem.outputUnit !== sourceOutputUnit) throw new HttpError(409, `Output unit mismatch: source is "${sourceOutputUnit}", destination is "${destItem.outputUnit}"`);
+  return destItem;
+}
+
+async function dispatchFromBaseKitchen(tx: Executor, actor: Identity, raw: Record<string, unknown>) {
+  assertBaseKitchenAccess(actor);
+  const fromWarehouseId = string(raw.fromWarehouseId, "fromWarehouseId");
   const toBranchId = string(raw.toBranchId, "toBranchId");
-  if (fromBranchId === toBranchId) throw new HttpError(400, "Source and destination branch must differ");
-  const sourceMenuItemId = string(raw.sourceMenuItemId, "sourceMenuItemId");
+  const sourceBaseKitchenMenuItemId = string(raw.sourceBaseKitchenMenuItemId, "sourceBaseKitchenMenuItemId");
   const qtyDispatched = numeric(raw.qtyDispatched, "qtyDispatched");
   if (!(Number(qtyDispatched) > 0)) throw new HttpError(400, "qtyDispatched must be positive");
-  // Owner can dispatch from any branch; a branch-scoped actor only from their own.
-  branchScope(actor, fromBranchId);
+
+  const [warehouse] = await tx.select().from(warehouses).where(eq(warehouses.id, fromWarehouseId)).limit(1);
+  if (!warehouse || warehouse.type !== "BASE_KITCHEN") throw new HttpError(400, "fromWarehouseId must be a BASE_KITCHEN warehouse");
   const [toBranch] = await tx.select().from(branches).where(eq(branches.id, toBranchId)).limit(1);
   if (!toBranch) throw new HttpError(400, "Destination branch not found");
 
-  const [sourceItem] = await tx.select().from(menuItems).where(eq(menuItems.id, sourceMenuItemId)).limit(1);
-  if (!sourceItem || sourceItem.branchId !== fromBranchId || !sourceItem.isSemiFg) throw new HttpError(400, "Semi-FG item not found at the source branch");
+  const [sourceItem] = await tx.select().from(baseKitchenMenuItems).where(eq(baseKitchenMenuItems.id, sourceBaseKitchenMenuItemId)).limit(1);
+  if (!sourceItem || !sourceItem.isActive) throw new HttpError(400, "Base Kitchen Semi-FG item not found or inactive");
 
-  // Name-matched destination identity (Owner decision — no shared
-  // cross-branch catalog id exists this pass). Zero or multiple matches
-  // fails closed; never a guessed destination.
-  const destCandidates = await tx.select().from(menuItems).where(and(eq(menuItems.branchId, toBranchId), eq(menuItems.isSemiFg, true), eq(menuItems.name, sourceItem.name)));
-  if (destCandidates.length === 0) throw new HttpError(409, `No Semi-FG item named "${sourceItem.name}" exists at the destination branch; create one with the exact same name first`);
-  if (destCandidates.length > 1) throw new HttpError(409, `Multiple Semi-FG items named "${sourceItem.name}" exist at the destination branch; reconcile the catalog before transferring`);
-  const destItem = destCandidates[0];
-  if (destItem.outputUnit !== sourceItem.outputUnit) throw new HttpError(409, `Output unit mismatch: source is "${sourceItem.outputUnit}", destination is "${destItem.outputUnit}"`);
+  const destItem = await resolveDestinationItem(tx, toBranchId, sourceItem.name, sourceItem.outputUnit);
 
-  // GAP-014: an optional requisitionLineId declares which internal
-  // requisition line this real dispatch fulfills.
-  const requisitionLineId = raw.requisitionLineId === undefined ? null : string(raw.requisitionLineId, "requisitionLineId");
-  if (requisitionLineId) await assertRequisitionLineFulfillable(tx, requisitionLineId, "PREPARED", toBranchId, qtyDispatched);
+  // Owner decision: a Base Kitchen dispatch MUST be linked to the
+  // destination branch's own approved PREPARED requisition line — never
+  // ad-hoc, matching "branch ki request par dispatch hoga" exactly.
+  const requisitionLineId = string(raw.requisitionLineId, "requisitionLineId");
+  await assertRequisitionLineFulfillable(tx, requisitionLineId, "PREPARED", toBranchId, qtyDispatched);
 
   const amount = quantity(qtyDispatched, true);
-  const [sourceStock] = await tx.select().from(semiFgStock).where(and(eq(semiFgStock.branchId, fromBranchId), eq(semiFgStock.menuItemId, sourceMenuItemId))).for("update");
-  if (!sourceStock || quantity(sourceStock.qtyOnHand, true) < amount) throw new HttpError(409, `Insufficient prepared stock: needs ${qtyDispatched}, has ${sourceStock?.qtyOnHand ?? "0.000"}`);
-
-  const changed = await tx.update(semiFgStock).set({ qtyOnHand: decimal(quantity(sourceStock.qtyOnHand, true) - amount), updatedAt: new Date() })
-    .where(eq(semiFgStock.id, sourceStock.id)).returning({ id: semiFgStock.id });
-  if (!changed.length) throw new HttpError(409, "Source prepared stock changed; retry");
+  const [sourceStock] = await tx.select().from(warehouseSemiFgStock).where(and(eq(warehouseSemiFgStock.warehouseId, fromWarehouseId), eq(warehouseSemiFgStock.baseKitchenMenuItemId, sourceBaseKitchenMenuItemId))).for("update");
+  if (!sourceStock || quantity(sourceStock.qtyOnHand, true) < amount) throw new HttpError(409, `Insufficient Base Kitchen prepared stock: needs ${qtyDispatched}, has ${sourceStock?.qtyOnHand ?? "0.000"}`);
+  const changed = await tx.update(warehouseSemiFgStock).set({ qtyOnHand: decimal(quantity(sourceStock.qtyOnHand, true) - amount), updatedAt: new Date() })
+    .where(eq(warehouseSemiFgStock.id, sourceStock.id)).returning({ id: warehouseSemiFgStock.id });
+  if (!changed.length) throw new HttpError(409, "Base Kitchen prepared stock changed; retry");
 
   const id = randomUUID();
   await tx.insert(semiFgTransfers).values({
-    id, fromBranchId, toBranchId, sourceMenuItemId, destMenuItemId: destItem.id, outputUnitAtDispatch: sourceItem.outputUnit,
+    id, fromWarehouseId, toBranchId, sourceBaseKitchenMenuItemId, destMenuItemId: destItem.id, outputUnitAtDispatch: sourceItem.outputUnit,
     qtyDispatched, dispatchedById: actor.id, requisitionLineId,
   });
   const [transfer] = await tx.select().from(semiFgTransfers).where(eq(semiFgTransfers.id, id));
   return transfer;
+}
+
+export async function dispatchSemiFgTransfer(tx: Executor, actor: Identity, raw: Record<string, unknown>) {
+  // Owner decision (Nov 30, 2026): branches no longer have ANY access to
+  // initiate a Semi-FG dispatch — the only accepted shape going forward
+  // is a Base-Kitchen-sourced one (fromWarehouseId). A request still
+  // shaped like the old branch-to-branch call (fromBranchId) is refused
+  // outright, never silently routed.
+  if (raw.fromWarehouseId !== undefined) return dispatchFromBaseKitchen(tx, actor, raw);
+  if (raw.fromBranchId !== undefined) throw new HttpError(403, "Branches can no longer dispatch Semi-FG directly — only Base Kitchen can, against your branch's own approved requisition");
+  throw new HttpError(400, "fromWarehouseId is required");
 }
 
 export async function receiveSemiFgTransfer(tx: Executor, actor: Identity, id: string, raw: Record<string, unknown>) {
@@ -100,6 +122,18 @@ export async function receiveSemiFgTransfer(tx: Executor, actor: Identity, id: s
 }
 
 export async function listSemiFgTransfers(tx: Executor, actor: Identity, query: { branchId?: string | null } = {}) {
+  // Owner's 8-point real-use-audit spec, point #2: a Base Kitchen Manager
+  // legitimately needs to see dispatches across every destination branch
+  // (same shape of need as CENTRAL_STORE_MGR for raw stock-transfers) —
+  // special-cased HERE only, not via branchScope's global bypass, so this
+  // role does not accidentally gain cross-branch access to unrelated
+  // systems (accounts/payroll/customers) that also call branchScope.
+  if (actor.role === "BASE_KITCHEN_MGR") {
+    const requested = query.branchId;
+    return requested
+      ? tx.select().from(semiFgTransfers).where(eq(semiFgTransfers.toBranchId, requested)).orderBy(desc(semiFgTransfers.dispatchedAt)).limit(200)
+      : tx.select().from(semiFgTransfers).orderBy(desc(semiFgTransfers.dispatchedAt)).limit(200);
+  }
   const scope = branchScope(actor, query.branchId);
   if (!scope) return tx.select().from(semiFgTransfers).orderBy(desc(semiFgTransfers.dispatchedAt)).limit(200);
   return tx.select().from(semiFgTransfers).where(or(eq(semiFgTransfers.fromBranchId, scope), eq(semiFgTransfers.toBranchId, scope))).orderBy(desc(semiFgTransfers.dispatchedAt)).limit(200);

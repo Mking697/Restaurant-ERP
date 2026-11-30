@@ -2,6 +2,14 @@
 // records REAL measured input/output/waste (not a BOM-derived ratio),
 // conservation is enforced (hard physical rule + Owner tolerance %),
 // idempotent, fails closed when the tolerance policy is unset.
+//
+// SUPERSEDED Nov 30, 2026 by the Owner's 8-point real-use-audit spec,
+// point #2: a branch can no longer record Actual Cutting at all (every
+// scenario below now gets 403, not its originally-asserted outcome — see
+// cutting-production.ts's recordActualCutting). Kept unmodified as the
+// GAP-009 historical record; do not run this expecting it to pass. The
+// one still-valid regression (branch access is blocked) is proven instead
+// by tests/base-kitchen-production.integration.cjs, check (1b).
 // PGHOST=127.0.0.1 PGPORT=5436 PGDATABASE=restaurant_erp_cutting_qa_YYYYMMDD
 // CUTTING_QA_DATABASE=<same> BASE_URL=http://127.0.0.1:<port>
 require('dotenv').config({ quiet: true });

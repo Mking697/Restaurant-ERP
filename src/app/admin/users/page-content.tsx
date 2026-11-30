@@ -15,7 +15,7 @@ import { PasswordField } from "@/components/password-field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 interface UserRow { id: string; name: string; email: string; phoneE164: string; role: string; branchId: string | null; moduleAccess: ModuleKey[]; status: "Active" | "Inactive"; }
-const ROLES = ["SUPER_ADMIN", "CENTRAL_STORE_MGR", "BRANCH_MANAGER", "CASHIER", "KITCHEN_STAFF", "ACCOUNTANT"];
+const ROLES = ["SUPER_ADMIN", "CENTRAL_STORE_MGR", "BASE_KITCHEN_MGR", "BRANCH_MANAGER", "CASHIER", "KITCHEN_STAFF", "ACCOUNTANT"];
 // Nov 2026 (real-use audit): raw role/module enum codes meant nothing to a
 // non-technical owner setting up staff permissions — the only human-readable
 // text lived in source comments, invisible in the actual UI. Surface plain
@@ -23,6 +23,7 @@ const ROLES = ["SUPER_ADMIN", "CENTRAL_STORE_MGR", "BRANCH_MANAGER", "CASHIER", 
 const ROLE_LABELS: Record<string, string> = {
   SUPER_ADMIN: "Owner (all branches, everything)",
   CENTRAL_STORE_MGR: "Warehouse Manager (Central Warehouse, all branches)",
+  BASE_KITCHEN_MGR: "Base Kitchen Manager (Base Kitchen production/dispatch)",
   BRANCH_MANAGER: "Branch Manager (one branch)",
   CASHIER: "Cashier (till/POS)",
   KITCHEN_STAFF: "Kitchen Staff (preparation queue)",
@@ -104,7 +105,7 @@ export default function UsersAdminPage() {
     } catch (err) { setError(err instanceof Error ? err.message : "Save failed"); }
     finally { setBusy(false); }
   }
-  const hq = editing && ["SUPER_ADMIN", "CENTRAL_STORE_MGR"].includes(editing.role);
+  const hq = editing && ["SUPER_ADMIN", "CENTRAL_STORE_MGR", "BASE_KITCHEN_MGR"].includes(editing.role);
   const grants = owner ? MODULE_KEYS : MODULE_KEYS.filter(key => actor.moduleAccess.includes(key));
   return <AppShell activeHref="/admin/users">
     <PageHeader title={uiText("Users & Access")} description={uiText("Owner: all branches. Branch Admin: own branch, only grants they hold.")}>{allowed && <Button size="sm" onClick={() => open()}>{uiText("New User")}</Button>}</PageHeader>
@@ -124,7 +125,7 @@ export default function UsersAdminPage() {
             <Field label={t("Email (used to sign in)", "Email (login ke liye)")}><Input required type="email" maxLength={254} value={editing.email} onChange={event => setEditing({ ...editing, email: event.target.value })} /></Field>
             <Field label={t("Mobile number (optional — WhatsApp reminders only, not used to sign in)", "Mobile number (optional — sirf WhatsApp reminders ke liye, login ke liye nahi)")}><Input type="tel" pattern="([67][0-9]{8})|(0[67][0-9]{8})|(\+[1-9][0-9]{7,14})" minLength={9} maxLength={16} value={editing.phoneE164} onChange={event => setEditing({ ...editing, phoneE164: event.target.value })} /></Field>
             <Field label={editing.id ? uiText("New password (blank keeps existing)") : uiText("Password (at least 12 characters)")}><PasswordField autoComplete="new-password" required={!editing.id} minLength={12} className={inputClass} value={password} onChange={event => setPassword(event.target.value)} /></Field>
-            <Field label={uiText("Role")}><Select value={editing.role} onChange={event => { const role = event.target.value; setEditing({ ...editing, role, branchId: ["SUPER_ADMIN", "CENTRAL_STORE_MGR"].includes(role) ? null : owner ? "" : actor.branchId }); }}>{ROLES.filter(role => owner || !["SUPER_ADMIN", "CENTRAL_STORE_MGR"].includes(role)).map(role => <option key={role} value={role}>{ROLE_LABELS[role] ?? role}</option>)}</Select></Field>
+            <Field label={uiText("Role")}><Select value={editing.role} onChange={event => { const role = event.target.value; setEditing({ ...editing, role, branchId: ["SUPER_ADMIN", "CENTRAL_STORE_MGR", "BASE_KITCHEN_MGR"].includes(role) ? null : owner ? "" : actor.branchId }); }}>{ROLES.filter(role => owner || !["SUPER_ADMIN", "CENTRAL_STORE_MGR", "BASE_KITCHEN_MGR"].includes(role)).map(role => <option key={role} value={role}>{ROLE_LABELS[role] ?? role}</option>)}</Select></Field>
             <Field label={uiText("Branch")}><Select required={!hq} disabled={!!hq || !owner} value={editing.branchId ?? ""} onChange={event => setEditing({ ...editing, branchId: event.target.value })}><option value="">{hq ? uiText("HQ — no branch") : uiText("Select branch")}</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.code} — {branch.name}</option>)}</Select></Field>
             <Field label={uiText("Module grants")}><div className="grid max-h-56 gap-2 overflow-y-auto rounded-md border p-2">{grants.map(key => <label key={key} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={editing.moduleAccess.includes(key)} onChange={event => setEditing({ ...editing, moduleAccess: event.target.checked ? [...editing.moduleAccess, key] : editing.moduleAccess.filter(grant => grant !== key) })} />{MODULE_LABELS[key] ?? key.replace(/_/g, " ")}</label>)}</div></Field>
             <Field label={uiText("Status")}><Select value={editing.status} onChange={event => setEditing({ ...editing, status: event.target.value as UserRow["status"] })}><option value="Active">{uiText("Active")}</option><option value="Inactive">{uiText("Inactive")}</option></Select></Field>

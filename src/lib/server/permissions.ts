@@ -1,5 +1,5 @@
 import { MODULE_KEYS, type ModuleKey } from "../moduleAccess";
-export type Role = "SUPER_ADMIN" | "CENTRAL_STORE_MGR" | "BRANCH_MANAGER" | "CASHIER" | "KITCHEN_STAFF" | "ACCOUNTANT";
+export type Role = "SUPER_ADMIN" | "CENTRAL_STORE_MGR" | "BASE_KITCHEN_MGR" | "BRANCH_MANAGER" | "CASHIER" | "KITCHEN_STAFF" | "ACCOUNTANT";
 export interface Identity { id: string; name: string; email: string; phoneE164: string; role: Role; branchId: string | null; moduleAccess: string[]; status: "Active" | "Inactive"; }
 export class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
 export function assertOwner(user: Identity) { if (user.role !== "SUPER_ADMIN") throw new HttpError(403, "Owner access required"); }
@@ -12,6 +12,10 @@ export function assertOwner(user: Identity) { if (user.role !== "SUPER_ADMIN") t
 // SUPER_ADMIN) that exists specifically for this cross-branch/HQ purchasing
 // — restrict every central-purchase route to Owner or that role.
 export function assertCentralStoreAccess(user: Identity) { if (user.role !== "SUPER_ADMIN" && user.role !== "CENTRAL_STORE_MGR") throw new HttpError(403, "Central warehouse purchasing requires Owner or Central Store Manager access"); }
+// Owner's 8-point real-use-audit spec, point #2 (Nov 2026): Base Kitchen
+// production/dispatch/material-request authority — Owner or the dedicated
+// BASE_KITCHEN_MGR role only, same pattern as assertCentralStoreAccess.
+export function assertBaseKitchenAccess(user: Identity) { if (user.role !== "SUPER_ADMIN" && user.role !== "BASE_KITCHEN_MGR") throw new HttpError(403, "Base Kitchen access requires Owner or Base Kitchen Manager access"); }
 export function hasModule(user: Identity, key: ModuleKey) { return user.role === "SUPER_ADMIN" || user.moduleAccess.includes(key); }
 export function assertModule(user: Identity, key: ModuleKey) { if (!hasModule(user, key)) throw new HttpError(403, "Module access required"); }
 export function assertAnyModule(user: Identity, keys: ModuleKey[]) { if (!keys.some(key => hasModule(user, key))) throw new HttpError(403, "Module access required"); }

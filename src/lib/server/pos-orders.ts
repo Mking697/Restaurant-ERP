@@ -171,7 +171,7 @@ function bill(lines: InputLine[], itemById: Map<string, Item>, branchVatOverride
     const item = itemById.get(line.menuItemId)!;
     return { ...line, item, vatRatePercent: branchVatOverride ?? item.vatRatePercent, lineTotal: fromPaise(toPaise(item.price) * BigInt(line.qty)) };
   });
-  const vat = vatInvoiceSummary(snapshots.map(line => ({ taxableAmountDecimal: line.lineTotal, ratePercent: line.vatRatePercent })));
+  const vat = vatInvoiceSummary(snapshots.map(line => ({ grossAmountDecimal: line.lineTotal, ratePercent: line.vatRatePercent })));
   return { snapshots, subtotal: vat.grandTaxable, taxAmount: vat.grandTotalTax, totalAmount: vat.grandTotal, vat };
 }
 
@@ -207,7 +207,7 @@ async function insertLinesAndTickets(tx: Executor, orderId: string, branchId: st
 
 function receipt(lines: { menuItemId: string; name: string; qty: number; price: string; vatRatePercent: string; productCode: string }[], subtotal: string, taxAmount: string, totalAmount: string, tenderCurrencyCode: string, fxRateToInr: string, tenderCurrencyAmount: string) {
   const receiptLines = lines.map(line => ({ ...line, lineTotal: fromPaise(toPaise(line.price) * BigInt(line.qty)) }));
-  const vat = vatInvoiceSummary(receiptLines.map(line => ({ taxableAmountDecimal: line.lineTotal, ratePercent: line.vatRatePercent })));
+  const vat = vatInvoiceSummary(receiptLines.map(line => ({ grossAmountDecimal: line.lineTotal, ratePercent: line.vatRatePercent })));
   return { lines: receiptLines, subtotal, taxAmount, totalAmount, vat, currency: tenderCurrencyCode === "INR" ? null : { tenderCurrencyCode, fxRateToInr, tenderCurrencyAmount } };
 }
 

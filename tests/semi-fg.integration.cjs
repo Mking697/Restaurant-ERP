@@ -1,6 +1,11 @@
 // Parent-run only: migrated disposable QA DB + app bound to that exact DB.
 // PGDATABASE=restaurant_erp_recipe_qa_YYYYMMDD SEMI_FG_QA_DATABASE=<same>
 // BASE_URL=http://127.0.0.1:<dedicated-port> node tests/semi-fg.integration.cjs
+//
+// NEEDS UPDATE Nov 30, 2026: the Owner's 8-point real-use-audit spec,
+// point #2 blocked branches from calling POST /api/semi-fg/production at
+// all (always 403 now — see production.ts). Replace that call with a
+// direct semi_fg_stock SQL insert fixture before re-running this file.
 const assert = require('node:assert/strict');
 const { randomUUID, randomBytes, createHash } = require('node:crypto');
 require('dotenv').config({ quiet: true });

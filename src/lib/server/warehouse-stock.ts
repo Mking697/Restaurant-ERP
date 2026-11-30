@@ -9,11 +9,15 @@ import { decimal, MAX_QUANTITY, quantity } from "./production-quantity";
 // GAP-004 follow-up slice: the real tracked balance for a CENTRAL warehouse.
 // See src/db/schema/warehouse-stock.ts for the full scope note — this does
 // NOT touch BRANCH warehouses or inventory_stock at all.
+// Owner's 8-point real-use-audit spec, point #1 (Nov 2026): BASE_KITCHEN
+// warehouses get the exact same tracked-balance mechanism as CENTRAL —
+// both are non-branch supply points, only BRANCH stock stays keyed by
+// inventory_stock/branchId.
 
 export async function assertCentralWarehouse(tx: Executor, warehouseId: string) {
   const [w] = await tx.select().from(warehouses).where(eq(warehouses.id, warehouseId)).limit(1);
   if (!w) throw new HttpError(404, "Warehouse not found");
-  if (w.type !== "CENTRAL") throw new HttpError(400, "Only a CENTRAL warehouse has a tracked stock balance — BRANCH stock is inventory_stock, keyed by branchId");
+  if (w.type !== "CENTRAL" && w.type !== "BASE_KITCHEN") throw new HttpError(400, "Only a CENTRAL or BASE_KITCHEN warehouse has a tracked stock balance — BRANCH stock is inventory_stock, keyed by branchId");
   return w;
 }
 

@@ -17,7 +17,12 @@ export interface VatSummaryLineInput {
   productCode: string;
   ratePercent: string;
   qty: number;
-  lineTotalDecimal: string; // taxable value for this line (price * qty)
+  // Owner's 8-point real-use-audit spec, point #4 (Nov 2026): this is the
+  // VAT-INCLUSIVE (gross) sale value for this line (price * qty) — the
+  // actual amount the customer paid. vatBreakdown (called below) extracts
+  // the net taxable value and VAT amount FROM this gross figure; it is
+  // never added on top of it.
+  lineTotalDecimal: string;
 }
 
 export interface VatSummaryRow {

@@ -1,4 +1,11 @@
 // Real HTTP/PostgreSQL acceptance; never use a shared dev or production DB.
+//
+// NEEDS UPDATE Nov 30, 2026: the Owner's 8-point real-use-audit spec,
+// point #2 blocked branches from calling POST /api/semi-fg/production at
+// all (always 403 now — see production.ts). This file's lifecycle/race
+// scenario is otherwise still valid but its branch-level production
+// calls below will now 403; replace with a direct semi_fg_stock SQL
+// insert fixture before re-running.
 require('dotenv').config({quiet:true});
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');

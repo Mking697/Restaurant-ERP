@@ -111,7 +111,7 @@ export default function MenuWorkspace() {
       <Card><CardContent className="pt-5">
         {loading ? <p>{uiText("Loading menu…", "Menu load ho raha hai…")}</p> : <Table><TableHeader><TableRow>
           <TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Branch")}</TableHead>
-          <TableHead>{uiText("Price")}</TableHead><TableHead>{uiText("Output unit", "Output unit")}</TableHead>
+          <TableHead>{uiText("Price (incl. VAT)", "Price (VAT included)")}</TableHead><TableHead>{uiText("Output unit", "Output unit")}</TableHead>
           <TableHead>{uiText("Flags")}</TableHead><TableHead></TableHead>
         </TableRow></TableHeader><TableBody>
           {visibleItems.map(item => <TableRow key={item.id} className={item.id === activeItemId ? "bg-accent/40" : ""}>

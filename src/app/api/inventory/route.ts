@@ -31,12 +31,22 @@ export async function POST(request: Request) { return api(async () => {
     } else {
       const name = string(input.name, "name"), unit = string(input.unit, "unit", 30);
       if (!["kg", "g", "ltr", "ml", "pcs", "box", "pack"].includes(unit)) throw new HttpError(400, "Invalid unit");
+      // Owner's 8-point real-use-audit spec, point #1 (Nov 2026): optional
+      // at creation — defaults to CENTRAL, exactly the pre-existing
+      // behavior, so every caller that doesn't know about this yet is
+      // unaffected.
+      let sourceWarehouseType: "CENTRAL" | "BASE_KITCHEN" = "CENTRAL";
+      if (input.sourceWarehouseType !== undefined) {
+        const value = string(input.sourceWarehouseType, "sourceWarehouseType");
+        if (value !== "CENTRAL" && value !== "BASE_KITCHEN") throw new HttpError(400, "sourceWarehouseType must be CENTRAL or BASE_KITCHEN");
+        sourceWarehouseType = value;
+      }
       // Catalog is global by existing schema; stock and par levels remain branch-local.
       // Reusing a catalog name never edits the shared catalog or another branch.
       const [existing] = await tx.select().from(rawMaterials).where(eq(rawMaterials.name, name)).limit(1);
       if (existing && existing.unit !== unit) throw new HttpError(409, "Material name already uses another unit");
       if (existing) rawMaterialId = existing.id;
-      else { rawMaterialId = randomUUID(); await tx.insert(rawMaterials).values({ id: rawMaterialId, name, unit }); }
+      else { rawMaterialId = randomUUID(); await tx.insert(rawMaterials).values({ id: rawMaterialId, name, unit, sourceWarehouseType }); }
     }
     if ((await tx.select({ id: inventoryStock.id }).from(inventoryStock).where(and(eq(inventoryStock.branchId, branchId), eq(inventoryStock.rawMaterialId, rawMaterialId))).limit(1)).length) throw new HttpError(409, "Item already exists in this branch");
     const id = randomUUID(); await tx.insert(inventoryStock).values({ id, branchId, rawMaterialId, qtyOnHand, minStockLevel, maxStockLevel });

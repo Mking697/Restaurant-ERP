@@ -74,11 +74,21 @@ export async function POST(request: Request) {
       const [to] = await tx.select().from(warehouses).where(eq(warehouses.id, toWarehouseId)).limit(1);
       if (!from) throw new HttpError(400, "Source warehouse not found");
       if (!to) throw new HttpError(400, "Destination warehouse not found");
-      if (from.type !== "CENTRAL") throw new HttpError(400, "Source must be a CENTRAL warehouse (branch-to-branch not supported yet)");
       if (to.type !== "BRANCH" || !to.branchId) throw new HttpError(400, "Destination must be a BRANCH warehouse");
       // Owner can dispatch to any branch; a branch-scoped user can only pull into their own branch.
       branchScope(actor, to.branchId);
-      if (!(await tx.select({ id: rawMaterials.id }).from(rawMaterials).where(eq(rawMaterials.id, rawMaterialId)).limit(1)).length) throw new HttpError(400, "Raw material not found");
+      // Owner's 8-point real-use-audit spec, point #1 (Nov 2026): a raw
+      // material's own declared supply point decides which warehouse TYPE
+      // may dispatch it — a CENTRAL-tagged material still only moves from a
+      // CENTRAL warehouse exactly as before; a BASE_KITCHEN-tagged material
+      // can only move from the (single) Base Kitchen warehouse. This keeps
+      // the two supply chains from silently crossing.
+      const [material] = await tx.select({ sourceWarehouseType: rawMaterials.sourceWarehouseType }).from(rawMaterials).where(eq(rawMaterials.id, rawMaterialId)).limit(1);
+      if (!material) throw new HttpError(400, "Raw material not found");
+      if (from.type !== material.sourceWarehouseType) {
+        const expectedLabel = material.sourceWarehouseType === "BASE_KITCHEN" ? "the Base Kitchen" : "a CENTRAL warehouse";
+        throw new HttpError(400, `This material is sourced from ${expectedLabel} — source warehouse type does not match`);
+      }
       // GAP-014: an optional requisitionLineId declares which internal
       // requisition line this real dispatch fulfills — validated against
       // that line's approved qty and destination branch, never a

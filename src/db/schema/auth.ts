@@ -8,6 +8,11 @@ import { branches } from "./platform";
 export const roleEnum = pgEnum("role", [
   "SUPER_ADMIN", // Owner/HQ — all branches, compiled + drill-down
   "CENTRAL_STORE_MGR", // raises/approves POs & indents across branches
+  // Owner's 8-point real-use-audit spec, point #2 (Nov 2026): manages the
+  // (single) Base Kitchen warehouse — its own raw stock, Semi-FG
+  // production and dispatch to branches. No branchId, same as
+  // CENTRAL_STORE_MGR (Base Kitchen is a warehouse, not a branch).
+  "BASE_KITCHEN_MGR",
   "BRANCH_MANAGER", // single branch scope
   "ACCOUNTANT", // branch-scoped finance/workforce with explicit grants
   "CASHIER", // POS + blind cash drop

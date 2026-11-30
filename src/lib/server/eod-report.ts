@@ -46,7 +46,7 @@ async function preparedTransferNet(tx: Executor, branchId: string, from: Date | 
   const dc = [eq(semiFgTransfers.fromBranchId, branchId)], rc = [eq(semiFgTransfers.toBranchId, branchId), eq(semiFgTransfers.status, "RECEIVED")]; if (from) { dc.push(gte(semiFgTransfers.dispatchedAt, from)); rc.push(gte(semiFgTransfers.receivedAt, from)); } if (to) { dc.push(lt(semiFgTransfers.dispatchedAt, to)); rc.push(lt(semiFgTransfers.receivedAt, to)); }
   const dispatched = await tx.select({ itemId: semiFgTransfers.sourceMenuItemId, total: sql<string>`sum(${semiFgTransfers.qtyDispatched})` }).from(semiFgTransfers).where(and(...dc)).groupBy(semiFgTransfers.sourceMenuItemId);
   const received = await tx.select({ itemId: semiFgTransfers.destMenuItemId, total: sql<string>`sum(${semiFgTransfers.qtyReceived})` }).from(semiFgTransfers).where(and(...rc)).groupBy(semiFgTransfers.destMenuItemId);
-  const out = new Map<string, bigint>(); for (const r of dispatched) out.set(r.itemId, (out.get(r.itemId) ?? 0n) - signedQty(r.total)); for (const r of received) out.set(r.itemId, (out.get(r.itemId) ?? 0n) + signedQty(r.total)); return out;
+  const out = new Map<string, bigint>(); for (const r of dispatched) { if (r.itemId === null) continue; out.set(r.itemId, (out.get(r.itemId) ?? 0n) - signedQty(r.total)); } for (const r of received) out.set(r.itemId, (out.get(r.itemId) ?? 0n) + signedQty(r.total)); return out;
 }
 export type StockStatus = "UNCONFIGURED" | "BALANCE_UNAVAILABLE" | "LOW" | "OK" | "HIGH";
 export type ReorderStatus = "UNCONFIGURED" | "BALANCE_UNAVAILABLE" | "ABOVE_MAX" | "AT_OR_ABOVE_MIN" | "BELOW_MIN_NO_INBOUND" | "BELOW_MIN_INBOUND_PENDING";

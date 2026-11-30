@@ -88,15 +88,24 @@ async function branchInbound(tx: Executor, branchId: string, rawMaterialId: stri
 }
 
 async function internalAvailability(tx: Executor, rawMaterialId: string, now = new Date()): Promise<{ qty: bigint | null; reason: string }> {
-  const central = await tx.select({ id: warehouses.id }).from(warehouses).where(eq(warehouses.type, "CENTRAL"));
-  if (!central.length) return { qty: null, reason: "No central warehouse is configured, so internal availability cannot be determined safely." };
+  // Owner's 8-point real-use-audit spec, point #1 (Nov 2026): route to the
+  // material's own declared supply point — CENTRAL Warehouse or the Base
+  // Kitchen — instead of always assuming CENTRAL. A material never tagged
+  // (default CENTRAL) behaves exactly as before this change.
+  const [material] = await tx.select({ sourceWarehouseType: rawMaterials.sourceWarehouseType }).from(rawMaterials).where(eq(rawMaterials.id, rawMaterialId)).limit(1);
+  const sourceType = material?.sourceWarehouseType ?? "CENTRAL";
+  const supplyWarehouses = await tx.select({ id: warehouses.id }).from(warehouses).where(eq(warehouses.type, sourceType));
+  if (!supplyWarehouses.length) {
+    const label = sourceType === "BASE_KITCHEN" ? "Base Kitchen" : "central warehouse";
+    return { qty: null, reason: `No ${label} is configured, so internal availability cannot be determined safely.` };
+  }
   const today = businessDateString(now);
   let provenStock = 0n;
-  for (const warehouse of central) {
+  for (const warehouse of supplyWarehouses) {
     const batches = await tx.select().from(stockBatches).where(and(eq(stockBatches.warehouseId, warehouse.id), eq(stockBatches.rawMaterialId, rawMaterialId)));
     const [balance] = await tx.select({ qty: warehouseStock.qtyOnHand }).from(warehouseStock).where(and(eq(warehouseStock.warehouseId, warehouse.id), eq(warehouseStock.rawMaterialId, rawMaterialId))).limit(1);
     const batchTotal = batches.reduce((sum, batch) => sum + quantity(batch.qtyRemaining, true), 0n);
-    if (batchTotal !== quantity(balance?.qty ?? "0", true)) return { qty: null, reason: "Central batch balance does not reconcile with on-hand stock. Owner reconciliation is required." };
+    if (batchTotal !== quantity(balance?.qty ?? "0", true)) return { qty: null, reason: "Warehouse batch balance does not reconcile with on-hand stock. Owner reconciliation is required." };
     provenStock += batches.filter(batch => !batchDisposition(batch, today).held).reduce((sum, batch) => sum + quantity(batch.qtyRemaining, true), 0n);
   }
   const active = await tx.select({ lineId: internalRequisitionLines.id, requested: internalRequisitionLines.qtyRequested, approved: internalRequisitionLines.qtyApproved, lineStatus: internalRequisitionLines.status, requisitionStatus: internalRequisitions.status })

@@ -83,41 +83,16 @@ export async function deductStock(tx: Executor, branchId: string, required: Requ
 }
 
 export async function produceSemiFg(tx: Executor, actorId: string, branchId: string, input: Record<string, unknown>) {
-  const parsed = productionInput(input);
-  await lockRecipeStock(tx, branchId);
-  const [existing] = await tx.select().from(semiFgProductions).where(and(eq(semiFgProductions.branchId, branchId), eq(semiFgProductions.idempotencyKey, parsed.idempotencyKey))).limit(1);
-  if (existing) {
-    if (existing.menuItemId !== parsed.menuItemId || quantity(existing.quantity) !== quantity(parsed.quantity)) throw new HttpError(409, "Idempotency key already used with different production input");
-    return { production: existing, replayed: true };
-  }
-  const [item] = await tx.select().from(menuItems).where(eq(menuItems.id, parsed.menuItemId)).limit(1);
-  assertProductionItem(item, branchId);
-  const recipe = await readStockRecipe(tx, branchId, [item.id]);
-  const required = directRequirements(branchId, recipe, [{ menuItemId: item.id, quantity: parsed.quantity }]);
-  const deductions = await deductStock(tx, branchId, required, { type: "PRODUCTION", id: parsed.idempotencyKey, actorId });
-  const rawIds = [...required.raw.keys()], semiIds = [...required.semiFg.keys()];
-  const raws = rawIds.length ? await tx.select().from(rawMaterials).where(inArray(rawMaterials.id, rawIds)) : [];
-  const semis = semiIds.length ? await tx.select().from(menuItems).where(inArray(menuItems.id, semiIds)) : [];
-  const rawById = new Map(raws.map(row => [row.id, row]));
-  const semiById = new Map(semis.map(row => [row.id, row]));
-  const snapshot: ProductionSnapshot = {
-    name: item.name, unit: item.outputUnit, quantity: parsed.quantity,
-    recipe: recipe.map(row => {
-      const component = row.rawMaterialId ? rawById.get(row.rawMaterialId) : semiById.get(row.componentMenuItemId!);
-      if (!component) throw new HttpError(409, "Recipe component no longer exists");
-      return { id: row.id, componentType: row.componentType, rawMaterialId: row.rawMaterialId, componentMenuItemId: row.componentMenuItemId, qtyPerUnit: row.qtyPerUnit, name: component.name, unit: "unit" in component ? component.unit : component.outputUnit };
-    }),
-    ...deductions,
-  };
-  await tx.insert(semiFgStock).values({ id: randomUUID(), branchId, menuItemId: item.id, qtyOnHand: "0.000" }).onConflictDoNothing({ target: [semiFgStock.branchId, semiFgStock.menuItemId] });
-  const changed = await tx.update(semiFgStock).set({ qtyOnHand: sql`${semiFgStock.qtyOnHand} + ${parsed.quantity}::numeric`, updatedAt: new Date() }).where(and(eq(semiFgStock.branchId, branchId), eq(semiFgStock.menuItemId, item.id), lte(semiFgStock.qtyOnHand, decimal(MAX_QUANTITY - quantity(parsed.quantity))))).returning({ qtyOnHand: semiFgStock.qtyOnHand });
-  if (!changed.length) throw new HttpError(409, "Semi-FG stock capacity exceeded");
-  const [production] = await tx.insert(semiFgProductions).values({ id: randomUUID(), branchId, menuItemId: item.id, quantity: parsed.quantity, idempotencyKey: parsed.idempotencyKey, snapshot, producedById: actorId }).returning();
-  // GAP-004: audited parallel ledger record of this real Semi-FG credit,
-  // alongside the qtyOnHand update above. See src/lib/server/stock-ledger.ts.
-  await postStockMovement(tx, {
-    branchId, menuItemId: item.id, qtyDelta: quantity(parsed.quantity),
-    movementType: "PRODUCTION_OUTPUT", sourceType: "PRODUCTION", sourceId: parsed.idempotencyKey, actorId,
-  });
-  return { production, replayed: false };
+  // Owner's 8-point real-use-audit spec, point #2 (Nov 2026): a branch can
+  // no longer produce Semi-FG at all — only the Base Kitchen warehouse can
+  // (see src/lib/server/base-kitchen.ts's produceBaseKitchenSemiFg).
+  // Unconditional, not gated on whether a Base Kitchen is configured yet —
+  // per the Owner's own words, branches lose this access outright. The
+  // formerly-branch-based production body (Fixed-Recipe BOM consumption,
+  // semiFgStock credit, semiFgProductions audit row, stock_movements
+  // PRODUCTION_OUTPUT posting) was removed here, not merely disabled —
+  // historical rows it already created remain untouched and still readable
+  // via GET /api/semi-fg/production.
+  void tx; void actorId; void branchId; void input;
+  throw new HttpError(403, "Branches can no longer produce Semi-FG directly — production now happens only at Base Kitchen; raise an internal requisition (PREPARED) to receive it.");
 }

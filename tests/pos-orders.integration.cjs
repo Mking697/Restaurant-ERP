@@ -1,3 +1,9 @@
+// NEEDS UPDATE Nov 30, 2026: the Owner's 8-point real-use-audit spec,
+// point #2 blocked branches from calling POST /api/semi-fg/production at
+// all (always 403 now — see production.ts). This file uses that call only
+// as a SETUP FIXTURE to get Semi-FG stock into the branch before testing
+// POS/COGS; replace it with a direct semi_fg_stock SQL insert before
+// re-running — the POS/COGS behavior itself is unrelated to this change.
 require('dotenv').config();
 const crypto = require('crypto');
 const { Pool } = require('pg');

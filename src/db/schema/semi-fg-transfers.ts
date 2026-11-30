@@ -4,6 +4,8 @@ import { branches } from "./platform";
 import { menuItems } from "./menu";
 import { users } from "./auth";
 import { internalRequisitionLines } from "./requisitions";
+import { warehouses } from "./warehouses";
+import { baseKitchenMenuItems } from "./base-kitchen";
 
 // ---------------------------------------------------------------------------
 // GAP-013 (November 2026). Prepared Semi-FG transfer — BRANCH-TO-BRANCH (a
@@ -43,9 +45,17 @@ export const semiFgTransfers = pgTable(
   "semi_fg_transfers",
   {
     id: text("id").primaryKey(),
-    fromBranchId: text("from_branch_id").notNull().references(() => branches.id),
+    // Owner's 8-point real-use-audit spec, point #2 (Nov 2026): the source
+    // is now EITHER a branch (legacy branch-to-branch, kept for existing
+    // history/back-compat — the API layer now refuses to create NEW
+    // branch-sourced rows) OR the Base Kitchen warehouse (the only path
+    // going forward). Exactly one of fromBranchId/fromWarehouseId is set,
+    // matched by exactly one of sourceMenuItemId/sourceBaseKitchenMenuItemId.
+    fromBranchId: text("from_branch_id").references(() => branches.id),
+    fromWarehouseId: text("from_warehouse_id").references(() => warehouses.id),
     toBranchId: text("to_branch_id").notNull().references(() => branches.id),
-    sourceMenuItemId: text("source_menu_item_id").notNull().references(() => menuItems.id),
+    sourceMenuItemId: text("source_menu_item_id").references(() => menuItems.id),
+    sourceBaseKitchenMenuItemId: text("source_base_kitchen_menu_item_id").references(() => baseKitchenMenuItems.id),
     destMenuItemId: text("dest_menu_item_id").notNull().references(() => menuItems.id),
     outputUnitAtDispatch: text("output_unit_at_dispatch").notNull(),
     qtyDispatched: numeric("qty_dispatched", { precision: 12, scale: 3 }).notNull(),
@@ -60,9 +70,14 @@ export const semiFgTransfers = pgTable(
     requisitionLineId: text("requisition_line_id").references(() => internalRequisitionLines.id),
   },
   (table) => [
-    index("semi_fg_transfers_from_idx").on(table.fromBranchId),
+    index("semi_fg_transfers_from_branch_idx").on(table.fromBranchId),
+    index("semi_fg_transfers_from_warehouse_idx").on(table.fromWarehouseId),
     index("semi_fg_transfers_to_idx").on(table.toBranchId),
-    check("semi_fg_transfers_branches_differ", sql`${table.fromBranchId} <> ${table.toBranchId}`),
+    check("semi_fg_transfers_branches_differ", sql`${table.fromBranchId} is null or ${table.fromBranchId} <> ${table.toBranchId}`),
+    check(
+      "semi_fg_transfers_source_xor",
+      sql`(${table.fromBranchId} is not null and ${table.fromWarehouseId} is null and ${table.sourceMenuItemId} is not null and ${table.sourceBaseKitchenMenuItemId} is null) or (${table.fromWarehouseId} is not null and ${table.fromBranchId} is null and ${table.sourceBaseKitchenMenuItemId} is not null and ${table.sourceMenuItemId} is null)`
+    ),
     check("semi_fg_transfers_qty_positive", sql`${table.qtyDispatched} > 0`),
     check("semi_fg_transfers_received_bounded", sql`${table.qtyReceived} is null or (${table.qtyReceived} >= 0 and ${table.qtyReceived} <= ${table.qtyDispatched})`),
   ]

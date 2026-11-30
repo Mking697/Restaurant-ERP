@@ -31,14 +31,18 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   return api(async () => {
-    const result = await mutate(request, async (tx, actor) => {
+    // Owner's 8-point real-use-audit spec, point #2 (Nov 2026): produceSemiFg
+    // now unconditionally rejects every branch call (403) — this route is
+    // kept only so an old client gets that clear, specific error instead of
+    // a generic 404; it never reaches json() below.
+    await mutate(request, async (tx, actor) => {
       assertModule(actor, "MENU_BOM");
       const input = await body(request);
       if (input.branchId !== undefined && (typeof input.branchId !== "string" || !input.branchId)) throw new HttpError(400, "Invalid branchId");
       const branchId = branchScope(actor, input.branchId as string | undefined);
       if (!branchId) throw new HttpError(400, "Select a branch");
-      return produceSemiFg(tx, actor.id, branchId, input);
+      await produceSemiFg(tx, actor.id, branchId, input);
     });
-    return json(result, result.replayed ? 200 : 201);
+    return json({}, 201);
   });
 }

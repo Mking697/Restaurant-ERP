@@ -100,7 +100,7 @@ test('new revisions replace estimates without altering history; stale or amount/
 test('current order proforma uses captured VAT/name/blank code; legacy requests have no number or document effects',async()=>{
  const h=harness();h.state.branches[0].vatRatePercent='18.00';h.state.menuItems[0].productCode='';const order=(await h.orders.createPosOrder(h.tx,h.actor,'b',{...payload,idempotencyKey:'o'})).order;
  h.state.branches[0].vatRatePercent='0.00';h.state.menuItems[0].name='changed';h.state.menuItems[0].productCode='changed';const input={sourceType:'ORDER',sourceId:order.id,expectedRevision:1,requestKey:'pf'};
- const pf=(await h.documents.issueProformaPosDocument(h.tx,h.actor,input)).document;assert.equal(pf.lines[0].name,'Saved dish');assert.equal(pf.lines[0].productCode,'');assert.equal(pf.lines[0].vatRatePercent,'18.00');assert.equal(pf.taxAmount,'3.60');assert.equal(pf.totalAmount,'23.60');assert.equal(pf.vat.rates[0].vatAmount,'3.60');
+ const pf=(await h.documents.issueProformaPosDocument(h.tx,h.actor,input)).document;assert.equal(pf.lines[0].name,'Saved dish');assert.equal(pf.lines[0].productCode,'');assert.equal(pf.lines[0].vatRatePercent,'18.00');assert.equal(pf.taxAmount,'3.05');assert.equal(pf.totalAmount,'20.00');assert.equal(pf.vat.rates[0].vatAmount,'3.05');
  h.state.posOrderLines[0].nameSnapshot=null;const before=JSON.stringify(h.state);await assert.rejects(h.documents.issueProformaPosDocument(h.tx,h.actor,{...input,requestKey:'legacy'}),fails(409));assert.equal(JSON.stringify(h.state),before);
 });
 test('installed node-postgres adapter returns QueryResult.rows and issued numbers consume that real adapter shape',async()=>{

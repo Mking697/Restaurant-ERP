@@ -4,7 +4,7 @@ import { useUiCopy } from "@/lib/ui-copy";
 import { hasCurrentModule, requestJson, useCurrentUser } from "@/lib/current-user";
 import { Button } from "@/components/ui/button";
 import { BatchPanel } from "../inventory/batch-panel";
-export function CentralStockPanel({ warehouses, materials }: { warehouses: { id: string; name: string }[]; materials: { id: string; name: string; unit: string }[] }) {
+export function CentralStockPanel({ warehouses, materials, label }: { warehouses: { id: string; name: string }[]; materials: { id: string; name: string; unit: string }[]; label?: string }) {
   const uiText = useUiCopy(), actor = useCurrentUser();
   const allowed = hasCurrentModule(actor, "INVENTORY");
   const [warehouseId, setWarehouseId] = React.useState("");
@@ -41,8 +41,8 @@ export function CentralStockPanel({ warehouses, materials }: { warehouses: { id:
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Stock-in unconfirmed; reload and check stock before retrying."); }
     finally { if (current()) { busyRef.current = false; setBusy(false); } }
   }
-  return <section aria-label={uiText("Central stock-in and balances")} className="my-4 space-y-3">
-    <h2>{uiText("Central stock-in and balances")}</h2>
+  return <section aria-label={label ?? uiText("Central stock-in and balances")} className="my-4 space-y-3">
+    <h2>{label ?? uiText("Central stock-in and balances")}</h2>
     <label className="block">{uiText("Central warehouse")}<select aria-label="Central stock warehouse" value={warehouseId} onChange={e => setWarehouseId(e.target.value)}><option value="">{uiText("Select central warehouse")}</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
     {error && <p role="alert">{uiText(error)}</p>}
     {warehouseId && allowed && <>

@@ -72,7 +72,7 @@ async function draftEvidence(tx: Executor, branchId: string, value: unknown, ove
     if (!item || item.branchId !== branchId || !item.isActive || !item.isSellable) throw new HttpError(409, "Draft requires current sellable same-branch items");
     lines.push({ ...line, name: item.name, productCode: item.productCode, price: item.price, vatRatePercent: override ?? item.vatRatePercent, lineTotal: lineTotal(item.price, line.qty) });
   }
-  const vat = vatInvoiceSummary(lines.map(l => ({ taxableAmountDecimal: l.lineTotal, ratePercent: l.vatRatePercent })));
+  const vat = vatInvoiceSummary(lines.map(l => ({ grossAmountDecimal: l.lineTotal, ratePercent: l.vatRatePercent })));
   const code = typeof payload.tenderCurrencyCode === "string" ? payload.tenderCurrencyCode.trim().toUpperCase() : "INR";
   let rate = "1.000000";
   if (code !== "INR") {
@@ -86,7 +86,7 @@ async function orderEvidence(tx: Executor, order: typeof posOrders.$inferSelect)
   const rows = await tx.select().from(posOrderLines).where(eq(posOrderLines.orderId, order.id)).orderBy(asc(posOrderLines.id));
   if (!rows.length || rows.some(l => l.nameSnapshot == null || l.productCodeSnapshot == null || l.vatRatePercent == null)) return null;
   const lines: Document["lines"] = rows.map(l => ({ orderLineId: l.id, menuItemId: l.menuItemId, name: l.nameSnapshot!, productCode: l.productCodeSnapshot!, qty: l.qty, price: l.price, vatRatePercent: l.vatRatePercent!, lineTotal: lineTotal(l.price, l.qty) }));
-  const vat = vatInvoiceSummary(lines.map(l => ({ taxableAmountDecimal: l.lineTotal, ratePercent: l.vatRatePercent })));
+  const vat = vatInvoiceSummary(lines.map(l => ({ grossAmountDecimal: l.lineTotal, ratePercent: l.vatRatePercent })));
   if (vat.grandTaxable !== order.subtotal || vat.grandTotalTax !== order.taxAmount || vat.grandTotal !== order.totalAmount) return null;
   return { lines, vat, subtotal: order.subtotal, taxAmount: order.taxAmount, totalAmount: order.totalAmount, currency: { baseCode: "TZS" as const, tenderCurrencyCode: order.tenderCurrencyCode, fxRateToInr: order.fxRateToInr, tenderCurrencyAmount: order.status === "OPEN" ? (Number(order.totalAmount) / Number(order.fxRateToInr)).toFixed(2) : order.tenderCurrencyAmount } };
 }
