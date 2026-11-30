@@ -24,6 +24,7 @@ interface WarehouseRow { id: string; type: "CENTRAL" | "BRANCH" | "BASE_KITCHEN"
 interface Allocation { id: string; batchNo: string; expiryDate: string | null; expiryStatus: string; qtyDispatched: string; qtyReceived: string | null; }
 interface TransferRow { allocations: Allocation[]; id: string; fromWarehouseId: string; toWarehouseId: string; rawMaterialId: string; qtyDispatched: string; qtyReceived: string | null; status: "DISPATCHED" | "RECEIVED" | "CANCELLED"; dispatchedAt: string; receivedAt: string | null; }
 interface RawMaterialRow { id: string; name: string; unit: string; sourceWarehouseType?: "CENTRAL" | "BASE_KITCHEN"; }
+interface PendingRequirementRow { kind: "INDENT" | "REQUISITION"; lineId: string; branchId: string; branchName: string; rawMaterialId: string; materialName: string; unit: string; qtyRequested: string; qtyIssued: string; qtyRemaining: string; raisedAt: string; }
 
 const STATUS_VARIANT: Record<string, "warning" | "success" | "destructive"> = { DISPATCHED: "warning", RECEIVED: "success", CANCELLED: "destructive" };
 
@@ -38,6 +39,8 @@ export default function WarehousePage() {
   const [storedWarehouses, setWarehouses] = React.useState<WarehouseRow[]>([]);
   const [storedTransfers, setTransfers] = React.useState<TransferRow[]>([]);
   const [storedMaterials, setMaterials] = React.useState<RawMaterialRow[]>([]);
+  const [storedCentralRequirements, setCentralRequirements] = React.useState<PendingRequirementRow[]>([]);
+  const [storedBaseKitchenRequirements, setBaseKitchenRequirements] = React.useState<PendingRequirementRow[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
   const [message, setMessage] = React.useState("");
@@ -56,6 +59,7 @@ export default function WarehousePage() {
   const [dispatchBusy, setDispatchBusy] = React.useState(false);
   const [approvedIndents, setApprovedIndents] = React.useState<{ id: string; branchId: string; lines: { id: string; rawMaterialId: string; qty: string; name: string; unit: string }[] }[]>([]);
   const [indentLineId, setIndentLineId] = React.useState("");
+  const [requisitionLineId, setRequisitionLineId] = React.useState("");
   // Nov 2026 (real-use audit, GAP: ad-hoc dispatch with no requisition/
   // indent had no guard). A dispatch not linked to an indent line now
   // needs an APPROVED ad-hoc request from the destination branch's own
@@ -90,6 +94,8 @@ export default function WarehousePage() {
   const readVersion = React.useRef(0);
   const warehouses = loadedScope === scopeKey && allowed ? storedWarehouses : [];
   const transfers = loadedScope === scopeKey && allowed ? storedTransfers : [];
+  const centralRequirements = loadedScope === scopeKey && allowed ? storedCentralRequirements : [];
+  const baseKitchenRequirements = loadedScope === scopeKey && allowed ? storedBaseKitchenRequirements : [];
   const materials = loadedScope === scopeKey && allowed ? storedMaterials : [];
 
   const loadAll = React.useCallback(async () => {
@@ -97,13 +103,16 @@ export default function WarehousePage() {
     if (!current()) return;
     setLoading(true); setError("");
     try {
-      const [wh, tr, mat] = await Promise.all([
+      const [wh, tr, mat, centralReq, bkReq] = await Promise.all([
         requestJson<{ warehouses: WarehouseRow[] }>("/api/warehouses"),
         requestJson<{ stockTransfers: TransferRow[] }>(transfersUrl),
         requestJson<{ rawMaterials: RawMaterialRow[] }>("/api/raw-materials"),
+        requestJson<{ requirements: PendingRequirementRow[] }>("/api/warehouses/pending-requirements?type=CENTRAL"),
+        requestJson<{ requirements: PendingRequirementRow[] }>("/api/warehouses/pending-requirements?type=BASE_KITCHEN"),
       ]);
       if (!current() || token !== readVersion.current) return;
       setLoadedScope(scopeKey); setWarehouses(wh.warehouses); setTransfers(tr.stockTransfers); setMaterials(mat.rawMaterials);
+      setCentralRequirements(centralReq.requirements); setBaseKitchenRequirements(bkReq.requirements);
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Load failed"); }
     finally { if (current()) setLoading(false); }
   }, [transfersUrl, scopeKey, allowed]);
@@ -132,12 +141,26 @@ export default function WarehousePage() {
   async function dispatchTransfer(e: React.FormEvent) {
     e.preventDefault(); if (!current() || dispatchBusy) return; setDispatchBusy(true); setError("");
     try {
-      await requestJson("/api/stock-transfers", { method: "POST", body: JSON.stringify({ fromWarehouseId, toWarehouseId, rawMaterialId, qtyDispatched, ...(indentLineId ? { indentLineId } : { adHocRequestId }) }) });
+      await requestJson("/api/stock-transfers", { method: "POST", body: JSON.stringify({ fromWarehouseId, toWarehouseId, rawMaterialId, qtyDispatched, ...(indentLineId ? { indentLineId } : requisitionLineId ? { requisitionLineId } : { adHocRequestId }) }) });
       if (!current()) return;
-      setDispatchOpen(false); setQtyDispatched("1"); setRawMaterialId(""); setIndentLineId(""); setAdHocRequestId(""); setMessage(uiText("Transfer dispatched.", "Transfer dispatch ho gaya."));
+      setDispatchOpen(false); setQtyDispatched("1"); setRawMaterialId(""); setIndentLineId(""); setRequisitionLineId(""); setAdHocRequestId(""); setMessage(uiText("Transfer dispatched.", "Transfer dispatch ho gaya."));
       await loadAll(); loadAdHocRequests();
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Dispatch failed"); }
     finally { if (current()) setDispatchBusy(false); }
+  }
+
+  // Quick-dispatch from a Pending Requirement row — prefills the same
+  // Dispatch Transfer dialog instead of making the dispatcher re-find the
+  // material/branch/qty/link manually.
+  function dispatchRequirement(req: PendingRequirementRow) {
+    if (!current()) return;
+    setError(""); setRawMaterialId(req.rawMaterialId); setQtyDispatched(req.qtyRemaining);
+    const branchWh = warehouses.find((w) => w.type === "BRANCH" && w.branchId === req.branchId);
+    setToWarehouseId(branchWh?.id ?? "");
+    setIndentLineId(req.kind === "INDENT" ? req.lineId : "");
+    setRequisitionLineId(req.kind === "REQUISITION" ? req.lineId : "");
+    setAdHocRequestId("");
+    setDispatchOpen(true);
   }
 
   // Nov 2026: optional fulfillment of an approved branch Indent — a raw
@@ -374,6 +397,7 @@ export default function WarehousePage() {
               <TabsTrigger value="base-kitchen">{uiText("Base Kitchen")}</TabsTrigger>
             </TabsList>
             <TabsContent value="central">
+              <PendingRequirementsPanel requirements={centralRequirements} label={uiText("Pending requirements from branches (Central Warehouse)", "Branches se pending requirements (Central Warehouse)")} onDispatch={dispatchRequirement} />
               <CentralStockPanel key={scopeKey + "-central"} warehouses={centralWarehouses} materials={materials} label={uiText("Central Warehouse stock-in and balances", "Central Warehouse stock-in aur balances")} />
               <Card><CardContent className="pt-5">
                 <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
@@ -383,6 +407,7 @@ export default function WarehousePage() {
               </CardContent></Card>
             </TabsContent>
             <TabsContent value="base-kitchen">
+              <PendingRequirementsPanel requirements={baseKitchenRequirements} label={uiText("Pending requirements from branches (Base Kitchen)", "Branches se pending requirements (Base Kitchen)")} onDispatch={dispatchRequirement} />
               <CentralStockPanel key={scopeKey + "-bk"} warehouses={baseKitchenWarehouses} materials={materials} label={uiText("Base Kitchen stock-in and balances", "Base Kitchen stock-in aur balances")} />
               <Card><CardContent className="pt-5">
                 <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
@@ -407,4 +432,29 @@ export default function WarehousePage() {
       </Tabs>
     </>}
   </AppShell>;
+}
+
+// Nov 2026 follow-up: surfaces APPROVED branch Indents / internal
+// Requisitions still waiting on a real dispatch from this warehouse type,
+// so the dispatcher doesn't have to go hunting through Purchase & GRN's
+// Indents tab to find out what a branch is still owed. "Dispatch" just
+// prefills the existing Dispatch Transfer dialog — it does not bypass that
+// dialog's own fulfillability check.
+function PendingRequirementsPanel({ requirements, label, onDispatch }: { requirements: PendingRequirementRow[]; label: string; onDispatch: (req: PendingRequirementRow) => void; }) {
+  const uiText = useUiCopy();
+  if (!requirements.length) return null;
+  return <Card className="mb-4"><CardContent className="pt-5 space-y-3">
+    <h3 className="text-sm font-semibold">{label}</h3>
+    <Table><TableHeader><TableRow><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Material")}</TableHead><TableHead>{uiText("Requested")}</TableHead><TableHead>{uiText("Issued so far")}</TableHead><TableHead>{uiText("Remaining")}</TableHead><TableHead>{uiText("Source")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
+      {requirements.map((r) => <TableRow key={`${r.kind}-${r.lineId}`}>
+        <TableCell>{r.branchName}</TableCell>
+        <TableCell>{r.materialName} <span className="text-muted-foreground text-xs">({r.unit})</span></TableCell>
+        <TableCell>{r.qtyRequested}</TableCell>
+        <TableCell>{r.qtyIssued}</TableCell>
+        <TableCell className="font-medium">{r.qtyRemaining}</TableCell>
+        <TableCell><Badge variant="outline">{r.kind === "INDENT" ? uiText("Indent") : uiText("Requisition")}</Badge></TableCell>
+        <TableCell><Button size="sm" onClick={() => onDispatch(r)}>{uiText("Dispatch")}</Button></TableCell>
+      </TableRow>)}
+    </TableBody></Table>
+  </CardContent></Card>;
 }

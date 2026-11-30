@@ -43,8 +43,17 @@ export function assertBranchAdmin(user: Identity) {
 // specifically to operate across every branch (Central Purchase, Indent
 // approval, warehouse dispatch) — treated the same as SUPER_ADMIN here so
 // it is never wrongly branch-scoped to a branch it doesn't have.
+// BASE_KITCHEN_MGR is the same convention (branchId always null — see
+// src/app/admin/users/page-content.tsx's role picker) for the same reason:
+// its entire job is dispatching Base Kitchen stock to WHICHEVER branch
+// raised the indent/requisition, so it must never be 403'd here either.
+// Nov 2026 real-use audit follow-up: this was the actual root cause of "a
+// Base Kitchen Mgr approved indent dispatch 403s with 'Branch membership
+// required'" — the role existed and the dispatch endpoint itself had no
+// role restriction, but this shared scoping helper had not been updated
+// for the new role, same as CENTRAL_STORE_MGR was never meant to be here.
 export function branchScope(user: Identity, requested?: string | null): string | null {
-  if (user.role === "SUPER_ADMIN" || user.role === "CENTRAL_STORE_MGR") return requested || null;
+  if (user.role === "SUPER_ADMIN" || user.role === "CENTRAL_STORE_MGR" || user.role === "BASE_KITCHEN_MGR") return requested || null;
   if (!user.branchId) throw new HttpError(403, "Branch membership required");
   if (requested && requested !== user.branchId) throw new HttpError(403, "Branch access denied");
   return user.branchId;

@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
-import { warehouses } from "../../db/schema/warehouses";
+import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { warehouses, stockTransfers } from "../../db/schema/warehouses";
 import { rawMaterials } from "../../db/schema/menu";
+import { branches } from "../../db/schema/platform";
+import { indents, indentLines } from "../../db/schema/purchase";
+import { internalRequisitions, internalRequisitionLines } from "../../db/schema/requisitions";
 import {
   baseKitchenBomRecipes,
   baseKitchenMaterialRequests,
@@ -224,4 +227,71 @@ export async function fulfillBaseKitchenMaterialRequest(tx: Executor, actor: Ide
   await assertBaseKitchenMaterialRequestFulfillable(tx, requestId, request.rawMaterialId, request.qty);
   const [updated] = await tx.select().from(baseKitchenMaterialRequests).where(eq(baseKitchenMaterialRequests.id, requestId));
   return updated;
+}
+
+// --- Pending requirements: branch Indents + internal Requisitions that are
+// still waiting on a real dispatch, filtered by the raw material's own
+// declared supply point. Generic over warehouse type (reused for both
+// CENTRAL and BASE_KITCHEN) — read-only, no linkage/consumption here; the
+// REAL dispatch (POST /api/stock-transfers) still does its own full
+// assertIndentLineFulfillable/assertRequisitionLineFulfillable check,
+// this is purely "what does Base Kitchen still owe, surfaced in one list"
+// so the Base Kitchen Manager doesn't have to dig through Purchase & GRN's
+// Indents tab or a branch-scoped requisitions screen to find it.
+
+export interface PendingRequirement {
+  kind: "INDENT" | "REQUISITION";
+  lineId: string;
+  branchId: string;
+  branchName: string;
+  rawMaterialId: string;
+  materialName: string;
+  unit: string;
+  qtyRequested: string;
+  qtyIssued: string;
+  qtyRemaining: string;
+  raisedAt: string;
+}
+
+export async function listPendingRawMaterialRequirements(tx: Executor, warehouseType: "CENTRAL" | "BASE_KITCHEN"): Promise<PendingRequirement[]> {
+  const indentRows = await tx.select({ lineId: indentLines.id, branchId: indents.branchId, branchName: branches.name, rawMaterialId: indentLines.rawMaterialId, materialName: rawMaterials.name, unit: rawMaterials.unit, qty: indentLines.qty, raisedAt: indents.createdAt })
+    .from(indentLines)
+    .innerJoin(indents, eq(indents.id, indentLines.indentId))
+    .innerJoin(rawMaterials, eq(rawMaterials.id, indentLines.rawMaterialId))
+    .innerJoin(branches, eq(branches.id, indents.branchId))
+    .where(and(eq(indents.status, "APPROVED"), eq(rawMaterials.sourceWarehouseType, warehouseType)))
+    .orderBy(desc(indents.createdAt)).limit(300);
+  const requisitionRows = await tx.select({ lineId: internalRequisitionLines.id, branchId: internalRequisitions.branchId, branchName: branches.name, rawMaterialId: internalRequisitionLines.rawMaterialId, materialName: rawMaterials.name, unit: rawMaterials.unit, qty: internalRequisitionLines.qtyApproved, raisedAt: internalRequisitions.createdAt })
+    .from(internalRequisitionLines)
+    .innerJoin(internalRequisitions, eq(internalRequisitions.id, internalRequisitionLines.requisitionId))
+    .innerJoin(rawMaterials, eq(rawMaterials.id, internalRequisitionLines.rawMaterialId))
+    .innerJoin(branches, eq(branches.id, internalRequisitions.branchId))
+    .where(and(eq(internalRequisitionLines.lineType, "RAW"), eq(internalRequisitionLines.status, "APPROVED"), eq(rawMaterials.sourceWarehouseType, warehouseType)))
+    .orderBy(desc(internalRequisitions.createdAt)).limit(300);
+
+  const lineIds = [...indentRows.map((r) => r.lineId), ...requisitionRows.map((r) => r.lineId)];
+  const issuedByLine = new Map<string, bigint>();
+  const dispatchedRows = lineIds.length
+    ? await tx.select({ indentLineId: stockTransfers.indentLineId, requisitionLineId: stockTransfers.requisitionLineId, qtyDispatched: stockTransfers.qtyDispatched }).from(stockTransfers)
+        .where(or(inArray(stockTransfers.indentLineId, lineIds), inArray(stockTransfers.requisitionLineId, lineIds)))
+    : [];
+  for (const row of dispatchedRows) {
+    const lineId = row.indentLineId ?? row.requisitionLineId;
+    if (!lineId) continue;
+    issuedByLine.set(lineId, (issuedByLine.get(lineId) ?? 0n) + quantity(row.qtyDispatched, true));
+  }
+
+  const toRequirement = (kind: "INDENT" | "REQUISITION", row: { lineId: string; branchId: string; branchName: string; rawMaterialId: string | null; materialName: string; unit: string; qty: string | null; raisedAt: Date }): PendingRequirement | null => {
+    if (!row.qty || !row.rawMaterialId) return null; // a RAW requisition line always has rawMaterialId per its DB check constraint; defensive only
+    const requested = quantity(row.qty, true);
+    const issued = issuedByLine.get(row.lineId) ?? 0n;
+    const remaining = requested - issued;
+    if (remaining <= 0n) return null; // fully dispatched already — not a pending requirement anymore
+    return { kind, lineId: row.lineId, branchId: row.branchId, branchName: row.branchName, rawMaterialId: row.rawMaterialId, materialName: row.materialName, unit: row.unit, qtyRequested: decimal(requested), qtyIssued: decimal(issued), qtyRemaining: decimal(remaining), raisedAt: row.raisedAt.toISOString() };
+  };
+  const results: PendingRequirement[] = [];
+  for (const row of indentRows) { const r = toRequirement("INDENT", row); if (r) results.push(r); }
+  for (const row of requisitionRows) { const r = toRequirement("REQUISITION", row); if (r) results.push(r); }
+  results.sort((a, b) => a.raisedAt < b.raisedAt ? 1 : -1);
+  return results;
 }
