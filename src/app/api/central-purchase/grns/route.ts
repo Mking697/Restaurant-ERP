@@ -5,7 +5,7 @@ import { rawMaterials } from "@/db/schema/menu";
 import { users } from "@/db/schema/auth";
 import { requireIdentity } from "@/lib/server/auth";
 import { api, json } from "@/lib/server/http";
-import { assertModule, assertCentralStoreAccess } from "@/lib/server/permissions";
+import { assertModule, assertAnyWarehouseManagerRole } from "@/lib/server/permissions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
-    assertCentralStoreAccess(actor);
+    assertAnyWarehouseManagerRole(actor);
     assertModule(actor, "PURCHASE_ORDER");
     const warehouseId = new URL(request.url).searchParams.get("warehouseId");
     const rows = await db

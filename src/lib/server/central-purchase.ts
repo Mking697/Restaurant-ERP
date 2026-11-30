@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { centralPurchaseRequests, centralPurchaseOrders, centralPurchaseOrderLines, centralGrns, centralGrnLines, centralVendorInvoices, centralThreeWayMatch } from "../../db/schema/central-purchase";
 import type { Executor } from "./auth";
-import { assertModule, assertCentralStoreAccess, assertOwner, HttpError, type Identity } from "./permissions";
+import { assertModule, assertOwner, assertWarehouseManagerAccess, HttpError, type Identity } from "./permissions";
 import { assertCentralWarehouse, creditWarehouseStock } from "./warehouse-stock";
 import { creditLocatedBatch } from "./stock-batches";
 import { parseBatchInput } from "./batch-policy";
@@ -66,7 +66,8 @@ function linesEqual(a: CentralLineInput[], b: CentralLineInput[]): boolean {
 // --- Step 0: Central Purchase Request (Owner value-threshold gate) --------
 
 export async function submitCentralPurchaseRequest(tx: Executor, actor: Identity, warehouseId: string, vendorId: string, lines: CentralLineInput[], thresholdTsh: string | null) {
-  assertCentralStoreAccess(actor);
+  const warehouse = await assertCentralWarehouse(tx, warehouseId);
+  assertWarehouseManagerAccess(actor, warehouse.type);
   await assertCentralVendorEligible(tx, vendorId);
   const valueTsh = computeCentralPurchaseValueTsh(lines);
   const gated = appliesCentralValueGate(valueTsh, thresholdTsh);
@@ -113,9 +114,9 @@ async function assertRequestConsumable(tx: Executor, requestId: string, warehous
 // --- Step 1: Buy (create the Central PO from an APPROVED request) ---------
 
 export async function createCentralPurchaseOrder(tx: Executor, actor: Identity, warehouseId: string, vendorId: string, requestId: string, lines: CentralLineInput[]) {
-  assertCentralStoreAccess(actor);
+  const warehouse = await assertCentralWarehouse(tx, warehouseId);
+  assertWarehouseManagerAccess(actor, warehouse.type);
   assertModule(actor, "PURCHASE_ORDER");
-  await assertCentralWarehouse(tx, warehouseId);
   const valueTsh = computeCentralPurchaseValueTsh(lines);
   await assertRequestConsumable(tx, requestId, warehouseId, vendorId, lines, valueTsh);
 
@@ -137,10 +138,11 @@ export function assertCentralPoNotReceived(materialReceivedAt: Date | null) {
 // --- Step 3: Material Receive (creates a GRN, no stock posted yet) --------
 
 export async function receiveCentralPo(tx: Executor, actor: Identity, poId: string) {
-  assertCentralStoreAccess(actor);
   assertModule(actor, "PURCHASE_ORDER");
   const [po] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, poId)).limit(1);
   if (!po) throw new HttpError(404, "Central purchase order not found");
+  const warehouse = await assertCentralWarehouse(tx, po.warehouseId);
+  assertWarehouseManagerAccess(actor, warehouse.type);
   assertCentralPoNotReceived(po.materialReceivedAt);
   const lines = await tx.select().from(centralPurchaseOrderLines).where(eq(centralPurchaseOrderLines.poId, poId));
   if (!lines.length) throw new Error("Central purchase order has no lines");
@@ -159,11 +161,12 @@ export async function receiveCentralPo(tx: Executor, actor: Identity, poId: stri
 
 export interface CentralQualityLineInput { lineId: string; qtyFailed: string }
 export async function recordCentralGrnQuality(tx: Executor, actor: Identity, grnId: string, result: "PASS" | "FAIL" | "PARTIAL", note: string, failedLines: CentralQualityLineInput[]) {
-  assertCentralStoreAccess(actor);
   assertModule(actor, "PURCHASE_ORDER");
   assertModule(actor, "INVENTORY");
   const [grn] = await tx.select().from(centralGrns).where(eq(centralGrns.id, grnId)).limit(1);
   if (!grn) throw new HttpError(404, "Central GRN not found");
+  const warehouse = await assertCentralWarehouse(tx, grn.warehouseId);
+  assertWarehouseManagerAccess(actor, warehouse.type);
   if (grn.qualityResult !== "PENDING") throw new HttpError(409, "Quality already recorded for this GRN");
   const lines = await tx.select().from(centralGrnLines).where(eq(centralGrnLines.grnId, grnId));
   if (result !== "PASS" && !failedLines.length) throw new HttpError(400, "FAIL/PARTIAL requires at least one failed line");
@@ -196,10 +199,11 @@ export async function recordCentralGrnQuality(tx: Executor, actor: Identity, grn
 
 export interface CreateCentralInvoiceDocument { blobPathname: string; contentType: string }
 export async function createCentralVendorInvoice(tx: Executor, actor: Identity, poId: string, input: Record<string, unknown>, document: CreateCentralInvoiceDocument) {
-  assertCentralStoreAccess(actor);
   assertModule(actor, "PURCHASE_ORDER");
   const [po] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, poId)).limit(1);
   if (!po) throw new HttpError(404, "Central purchase order not found");
+  const warehouse = await assertCentralWarehouse(tx, po.warehouseId);
+  assertWarehouseManagerAccess(actor, warehouse.type);
   if (po.status !== "RECEIVED") throw new HttpError(409, "Material must be received before recording an invoice");
   const [grn] = await tx.select().from(centralGrns).where(eq(centralGrns.poId, poId)).limit(1);
   if (!grn || grn.qualityResult === "PENDING") throw new HttpError(409, "Quality check must be recorded before recording an invoice");
@@ -237,10 +241,11 @@ export async function readCentralPoInvoice(tx: Executor, poId: string) {
 }
 
 export async function approveCentralThreeWayPayment(tx: Executor, actor: Identity, poId: string) {
-  assertCentralStoreAccess(actor);
   assertModule(actor, "ACCOUNTS_EXPENSES");
   const [row] = await tx.select().from(centralThreeWayMatch).where(eq(centralThreeWayMatch.poId, poId)).limit(1);
   if (!row) throw new HttpError(404, "No invoice/3-way match recorded for this purchase order");
+  const warehouse = await assertCentralWarehouse(tx, row.warehouseId);
+  assertWarehouseManagerAccess(actor, warehouse.type);
   if (!row.matched) throw new HttpError(409, "PO, GRN and invoice do not match; cannot approve payment");
   if (row.paymentStatus !== "PENDING") throw new HttpError(409, `Payment is already ${row.paymentStatus}`);
   await tx.update(centralThreeWayMatch).set({ paymentStatus: "APPROVED", approvedById: actor.id, approvedAt: new Date() }).where(eq(centralThreeWayMatch.id, row.id));
@@ -252,10 +257,11 @@ export async function approveCentralThreeWayPayment(tx: Executor, actor: Identit
 // v1 — see the schema file's comment on why this is simpler than GAP-017's
 // vendor-payments.ts). Owner/Accounts can extend to full evidence later.
 export async function markCentralThreeWayPaid(tx: Executor, actor: Identity, poId: string) {
-  assertCentralStoreAccess(actor);
   assertModule(actor, "ACCOUNTS_EXPENSES");
   const [row] = await tx.select().from(centralThreeWayMatch).where(eq(centralThreeWayMatch.poId, poId)).limit(1);
   if (!row) throw new HttpError(404, "No invoice/3-way match recorded for this purchase order");
+  const warehouse = await assertCentralWarehouse(tx, row.warehouseId);
+  assertWarehouseManagerAccess(actor, warehouse.type);
   if (row.paymentStatus !== "APPROVED") throw new HttpError(409, "Payment must be APPROVED before it can be marked paid");
   await tx.update(centralThreeWayMatch).set({ paymentStatus: "PAID", paidById: actor.id, paidAt: new Date() }).where(eq(centralThreeWayMatch.id, row.id));
   const [updated] = await tx.select().from(centralThreeWayMatch).where(eq(centralThreeWayMatch.id, row.id));

@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { mutate, requireIdentity } from "@/lib/server/auth";
-import { api, body, json } from "@/lib/server/http";
-import { assertModule, assertOwner } from "@/lib/server/permissions";
+import { api, body, json, string } from "@/lib/server/http";
+import { assertModule, assertWarehouseManagerAccess, HttpError } from "@/lib/server/permissions";
 import { assertCentralWarehouse, creditWarehouseStock } from "@/lib/server/warehouse-stock";
 import { creditLocatedBatch } from "@/lib/server/stock-batches";
 import { parseBatchInput, fields } from "@/lib/server/batch-policy";
@@ -13,6 +13,8 @@ import { warehouseStock } from "@/db/schema/warehouse-stock";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const UNITS = ["kg", "g", "ltr", "ml", "pcs", "box", "pack"];
+
 // POST /api/warehouses/[id]/stock-in — GAP-004 follow-up slice, extended by
 // GAP-006 to also record a real stockBatches lot (location {warehouseId})
 // for this credit, alongside (not instead of) the flat warehouseStock
@@ -21,28 +23,50 @@ export const dynamic = "force-dynamic";
 // a real known lot; omitting both leaves the lot UNKNOWN (held, per the
 // Owner's hard-block policy) rather than guessing a date. nonExpiring is
 // Owner-only with mandatory evidence (see batch-policy.ts).
+//
+// Nov 2026 real-use follow-up (Owner-requested "Add Item"): two changes —
+// (1) access is no longer Owner-only. A CENTRAL_STORE_MGR can stock-in
+//     their own CENTRAL warehouse, a BASE_KITCHEN_MGR their own
+//     BASE_KITCHEN one, same symmetric rule as the Purchase pipeline
+//     (central-purchase.ts) and warehouse dispatch — Owner can still do
+//     either. This was deliberately Owner-only before this change; the
+//     restriction's real intent (no vendor/invoice/PO trail for central
+//     stock) is unchanged, it just now also trusts the warehouse's own
+//     dedicated manager, not only the Owner.
+// (2) rawMaterialId is now OPTIONAL — a caller may instead supply
+//     name+unit to either reuse an existing catalog entry by exact name
+//     (same convention as POST /api/inventory) or create a brand-new one
+//     on the spot, defaulting its sourceWarehouseType to THIS warehouse's
+//     own type (the material is being onboarded into this warehouse, so
+//     that is its real home unless an Owner retags it later via
+//     PATCH /api/raw-materials).
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   return api(async () => {
     const result = await mutate(request, async (tx, actor) => {
-      // Nov 2026: this route's own comment always claimed "Owner/INVENTORY-
-      // gated" but only ever checked the generic INVENTORY module — any
-      // branch staff with that module (granted for their own branch's
-      // normal stock work) could inject arbitrary central-warehouse stock
-      // with zero vendor/invoice/PO trail. Now actually Owner-gated.
-      assertOwner(actor);
-      assertModule(actor, "INVENTORY");
       const { id } = await context.params;
+      const warehouse = await assertCentralWarehouse(tx, id);
+      assertWarehouseManagerAccess(actor, warehouse.type);
+      assertModule(actor, "INVENTORY");
       const input = await body(request);
-      fields(input, ["rawMaterialId", "qty", "note", "batchNo", "expiryDate", "nonExpiring", "evidence"]);
-      const rawMaterialId = (input.rawMaterialId as string | undefined) ?? "";
-      if (typeof rawMaterialId !== "string" || !rawMaterialId) throw new Error("Invalid rawMaterialId");
+      fields(input, ["rawMaterialId", "name", "unit", "qty", "note", "batchNo", "expiryDate", "nonExpiring", "evidence"]);
       const qty = input.qty as string;
       const note = input.note === undefined || input.note === null ? "" : String(input.note).slice(0, 500);
       const batch = parseBatchInput(input, actor.role === "SUPER_ADMIN");
 
-      const warehouse = await assertCentralWarehouse(tx, id);
-      const [material] = await tx.select().from(rawMaterials).where(eq(rawMaterials.id, rawMaterialId)).limit(1);
-      if (!material) throw new Error("Raw material not found");
+      let rawMaterialId: string;
+      if (input.rawMaterialId !== undefined) {
+        rawMaterialId = string(input.rawMaterialId, "rawMaterialId");
+        const [material] = await tx.select().from(rawMaterials).where(eq(rawMaterials.id, rawMaterialId)).limit(1);
+        if (!material) throw new HttpError(400, "Raw material not found");
+      } else {
+        const name = string(input.name, "name");
+        const unit = string(input.unit, "unit", 30);
+        if (!UNITS.includes(unit)) throw new HttpError(400, "Invalid unit");
+        const [existing] = await tx.select().from(rawMaterials).where(eq(rawMaterials.name, name)).limit(1);
+        if (existing && existing.unit !== unit) throw new HttpError(409, "Material name already uses another unit");
+        if (existing) rawMaterialId = existing.id;
+        else { rawMaterialId = randomUUID(); await tx.insert(rawMaterials).values({ id: rawMaterialId, name, unit, sourceWarehouseType: warehouse.type }); }
+      }
 
       await creditWarehouseStock(tx, id, rawMaterialId, qty);
       const sourceId = randomUUID();

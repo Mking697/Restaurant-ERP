@@ -16,6 +16,29 @@ export function assertCentralStoreAccess(user: Identity) { if (user.role !== "SU
 // production/dispatch/material-request authority — Owner or the dedicated
 // BASE_KITCHEN_MGR role only, same pattern as assertCentralStoreAccess.
 export function assertBaseKitchenAccess(user: Identity) { if (user.role !== "SUPER_ADMIN" && user.role !== "BASE_KITCHEN_MGR") throw new HttpError(403, "Base Kitchen access requires Owner or Base Kitchen Manager access"); }
+// Nov 2026 (Owner-requested): Base Kitchen Purchasing + "Add Item" opening
+// stock extension. Same shape as assertCentralStoreAccess/
+// assertBaseKitchenAccess above but warehouse-TYPE-aware in one function —
+// a CENTRAL_STORE_MGR only manages a CENTRAL warehouse, a BASE_KITCHEN_MGR
+// only manages the BASE_KITCHEN one, Owner can do either. Used by both the
+// vendor Purchase pipeline (central-purchase.ts) and manual stock-in
+// (warehouses/[id]/stock-in) now that both serve Base Kitchen too, not
+// just Central.
+export function assertWarehouseManagerAccess(user: Identity, warehouseType: "CENTRAL" | "BASE_KITCHEN") {
+  if (user.role === "SUPER_ADMIN") return;
+  if (warehouseType === "CENTRAL" && user.role === "CENTRAL_STORE_MGR") return;
+  if (warehouseType === "BASE_KITCHEN" && user.role === "BASE_KITCHEN_MGR") return;
+  throw new HttpError(403, "This warehouse requires Owner or its own dedicated manager");
+}
+// Coarse pre-filter for a route handler that hasn't loaded the actual
+// warehouse/PO/GRN row yet (so the exact warehouseType isn't known until a
+// DB read happens) — keeps everyone else (branch roles etc.) out early;
+// the real type-matched decision still happens via
+// assertWarehouseManagerAccess once the row is loaded.
+export function assertAnyWarehouseManagerRole(user: Identity) {
+  if (user.role === "SUPER_ADMIN" || user.role === "CENTRAL_STORE_MGR" || user.role === "BASE_KITCHEN_MGR") return;
+  throw new HttpError(403, "Central or Base Kitchen access requires Owner, Central Store Manager, or Base Kitchen Manager");
+}
 export function hasModule(user: Identity, key: ModuleKey) { return user.role === "SUPER_ADMIN" || user.moduleAccess.includes(key); }
 export function assertModule(user: Identity, key: ModuleKey) { if (!hasModule(user, key)) throw new HttpError(403, "Module access required"); }
 export function assertAnyModule(user: Identity, keys: ModuleKey[]) { if (!keys.some(key => hasModule(user, key))) throw new HttpError(403, "Module access required"); }

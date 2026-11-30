@@ -31,7 +31,7 @@ interface GrnRow { id: string; poId: string; qualityResult: string; receivedBy: 
 // an Owner value-threshold request gate, invoice + 3-way match and payment —
 // see src/lib/server/central-purchase.ts for the full design note and its
 // deliberate v1 simplifications vs the branch pipeline.
-export function CentralPurchasePanel({ warehouses, materials }: { warehouses: { id: string; name: string }[]; materials: Material[] }) {
+export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel }: { warehouses: { id: string; name: string }[]; materials: Material[]; warehouseTypeLabel?: string }) {
   const uiText = useUiCopy();
   const actor = useCurrentUser();
   const allowed = hasCurrentModule(actor, "PURCHASE_ORDER");
@@ -153,7 +153,7 @@ export function CentralPurchasePanel({ warehouses, materials }: { warehouses: { 
   };
 
   if (!allowed) return <p role="alert">{uiText("Purchase Order permission is required for Central Purchase.")}</p>;
-  if (!warehouses.length) return <p>{uiText("Create a Central warehouse first.")}</p>;
+  if (!warehouses.length) return <p>{uiText(`Create a ${warehouseTypeLabel ?? "Central"} warehouse first.`)}</p>;
 
   const approvedUnconsumed = requests.filter((r) => r.status === "APPROVED");
   const pendingApproval = requests.filter((r) => r.status === "PENDING_APPROVAL");
@@ -163,13 +163,13 @@ export function CentralPurchasePanel({ warehouses, materials }: { warehouses: { 
     <ConfirmHost />
     <ToastHost />
     <StepIndicator steps={PIPELINE_STEPS} currentIndex={-1} />
-    <label className="block max-w-sm space-y-1 text-xs font-medium"><span>{uiText("Central warehouse")}</span>
+    <label className="block max-w-sm space-y-1 text-xs font-medium"><span>{warehouseTypeLabel ?? uiText("Central warehouse")}</span>
       <Select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</Select>
     </label>
     {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
 
     <Card>
-      <CardHeader><CardTitle>{uiText("1. Raise a Central Purchase Request")}</CardTitle></CardHeader>
+      <CardHeader><CardTitle>{uiText(`1. Raise a ${warehouseTypeLabel ?? "Central"} Purchase Request`)}</CardTitle></CardHeader>
       <CardContent>
         <p className="mb-3 text-sm text-muted-foreground">{uiText("Above the Owner's indent value threshold, this needs Owner approval before a Purchase Order can be created. Below threshold, it auto-approves.")}</p>
         <form onSubmit={submitRequest}><fieldset disabled={busy} className="space-y-3">

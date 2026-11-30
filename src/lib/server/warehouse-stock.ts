@@ -18,7 +18,10 @@ export async function assertCentralWarehouse(tx: Executor, warehouseId: string) 
   const [w] = await tx.select().from(warehouses).where(eq(warehouses.id, warehouseId)).limit(1);
   if (!w) throw new HttpError(404, "Warehouse not found");
   if (w.type !== "CENTRAL" && w.type !== "BASE_KITCHEN") throw new HttpError(400, "Only a CENTRAL or BASE_KITCHEN warehouse has a tracked stock balance — BRANCH stock is inventory_stock, keyed by branchId");
-  return w;
+  // Narrow the return type for callers (e.g. assertWarehouseManagerAccess)
+  // that need w.type as exactly "CENTRAL" | "BASE_KITCHEN" — TS can't infer
+  // that narrowing from the throw above on its own.
+  return { ...w, type: w.type as "CENTRAL" | "BASE_KITCHEN" };
 }
 
 // Caller must already be inside the owning mutate() transaction. Creates the

@@ -352,7 +352,7 @@ export default function WarehousePage() {
     {!allowed ? <p role="alert">{uiText("Inventory permission is required.")}</p> : <>
       {error && <p role="alert" className="mb-4 text-destructive">{uiText(error)}</p>}{message && <p role="status" className="mb-4">{uiText(message)}</p>}
       <Tabs defaultValue="transfers">
-        <TabsList><TabsTrigger value="transfers">{uiText("Stock Transfers")}</TabsTrigger><TabsTrigger value="warehouses">{uiText("Warehouses")}</TabsTrigger><TabsTrigger value="central-purchase">{uiText("Central Purchase")}</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="transfers">{uiText("Stock Transfers")}</TabsTrigger><TabsTrigger value="warehouses">{uiText("Warehouses")}</TabsTrigger><TabsTrigger value="central-purchase">{uiText("Central Purchase")}</TabsTrigger><TabsTrigger value="base-kitchen-purchase">{uiText("Base Kitchen Purchase")}</TabsTrigger></TabsList>
 
         <TabsContent value="transfers">
           <Card><CardContent className="pt-5">
@@ -407,7 +407,7 @@ export default function WarehousePage() {
             </TabsList>
             <TabsContent value="central">
               <PendingRequirementsPanel requirements={centralRequirements} label={uiText("Pending requirements from branches (Central Warehouse)", "Branches se pending requirements (Central Warehouse)")} onDispatch={(req) => dispatchRequirement(req, centralWarehouses)} />
-              <CentralStockPanel key={scopeKey + "-central"} warehouses={centralWarehouses} materials={materials} label={uiText("Central Warehouse stock-in and balances", "Central Warehouse stock-in aur balances")} />
+              <CentralStockPanel key={scopeKey + "-central"} warehouses={centralWarehouses} materials={materials} label={uiText("Central Warehouse stock-in and balances", "Central Warehouse stock-in aur balances")} onMaterialCreated={loadAll} />
               <Card><CardContent className="pt-5">
                 <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
                   {centralWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
@@ -417,7 +417,7 @@ export default function WarehousePage() {
             </TabsContent>
             <TabsContent value="base-kitchen">
               <PendingRequirementsPanel requirements={baseKitchenRequirements} label={uiText("Pending requirements from branches (Base Kitchen)", "Branches se pending requirements (Base Kitchen)")} onDispatch={(req) => dispatchRequirement(req, baseKitchenWarehouses)} />
-              <CentralStockPanel key={scopeKey + "-bk"} warehouses={baseKitchenWarehouses} materials={materials} label={uiText("Base Kitchen stock-in and balances", "Base Kitchen stock-in aur balances")} />
+              <CentralStockPanel key={scopeKey + "-bk"} warehouses={baseKitchenWarehouses} materials={materials} label={uiText("Base Kitchen stock-in and balances", "Base Kitchen stock-in aur balances")} onMaterialCreated={loadAll} />
               <Card><CardContent className="pt-5">
                 <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
                   {baseKitchenWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
@@ -436,7 +436,10 @@ export default function WarehousePage() {
         </TabsContent>
 
         <TabsContent value="central-purchase">
-          <CentralPurchasePanel key={scopeKey} warehouses={centralWarehouses} materials={materials} />
+          <CentralPurchasePanel key={scopeKey + "-central"} warehouses={centralWarehouses} materials={materials} warehouseTypeLabel={uiText("Central")} />
+        </TabsContent>
+        <TabsContent value="base-kitchen-purchase">
+          <CentralPurchasePanel key={scopeKey + "-bk"} warehouses={baseKitchenWarehouses} materials={materials} warehouseTypeLabel={uiText("Base Kitchen")} />
         </TabsContent>
       </Tabs>
     </>}
