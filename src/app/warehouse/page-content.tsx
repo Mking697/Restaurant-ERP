@@ -482,10 +482,9 @@ export default function WarehousePage() {
 // dialog's own fulfillability check.
 function PendingRequirementsPanel({ requirements, label, onDispatch }: { requirements: PendingRequirementRow[]; label: string; onDispatch: (req: PendingRequirementRow) => void; }) {
   const uiText = useUiCopy();
-  if (!requirements.length) return null;
   return <Card className="mb-4"><CardContent className="pt-5 space-y-3">
     <h3 className="text-sm font-semibold">{label}</h3>
-    <Table><TableHeader><TableRow><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Material")}</TableHead><TableHead>{uiText("Requested")}</TableHead><TableHead>{uiText("Issued so far")}</TableHead><TableHead>{uiText("Remaining")}</TableHead><TableHead>{uiText("Source")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
+    {!requirements.length ? <p className="text-muted-foreground">{uiText("No pending requests from branches right now.", "Abhi branches se koi pending request nahi hai.")}</p> : <Table><TableHeader><TableRow><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Material")}</TableHead><TableHead>{uiText("Requested")}</TableHead><TableHead>{uiText("Issued so far")}</TableHead><TableHead>{uiText("Remaining")}</TableHead><TableHead>{uiText("Source")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
       {requirements.map((r) => <TableRow key={`${r.kind}-${r.lineId}`}>
         <TableCell>{r.branchName}</TableCell>
         <TableCell>{r.materialName} <span className="text-muted-foreground text-xs">({r.unit})</span></TableCell>
@@ -495,6 +494,6 @@ function PendingRequirementsPanel({ requirements, label, onDispatch }: { require
         <TableCell><Badge variant="outline">{r.kind === "INDENT" ? uiText("Indent") : uiText("Requisition")}</Badge></TableCell>
         <TableCell><Button size="sm" onClick={() => onDispatch(r)}>{uiText("Dispatch")}</Button></TableCell>
       </TableRow>)}
-    </TableBody></Table>
+    </TableBody></Table>}
   </CardContent></Card>;
 }

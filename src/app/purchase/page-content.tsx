@@ -365,6 +365,7 @@ export default function PurchasePage() {
               })}
             </TableBody>
           </Table>
+          {!indents.length && <p className="pt-3 text-muted-foreground">{uiText("No indents yet — raise one above.", "Abhi koi indent nahi — upar se ek raise karein.")}</p>}
         </CardContent>
       </Card>
 

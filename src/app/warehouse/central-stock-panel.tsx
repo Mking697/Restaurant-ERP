@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { BatchPanel } from "../inventory/batch-panel";
 const UNITS = ["kg", "g", "ltr", "ml", "pcs", "box", "pack"];
 interface Balance { rawMaterialId: string; qtyOnHand: string; minStockLevel: string; maxStockLevel: string; }
@@ -103,9 +104,17 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Save failed"); }
     finally { if (current()) setEditBusy(false); }
   }
+  React.useEffect(() => {
+    // Dec 2026 UI-audit follow-up: almost every real deployment has
+    // exactly one Central warehouse / one Base Kitchen, so forcing the
+    // manager to open a dropdown and pick it every time added a dead
+    // click. Auto-select the only warehouse; still a real dropdown if a
+    // second one is ever created.
+    if (!warehouseId && warehouses.length === 1) setWarehouseId(warehouses[0].id);
+  }, [warehouseId, warehouses]);
   return <section aria-label={label ?? uiText("Central stock-in and balances")} className="my-4 space-y-3">
     <h2>{label ?? uiText("Central stock-in and balances")}</h2>
-    <label className="block">{uiText("Central warehouse")}<select aria-label="Central stock warehouse" value={warehouseId} onChange={e => setWarehouseId(e.target.value)}><option value="">{uiText("Select central warehouse")}</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
+    <label className="block space-y-1 text-xs font-medium max-w-xs"><span>{uiText("Warehouse")}</span><Select aria-label="Central stock warehouse" value={warehouseId} onChange={e => setWarehouseId(e.target.value)}><option value="">{uiText("Select warehouse")}</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</Select></label>
     {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
     {warehouseId && allowed && <>
       {loaded === scope && !!balances.length && <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Qty on hand")}</TableHead><TableHead>{uiText("Min / Max")}</TableHead><TableHead>{uiText("Next expiry")}</TableHead><TableHead>{uiText("Flags")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
@@ -119,21 +128,22 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
         </TableRow>; })}
       </TableBody></Table>}
       {loaded === scope && !balances.length && <p>{uiText("No stock yet in this warehouse.")}</p>}
-      <form onSubmit={save}><fieldset disabled={busy} className="space-y-2 rounded border p-3">
+      <form onSubmit={save}><fieldset disabled={busy} className="max-w-md space-y-3 rounded-lg border p-4">
+        <h3 className="text-sm font-semibold">{uiText("Receive stock (manual item receive)", "Stock receive karein (manual item receive)")}</h3>
         {newItemMode ? <>
-          <label className="block">{uiText("New item name")}<input required aria-label="New item name" value={newItemName} onChange={e => setNewItemName(e.target.value)} /></label>
-          <label className="block">{uiText("Unit")}<select aria-label="New item unit" value={newItemUnit} onChange={e => setNewItemUnit(e.target.value)}>{UNITS.map(u => <option key={u} value={u}>{u}</option>)}</select></label>
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("New item name")}</span><Input required aria-label="New item name" value={newItemName} onChange={e => setNewItemName(e.target.value)} /></label>
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Unit")}</span><Select aria-label="New item unit" value={newItemUnit} onChange={e => setNewItemUnit(e.target.value)}>{UNITS.map(u => <option key={u} value={u}>{u}</option>)}</Select></label>
           <Button type="button" variant="outline" size="sm" onClick={() => { setNewItemMode(false); setNewItemName(""); }}>{uiText("Cancel — pick existing item instead")}</Button>
         </> : <>
-          <label className="block">{uiText("Raw material")}<select required aria-label="Central stock material" value={rawMaterialId} onChange={e => setRawMaterialId(e.target.value)}><option value="">{uiText("Select material")}</option>{materials.map(m => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</select></label>
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Raw material")}</span><Select required aria-label="Central stock material" value={rawMaterialId} onChange={e => setRawMaterialId(e.target.value)}><option value="">{uiText("Select material")}</option>{materials.map(m => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select></label>
           <Button type="button" variant="outline" size="sm" onClick={() => { setNewItemMode(true); setRawMaterialId(""); }}>{uiText("+ Add Item (new material)", "+ Add Item (naya material)")}</Button>
         </>}
-        <label className="block">{uiText("Quantity")}<input required aria-label="Central stock quantity" type="number" min="0.001" step="0.001" value={qty} onChange={e => setQty(e.target.value)} /></label>
-        <label className="block">{uiText("Batch reference")}<input aria-label="Central batch reference" value={batchNo} onChange={e => setBatchNo(e.target.value)} /></label>
-        <label className="block">{uiText("Expiry date")}<input aria-label="Central expiry date" type="date" disabled={nonExpiring} value={expiryDate} onChange={e => setExpiryDate(e.target.value)} /></label>
-        <p>{uiText("Unknown expiry remains HELD. Consumption / FEFO dispatch is blocked until Owner verification.")}</p>
-        {actor.role === "SUPER_ADMIN" && <><label><input type="checkbox" checked={nonExpiring} onChange={e => setNonExpiring(e.target.checked)} /> {uiText("Owner verified non-expiring")}</label><label className="block">{uiText("Verification evidence")}<input required={nonExpiring} aria-label="Central verification evidence" value={evidence} onChange={e => setEvidence(e.target.value)} /></label></>}
-        <label className="block">{uiText("Stock-in note")}<input maxLength={500} value={note} onChange={e => setNote(e.target.value)} /></label>
+        <label className="block space-y-1 text-xs font-medium"><span>{uiText("Quantity")}</span><Input required aria-label="Central stock quantity" type="number" min="0.001" step="0.001" value={qty} onChange={e => setQty(e.target.value)} /></label>
+        <label className="block space-y-1 text-xs font-medium"><span>{uiText("Batch reference")}</span><Input aria-label="Central batch reference" value={batchNo} onChange={e => setBatchNo(e.target.value)} /></label>
+        <label className="block space-y-1 text-xs font-medium"><span>{uiText("Expiry date")}</span><Input aria-label="Central expiry date" type="date" disabled={nonExpiring} value={expiryDate} onChange={e => setExpiryDate(e.target.value)} /></label>
+        <p className="text-xs text-muted-foreground">{uiText("Unknown expiry remains HELD. Consumption / FEFO dispatch is blocked until Owner verification.")}</p>
+        {actor.role === "SUPER_ADMIN" && <><label className="flex items-center gap-2 text-xs font-medium"><input type="checkbox" checked={nonExpiring} onChange={e => setNonExpiring(e.target.checked)} /> {uiText("Owner verified non-expiring")}</label><label className="block space-y-1 text-xs font-medium"><span>{uiText("Verification evidence")}</span><Input required={nonExpiring} aria-label="Central verification evidence" value={evidence} onChange={e => setEvidence(e.target.value)} /></label></>}
+        <label className="block space-y-1 text-xs font-medium"><span>{uiText("Stock-in note")}</span><Input maxLength={500} value={note} onChange={e => setNote(e.target.value)} /></label>
         <Button type="submit" disabled={busy}>{newItemMode ? uiText("Add Item & record stock-in") : uiText("Record central stock-in")}</Button>
       </fieldset></form>
       <BatchPanel warehouseId={warehouseId} refreshToken={refresh} />
