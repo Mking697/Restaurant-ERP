@@ -18,7 +18,7 @@ import { Select } from "@/components/ui/select";
 import { useConfirm } from "@/components/confirm-dialog";
 import { hasCurrentModule, requestJson, useCurrentUser } from "@/lib/current-user";
 import { useBranches, useSelectedBranchId } from "@/lib/current-branch";
-import { Truck, Warehouse as WarehouseIcon, PackageCheck, Trash2 } from "lucide-react";
+import { Truck, Warehouse as WarehouseIcon, PackageCheck, Trash2, Pencil } from "lucide-react";
 
 interface WarehouseRow { id: string; type: "CENTRAL" | "BRANCH" | "BASE_KITCHEN"; branchId: string | null; name: string; createdAt: string; }
 interface Allocation { id: string; batchNo: string; expiryDate: string | null; expiryStatus: string; qtyDispatched: string; qtyReceived: string | null; }
@@ -77,6 +77,9 @@ export default function WarehousePage() {
   const [receiveBusy, setReceiveBusy] = React.useState(false);
   const [receiveResult, setReceiveResult] = React.useState<{ variance: string } | null>(null);
   const [deleteBusyId, setDeleteBusyId] = React.useState("");
+  const [renameTarget, setRenameTarget] = React.useState<{ id: string; name: string } | null>(null);
+  const [renameValue, setRenameValue] = React.useState("");
+  const [renameBusyId, setRenameBusyId] = React.useState("");
   const { confirm, ConfirmHost } = useConfirm();
 
   const transfersUrl = "/api/stock-transfers" + (selected !== "all" ? `?branchId=${encodeURIComponent(selected)}` : "");
@@ -242,8 +245,32 @@ export default function WarehousePage() {
     finally { if (current()) setDeleteBusyId(""); }
   }
 
+  async function saveRename() {
+    if (!current() || !renameTarget || renameBusyId) return;
+    const name = renameValue.trim();
+    if (!name) { setError(uiText("Name cannot be blank", "Name khaali nahi ho sakta")); return; }
+    setRenameBusyId(renameTarget.id); setError(""); setMessage("");
+    try {
+      await requestJson(`/api/warehouses/${encodeURIComponent(renameTarget.id)}`, { method: "PATCH", body: JSON.stringify({ name }) });
+      if (!current()) return;
+      setMessage(uiText("Warehouse renamed.", "Warehouse ka naam badal diya."));
+      setRenameTarget(null);
+      await loadAll();
+    } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Rename failed"); }
+    finally { if (current()) setRenameBusyId(""); }
+  }
+
   return <AppShell activeHref="/warehouse">
     <ConfirmHost />
+    <Dialog open={!!renameTarget} onOpenChange={(v) => { if (!v) setRenameTarget(null); }}>
+      <DialogContent><DialogHeader><DialogTitle>{uiText("Rename warehouse")}</DialogTitle><DialogDescription>{uiText("Changes only the display name — type, branch and linked stock/transfers are unaffected.", "Sirf display name badalta hai — type, branch aur linked stock/transfers pe koi asar nahi.")}</DialogDescription></DialogHeader>
+        <form onSubmit={(e) => { e.preventDefault(); saveRename(); }}><fieldset disabled={!!renameBusyId} className="space-y-3">
+          {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Name")}</span><Input required autoFocus value={renameValue} onChange={(e) => setRenameValue(e.target.value)} /></label>
+          <DialogFooter><Button type="button" variant="outline" onClick={() => setRenameTarget(null)}>{uiText("Cancel")}</Button><Button type="submit">{renameBusyId ? uiText("Saving…") : uiText("Save")}</Button></DialogFooter>
+        </fieldset></form>
+      </DialogContent>
+    </Dialog>
     <PageHeader title={uiText("Warehouse & Stock Transfers")} description={uiText("2-level stock: Central warehouse dispatches raw material, branch confirms receipt — central stock is reserved on FEFO dispatch; branch stock moves on receive.", "2-level stock: Central warehouse se raw material dispatch hota hai, branch receive confirm karti hai — central stock FEFO dispatch par reserve hota hai, branch stock receive par move hota hai.")}>
       <div className="flex gap-2">
         {isOwner && <Dialog open={whOpen && loadedScope === scopeKey} onOpenChange={(v) => { setWhOpen(v); if (v) { setError(""); setWhType("CENTRAL"); setWhName(""); setWhBranchId(""); } }}>
@@ -350,7 +377,7 @@ export default function WarehousePage() {
               <CentralStockPanel key={scopeKey + "-central"} warehouses={centralWarehouses} materials={materials} label={uiText("Central Warehouse stock-in and balances", "Central Warehouse stock-in aur balances")} />
               <Card><CardContent className="pt-5">
                 <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
-                  {centralWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
+                  {centralWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
                 </TableBody></Table>
                 {!loading && !centralWarehouses.length && <p>{uiText("No Central Warehouse yet — create one.", "Abhi tak koi Central Warehouse nahi — ek banao.")}</p>}
               </CardContent></Card>
@@ -359,7 +386,7 @@ export default function WarehousePage() {
               <CentralStockPanel key={scopeKey + "-bk"} warehouses={baseKitchenWarehouses} materials={materials} label={uiText("Base Kitchen stock-in and balances", "Base Kitchen stock-in aur balances")} />
               <Card><CardContent className="pt-5">
                 <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
-                  {baseKitchenWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
+                  {baseKitchenWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
                 </TableBody></Table>
                 {!loading && !baseKitchenWarehouses.length && <p>{uiText("No Base Kitchen warehouse yet — only one is ever needed; create it once.", "Abhi tak koi Base Kitchen warehouse nahi — sirf ek hi chahiye; ek baar banao.")}</p>}
               </CardContent></Card>
@@ -368,7 +395,7 @@ export default function WarehousePage() {
           <Card className="mt-4"><CardContent className="pt-5">
             <h3 className="mb-2 text-sm font-semibold">{uiText("All warehouses (including branch stores)", "Sabhi warehouses (branch stores sahit)")}</h3>
             <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Type")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
-              {warehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell><Badge variant={w.type === "CENTRAL" ? "default" : w.type === "BASE_KITCHEN" ? "warning" : "outline"}>{w.type}</Badge></TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
+              {warehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell><Badge variant={w.type === "CENTRAL" ? "default" : w.type === "BASE_KITCHEN" ? "warning" : "outline"}>{w.type}</Badge></TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
             </TableBody></Table>
             {!loading && !warehouses.length && <p>{uiText("No warehouses yet — create a Central warehouse and a Branch warehouse per branch.")}</p>}
           </CardContent></Card>
