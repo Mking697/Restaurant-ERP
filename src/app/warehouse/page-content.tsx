@@ -172,6 +172,24 @@ export default function WarehousePage() {
     setDispatchOpen(true);
   }
 
+  // Dec 2026 real-use follow-up (Owner-requested 2-tab restructure): the
+  // Dispatch Transfer dialog is shared between the Central Warehouse and
+  // Base Kitchen "Stock Transfer" sub-tabs — each has its own trigger
+  // button (not a single global one in the header anymore), and opening
+  // it from either tab pre-selects a sensible default material/source
+  // for that warehouse type instead of leaving a cross-type default.
+  function openDispatchFor(type: "CENTRAL" | "BASE_KITCHEN") {
+    if (!current()) return;
+    setError("");
+    const sourceList = type === "CENTRAL" ? centralWarehouses : baseKitchenWarehouses;
+    const matchingMaterial = materials.find((m) => (m.sourceWarehouseType ?? "CENTRAL") === type);
+    setRawMaterialId(matchingMaterial?.id ?? materials[0]?.id ?? "");
+    setFromWarehouseId(sourceList[0]?.id ?? "");
+    setToWarehouseId(myBranchWarehouse?.id ?? "");
+    setQtyDispatched("1"); setIndentLineId(""); setRequisitionLineId(""); setAdHocRequestId("");
+    setDispatchOpen(true);
+  }
+
   // Nov 2026: optional fulfillment of an approved branch Indent — a raw
   // material Indent no longer becomes a vendor PO (see Purchase & GRN); this
   // lists APPROVED indents for the selected destination branch so the
@@ -292,6 +310,88 @@ export default function WarehousePage() {
     finally { if (current()) setRenameBusyId(""); }
   }
 
+  // Dec 2026 Owner-requested restructure: the page used to be organised by
+  // FUNCTION first (Stock Transfers / Warehouses / Central Purchase / Base
+  // Kitchen Purchase) with Central vs Base Kitchen buried as a sub-tab only
+  // inside "Warehouses". Flipped to organise by LOCATION first — Central
+  // Warehouse and Base Kitchen are now the only two top-level tabs, and
+  // each gets the identical 4-way split (Inventory / Stock Transfer /
+  // Purchase / Pending Request) so both supply points look and work the
+  // same way.
+  function renderStockTransferTab(type: "CENTRAL" | "BASE_KITCHEN", list: TransferRow[]) {
+    return <>
+      <div className="mb-4">
+        <Button size="sm" onClick={() => openDispatchFor(type)}><Truck className="size-4" /> {uiText("Dispatch Transfer")}</Button>
+      </div>
+      <Card><CardContent className="pt-5">
+        {loading ? <TableSkeleton cols={7} /> : <Table><TableHeader><TableRow><TableHead>{uiText("Material")}</TableHead><TableHead>{uiText("From")}</TableHead><TableHead>{uiText("To")}</TableHead><TableHead>{uiText("Dispatched")}</TableHead><TableHead>{uiText("Received")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
+          {list.map((t) => <TableRow key={t.id}>
+            <TableCell>{materialLabel(t.rawMaterialId)}</TableCell>
+            <TableCell>{warehouseLabel(t.fromWarehouseId)}</TableCell>
+            <TableCell>{warehouseLabel(t.toWarehouseId)}</TableCell>
+            <TableCell>{t.qtyDispatched}</TableCell>
+            <TableCell>{t.qtyReceived ?? "—"}{t.qtyReceived && Number(t.qtyReceived) < Number(t.qtyDispatched) && <Badge variant="destructive" className="ml-2">{uiText("shortfall")}</Badge>}</TableCell>
+            <TableCell><Badge variant={STATUS_VARIANT[t.status]}>{t.status}</Badge></TableCell>
+            <TableCell>{t.status === "DISPATCHED" && <Dialog open={receiveId === t.id} onOpenChange={(v) => { setReceiveId(v ? t.id : ""); setQtyReceived(v ? t.qtyDispatched : ""); setLotCounts(Object.fromEntries((t.allocations ?? []).map(l => [l.id, l.qtyDispatched]))); setReceiveResult(null); setError(""); }}>
+              <DialogTrigger asChild><Button size="sm" variant="outline"><PackageCheck className="size-4" /> {uiText("Receive")}</Button></DialogTrigger>
+              <DialogContent><DialogHeader><DialogTitle>{uiText("Confirm Receipt")}</DialogTitle><DialogDescription>{uiText("Enter the actual quantity received — any shortfall vs dispatched is recorded as transit variance.")}</DialogDescription></DialogHeader>
+                {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+                {(t.allocations ?? []).length ? <fieldset disabled={receiveBusy} className="space-y-2"><p>{uiText("Count each original lot separately. Full dispatched quantities are prefilled; change exact lots for a shortfall.")}</p>{t.allocations.map(lot => <label key={lot.id} className="block space-y-1 text-xs"><span>{lot.batchNo} — {uiText("Original expiry")}: {lot.expiryDate?.slice(0, 10) ?? lot.expiryStatus}; {uiText("Dispatched")}: {lot.qtyDispatched}</span><Input aria-label={`Received quantity for lot ${lot.id}`} type="number" min="0" max={lot.qtyDispatched} step="0.001" value={lotCounts[lot.id] ?? lot.qtyDispatched} onChange={e => setLotCounts(prev => ({ ...prev, [lot.id]: e.target.value }))} /></label>)}</fieldset> : <label className="block space-y-1 text-xs font-medium"><span>{uiText("Qty received")}</span><Input type="number" min="0" max={t.qtyDispatched} step="0.001" value={qtyReceived} onChange={(e) => setQtyReceived(e.target.value)} /></label>}
+                {receiveResult && <p className={Number(receiveResult.variance) > 0 ? "text-destructive text-sm" : "text-sm"}>{uiText("Variance:")} {receiveResult.variance}</p>}
+                <DialogFooter><Button type="button" variant="outline" onClick={() => setReceiveId("")}>{uiText("Close")}</Button><Button disabled={receiveBusy} onClick={receiveTransfer}>{receiveBusy ? uiText("Confirming…") : uiText("Confirm Receipt")}</Button></DialogFooter>
+              </DialogContent>
+            </Dialog>}</TableCell>
+          </TableRow>)}
+        </TableBody></Table>}
+        {!loading && !list.length && <p>{uiText("No stock transfers in this scope.")}</p>}
+      </CardContent></Card>
+      {pendingAdHocRequests.filter(canDecideAdHoc).length > 0 && <Card className="mt-4"><CardContent className="pt-5 space-y-3">
+        <h3 className="text-sm font-semibold">{uiText("Ad-hoc Dispatch Approvals Pending", "Pending Ad-hoc Dispatch Approvals")}</h3>
+        <p className="text-xs text-muted-foreground">{uiText("Central Warehouse wants to send your branch stock it did not request — approve only if you actually want it.", "Central Warehouse aapki branch ko aisa stock bhejna chahta hai jo request nahi kiya gaya — tabhi approve karein jab aapko wo chahiye ho.")}</p>
+        <Table><TableHeader><TableRow><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Material")}</TableHead><TableHead>{uiText("Qty")}</TableHead><TableHead>{uiText("Reason")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
+          {pendingAdHocRequests.filter(canDecideAdHoc).map((r) => <TableRow key={r.id}>
+            <TableCell>{branchLabel(r.branchId)}</TableCell>
+            <TableCell>{materialLabel(r.rawMaterialId)}</TableCell>
+            <TableCell>{r.qty}</TableCell>
+            <TableCell>{r.reasonNote || "—"}</TableCell>
+            <TableCell className="flex gap-2">
+              <Button size="sm" disabled={decideBusyId === r.id} onClick={() => decideAdHoc(r.id, true)}>{uiText("Approve")}</Button>
+              <Button size="sm" variant="outline" disabled={decideBusyId === r.id} onClick={() => decideAdHoc(r.id, false)}>{uiText("Reject")}</Button>
+            </TableCell>
+          </TableRow>)}
+        </TableBody></Table>
+      </CardContent></Card>}
+    </>;
+  }
+
+  function renderWarehouseTypeWorkspace(type: "CENTRAL" | "BASE_KITCHEN") {
+    const typeWarehouses = type === "CENTRAL" ? centralWarehouses : baseKitchenWarehouses;
+    const typeTransfers = transfers.filter((t) => typeWarehouses.some((w) => w.id === t.fromWarehouseId));
+    const requirements = type === "CENTRAL" ? centralRequirements : baseKitchenRequirements;
+    const label = type === "CENTRAL" ? uiText("Central Warehouse") : uiText("Base Kitchen");
+    const noWarehouseMsg = type === "CENTRAL" ? uiText("No Central Warehouse yet — create one.", "Abhi tak koi Central Warehouse nahi — ek banao.") : uiText("No Base Kitchen warehouse yet — only one is ever needed; create it once.", "Abhi tak koi Base Kitchen warehouse nahi — sirf ek hi chahiye; ek baar banao.");
+    return <Tabs defaultValue="inventory">
+      <TabsList>
+        <TabsTrigger value="inventory">{uiText("Inventory")}</TabsTrigger>
+        <TabsTrigger value="transfer">{uiText("Stock Transfer")}</TabsTrigger>
+        <TabsTrigger value="purchase">{uiText("Purchase")}</TabsTrigger>
+        <TabsTrigger value="pending">{uiText("Pending Request")}</TabsTrigger>
+      </TabsList>
+      <TabsContent value="inventory">
+        <CentralStockPanel key={scopeKey + "-" + type} warehouses={typeWarehouses} materials={materials} label={uiText(`${label} stock-in and balances`)} onMaterialCreated={loadAll} />
+        <Card className="mt-4"><CardContent className="pt-5">
+          <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
+            {typeWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
+          </TableBody></Table>
+          {!loading && !typeWarehouses.length && <p>{noWarehouseMsg}</p>}
+        </CardContent></Card>
+      </TabsContent>
+      <TabsContent value="transfer">{renderStockTransferTab(type, typeTransfers)}</TabsContent>
+      <TabsContent value="purchase"><CentralPurchasePanel key={scopeKey + "-purchase-" + type} warehouses={typeWarehouses} materials={materials} warehouseTypeLabel={label} /></TabsContent>
+      <TabsContent value="pending"><PendingRequirementsPanel requirements={requirements} label={uiText(`Pending requirements from branches (${label})`)} onDispatch={(req) => dispatchRequirement(req, typeWarehouses)} /></TabsContent>
+    </Tabs>;
+  }
+
   return <AppShell activeHref="/warehouse">
     <ConfirmHost />
     <Dialog open={!!renameTarget} onOpenChange={(v) => { if (!v) setRenameTarget(null); }}>
@@ -317,152 +417,59 @@ export default function WarehousePage() {
             </fieldset></form>
           </DialogContent>
         </Dialog>}
-        {allowed && <Dialog open={dispatchOpen && loadedScope === scopeKey} onOpenChange={(v) => { setDispatchOpen(v); if (v) { setError(""); setRawMaterialId(materials[0]?.id ?? ""); setToWarehouseId(myBranchWarehouse?.id ?? ""); setQtyDispatched("1"); setIndentLineId(""); setRequisitionLineId(""); setAdHocRequestId(""); } }}>
-          <DialogTrigger asChild><Button size="sm"><Truck className="size-4" /> {uiText("Dispatch Transfer")}</Button></DialogTrigger>
-          <DialogContent><DialogHeader><DialogTitle>{uiText("Dispatch Stock Transfer")}</DialogTitle><DialogDescription>{uiText("Central or Base Kitchen → Branch only. FEFO selects eligible lots and preserves original expiry. Expired / HELD / unknown-expiry stock is blocked. Branch inventory updates on receipt.", "Central ya Base Kitchen → Branch hi. Branch inventory sirf receive confirm hone par update hoti hai.")}</DialogDescription></DialogHeader>
-            {(!centralWarehouses.length && !baseKitchenWarehouses.length) || !branchWarehouses.length ? <p role="alert" className="text-destructive">{uiText("Create a CENTRAL or BASE_KITCHEN warehouse and a BRANCH warehouse first.")}</p> : <form onSubmit={dispatchTransfer}><fieldset disabled={dispatchBusy} className="space-y-3">
-              {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
-              <label className="block space-y-1 text-xs font-medium"><span>{uiText("Raw material")}</span><Select required value={rawMaterialId} onChange={(e) => setRawMaterialId(e.target.value)}><option value="">{uiText("Select")}</option>{materials.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select></label>
-              <label className="block space-y-1 text-xs font-medium"><span>{selectedMaterialSource === "BASE_KITCHEN" ? uiText("From (Base Kitchen)", "From (Base Kitchen)") : uiText("From (Central)")}</span><Select required value={fromWarehouseId} onChange={(e) => setFromWarehouseId(e.target.value)}>{!fromOptions.length && <option value="">{uiText("No matching warehouse yet")}</option>}{fromOptions.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</Select></label>
-              <label className="block space-y-1 text-xs font-medium"><span>{uiText("To (Branch)")}</span><Select required disabled={!isOwner} value={toWarehouseId} onChange={(e) => setToWarehouseId(e.target.value)}><option value="">{uiText("Select")}</option>{branchWarehouses.map((w) => <option key={w.id} value={w.id}>{w.name} — {branchLabel(w.branchId)}</option>)}</Select></label>
-              <label className="block space-y-1 text-xs font-medium"><span>{uiText("Qty dispatched")}</span><Input required type="number" min="0.001" step="0.001" value={qtyDispatched} onChange={(e) => setQtyDispatched(e.target.value)} /></label>
-              {indentLineChoices.length > 0 && <label className="block space-y-1 text-xs font-medium"><span>{uiText("Fulfill approved indent line (optional)", "Approved indent line fulfill karein (optional)")}</span><Select value={indentLineId} onChange={(e) => { const id = e.target.value; setIndentLineId(id); const picked = indentLineChoices.find((l) => l.id === id); if (picked) setQtyDispatched(picked.qty); }}><option value="">{uiText("Not linked to an indent", "Kisi indent se linked nahi")}</option>{indentLineChoices.map((line) => <option key={line.id} value={line.id}>{line.indentShort} — {line.name} ({line.qty} {line.unit})</option>)}</Select></label>}
-              {!indentLineId && (
-                usableAdHocRequests.length > 0 ? (
-                  <p className="text-xs text-success">{uiText(`Ad-hoc dispatch approved by the branch (up to ${usableAdHocRequests[0].qty}).`, `Branch ne ad-hoc dispatch approve kar diya hai (max ${usableAdHocRequests[0].qty}).`)}</p>
-                ) : (
-                  <div className="rounded-md border border-amber-400 bg-amber-50 p-2 text-xs space-y-1">
-                    <p>{uiText("No indent linked — this branch has not asked for this material. Sending it needs that Branch Manager's approval first.", "Koi indent linked nahi — is branch ne yeh material request nahi kiya hai. Bhejne ke liye pehle us Branch Manager ka approval chahiye.")}</p>
-                    {destinationBranchId && pendingAdHocRequests.some((r) => r.branchId === destinationBranchId && r.rawMaterialId === rawMaterialId) ? (
-                      <p className="text-amber-700">{uiText("Approval already requested — waiting for the branch.", "Approval request already bhej di gayi hai — branch ka jawab wait kar rahe hain.")}</p>
-                    ) : (
-                      <Button type="button" size="sm" variant="outline" disabled={adHocBusy || !destinationBranchId} onClick={requestAdHocApproval}>{adHocBusy ? uiText("Requesting…") : uiText("Request ad-hoc approval from branch", "Branch se ad-hoc approval maango")}</Button>
-                    )}
-                  </div>
-                )
-              )}
-              <DialogFooter><Button type="button" variant="outline" onClick={() => setDispatchOpen(false)}>{uiText("Cancel")}</Button><Button type="submit" disabled={!toWarehouseId || !rawMaterialId || (!indentLineId && !usableAdHocRequests.length)}>{dispatchBusy ? uiText("Dispatching…") : uiText("Dispatch")}</Button></DialogFooter>
-            </fieldset></form>}
-          </DialogContent>
-        </Dialog>}
       </div>
     </PageHeader>
+    {/* Dec 2026: Dispatch Transfer dialog is now opened from a button inside
+        each warehouse type's "Stock Transfer" sub-tab (via openDispatchFor),
+        not a single global header button — rendered standalone here. */}
+    {allowed && <Dialog open={dispatchOpen && loadedScope === scopeKey} onOpenChange={(v) => { setDispatchOpen(v); if (v) { setError(""); } }}>
+      <DialogContent><DialogHeader><DialogTitle>{uiText("Dispatch Stock Transfer")}</DialogTitle><DialogDescription>{uiText("Central or Base Kitchen → Branch only. FEFO selects eligible lots and preserves original expiry. Expired / HELD / unknown-expiry stock is blocked. Branch inventory updates on receipt.", "Central ya Base Kitchen → Branch hi. Branch inventory sirf receive confirm hone par update hoti hai.")}</DialogDescription></DialogHeader>
+        {(!centralWarehouses.length && !baseKitchenWarehouses.length) || !branchWarehouses.length ? <p role="alert" className="text-destructive">{uiText("Create a CENTRAL or BASE_KITCHEN warehouse and a BRANCH warehouse first.")}</p> : <form onSubmit={dispatchTransfer}><fieldset disabled={dispatchBusy} className="space-y-3">
+          {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Raw material")}</span><Select required value={rawMaterialId} onChange={(e) => setRawMaterialId(e.target.value)}><option value="">{uiText("Select")}</option>{materials.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select></label>
+          <label className="block space-y-1 text-xs font-medium"><span>{selectedMaterialSource === "BASE_KITCHEN" ? uiText("From (Base Kitchen)", "From (Base Kitchen)") : uiText("From (Central)")}</span><Select required value={fromWarehouseId} onChange={(e) => setFromWarehouseId(e.target.value)}>{!fromOptions.length && <option value="">{uiText("No matching warehouse yet")}</option>}{fromOptions.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</Select></label>
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("To (Branch)")}</span><Select required disabled={!isOwner} value={toWarehouseId} onChange={(e) => setToWarehouseId(e.target.value)}><option value="">{uiText("Select")}</option>{branchWarehouses.map((w) => <option key={w.id} value={w.id}>{w.name} — {branchLabel(w.branchId)}</option>)}</Select></label>
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Qty dispatched")}</span><Input required type="number" min="0.001" step="0.001" value={qtyDispatched} onChange={(e) => setQtyDispatched(e.target.value)} /></label>
+          {indentLineChoices.length > 0 && <label className="block space-y-1 text-xs font-medium"><span>{uiText("Fulfill approved indent line (optional)", "Approved indent line fulfill karein (optional)")}</span><Select value={indentLineId} onChange={(e) => { const id = e.target.value; setIndentLineId(id); const picked = indentLineChoices.find((l) => l.id === id); if (picked) setQtyDispatched(picked.qty); }}><option value="">{uiText("Not linked to an indent", "Kisi indent se linked nahi")}</option>{indentLineChoices.map((line) => <option key={line.id} value={line.id}>{line.indentShort} — {line.name} ({line.qty} {line.unit})</option>)}</Select></label>}
+          {!indentLineId && (
+            usableAdHocRequests.length > 0 ? (
+              <p className="text-xs text-success">{uiText(`Ad-hoc dispatch approved by the branch (up to ${usableAdHocRequests[0].qty}).`, `Branch ne ad-hoc dispatch approve kar diya hai (max ${usableAdHocRequests[0].qty}).`)}</p>
+            ) : (
+              <div className="rounded-md border border-amber-400 bg-amber-50 p-2 text-xs space-y-1">
+                <p>{uiText("No indent linked — this branch has not asked for this material. Sending it needs that Branch Manager's approval first.", "Koi indent linked nahi — is branch ne yeh material request nahi kiya hai. Bhejne ke liye pehle us Branch Manager ka approval chahiye.")}</p>
+                {destinationBranchId && pendingAdHocRequests.some((r) => r.branchId === destinationBranchId && r.rawMaterialId === rawMaterialId) ? (
+                  <p className="text-amber-700">{uiText("Approval already requested — waiting for the branch.", "Approval request already bhej di gayi hai — branch ka jawab wait kar rahe hain.")}</p>
+                ) : (
+                  <Button type="button" size="sm" variant="outline" disabled={adHocBusy || !destinationBranchId} onClick={requestAdHocApproval}>{adHocBusy ? uiText("Requesting…") : uiText("Request ad-hoc approval from branch", "Branch se ad-hoc approval maango")}</Button>
+                )}
+              </div>
+            )
+          )}
+          <DialogFooter><Button type="button" variant="outline" onClick={() => setDispatchOpen(false)}>{uiText("Cancel")}</Button><Button type="submit" disabled={!toWarehouseId || !rawMaterialId || (!indentLineId && !usableAdHocRequests.length)}>{dispatchBusy ? uiText("Dispatching…") : uiText("Dispatch")}</Button></DialogFooter>
+        </fieldset></form>}
+      </DialogContent>
+    </Dialog>}
     <PendingWorkWidget />
 
     {!allowed ? <p role="alert">{uiText("Inventory permission is required.")}</p> : <>
       {error && <p role="alert" className="mb-4 text-destructive">{uiText(error)}</p>}{message && <p role="status" className="mb-4">{uiText(message)}</p>}
-      <Tabs defaultValue="transfers">
-        <TabsList><TabsTrigger value="transfers">{uiText("Stock Transfers")}</TabsTrigger><TabsTrigger value="warehouses">{uiText("Warehouses")}</TabsTrigger><TabsTrigger value="central-purchase">{uiText("Central Purchase")}</TabsTrigger><TabsTrigger value="base-kitchen-purchase">{uiText("Base Kitchen Purchase")}</TabsTrigger></TabsList>
-
-        <TabsContent value="transfers">
-          <Card><CardContent className="pt-5">
-            {loading ? <TableSkeleton cols={7} /> : <Table><TableHeader><TableRow><TableHead>{uiText("Material")}</TableHead><TableHead>{uiText("From")}</TableHead><TableHead>{uiText("To")}</TableHead><TableHead>{uiText("Dispatched")}</TableHead><TableHead>{uiText("Received")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
-              {transfers.map((t) => <TableRow key={t.id}>
-                <TableCell>{materialLabel(t.rawMaterialId)}</TableCell>
-                <TableCell>{warehouseLabel(t.fromWarehouseId)}</TableCell>
-                <TableCell>{warehouseLabel(t.toWarehouseId)}</TableCell>
-                <TableCell>{t.qtyDispatched}</TableCell>
-                <TableCell>{t.qtyReceived ?? "—"}{t.qtyReceived && Number(t.qtyReceived) < Number(t.qtyDispatched) && <Badge variant="destructive" className="ml-2">{uiText("shortfall")}</Badge>}</TableCell>
-                <TableCell><Badge variant={STATUS_VARIANT[t.status]}>{t.status}</Badge></TableCell>
-                <TableCell>{t.status === "DISPATCHED" && <Dialog open={receiveId === t.id} onOpenChange={(v) => { setReceiveId(v ? t.id : ""); setQtyReceived(v ? t.qtyDispatched : ""); setLotCounts(Object.fromEntries((t.allocations ?? []).map(l => [l.id, l.qtyDispatched]))); setReceiveResult(null); setError(""); }}>
-                  <DialogTrigger asChild><Button size="sm" variant="outline"><PackageCheck className="size-4" /> {uiText("Receive")}</Button></DialogTrigger>
-                  <DialogContent><DialogHeader><DialogTitle>{uiText("Confirm Receipt")}</DialogTitle><DialogDescription>{uiText("Enter the actual quantity received — any shortfall vs dispatched is recorded as transit variance.")}</DialogDescription></DialogHeader>
-                    {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
-                    {(t.allocations ?? []).length ? <fieldset disabled={receiveBusy} className="space-y-2"><p>{uiText("Count each original lot separately. Full dispatched quantities are prefilled; change exact lots for a shortfall.")}</p>{t.allocations.map(lot => <label key={lot.id} className="block space-y-1 text-xs"><span>{lot.batchNo} — {uiText("Original expiry")}: {lot.expiryDate?.slice(0, 10) ?? lot.expiryStatus}; {uiText("Dispatched")}: {lot.qtyDispatched}</span><Input aria-label={`Received quantity for lot ${lot.id}`} type="number" min="0" max={lot.qtyDispatched} step="0.001" value={lotCounts[lot.id] ?? lot.qtyDispatched} onChange={e => setLotCounts(prev => ({ ...prev, [lot.id]: e.target.value }))} /></label>)}</fieldset> : <label className="block space-y-1 text-xs font-medium"><span>{uiText("Qty received")}</span><Input type="number" min="0" max={t.qtyDispatched} step="0.001" value={qtyReceived} onChange={(e) => setQtyReceived(e.target.value)} /></label>}
-                    {receiveResult && <p className={Number(receiveResult.variance) > 0 ? "text-destructive text-sm" : "text-sm"}>{uiText("Variance:")} {receiveResult.variance}</p>}
-                    <DialogFooter><Button type="button" variant="outline" onClick={() => setReceiveId("")}>{uiText("Close")}</Button><Button disabled={receiveBusy} onClick={receiveTransfer}>{receiveBusy ? uiText("Confirming…") : uiText("Confirm Receipt")}</Button></DialogFooter>
-                  </DialogContent>
-                </Dialog>}</TableCell>
-              </TableRow>)}
-            </TableBody></Table>}
-            {!loading && !transfers.length && <p>{uiText("No stock transfers in this scope.")}</p>}
-          </CardContent></Card>
-          {pendingAdHocRequests.filter(canDecideAdHoc).length > 0 && <Card className="mt-4"><CardContent className="pt-5 space-y-3">
-            <h3 className="text-sm font-semibold">{uiText("Ad-hoc Dispatch Approvals Pending", "Pending Ad-hoc Dispatch Approvals")}</h3>
-            <p className="text-xs text-muted-foreground">{uiText("Central Warehouse wants to send your branch stock it did not request — approve only if you actually want it.", "Central Warehouse aapki branch ko aisa stock bhejna chahta hai jo request nahi kiya gaya — tabhi approve karein jab aapko wo chahiye ho.")}</p>
-            <Table><TableHeader><TableRow><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Material")}</TableHead><TableHead>{uiText("Qty")}</TableHead><TableHead>{uiText("Reason")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
-              {pendingAdHocRequests.filter(canDecideAdHoc).map((r) => <TableRow key={r.id}>
-                <TableCell>{branchLabel(r.branchId)}</TableCell>
-                <TableCell>{materialLabel(r.rawMaterialId)}</TableCell>
-                <TableCell>{r.qty}</TableCell>
-                <TableCell>{r.reasonNote || "—"}</TableCell>
-                <TableCell className="flex gap-2">
-                  <Button size="sm" disabled={decideBusyId === r.id} onClick={() => decideAdHoc(r.id, true)}>{uiText("Approve")}</Button>
-                  <Button size="sm" variant="outline" disabled={decideBusyId === r.id} onClick={() => decideAdHoc(r.id, false)}>{uiText("Reject")}</Button>
-                </TableCell>
-              </TableRow>)}
-            </TableBody></Table>
-          </CardContent></Card>}
-        </TabsContent>
-
-        <TabsContent value="warehouses">
-          {/* Owner's 8-point real-use-audit spec, point #1 (Nov 2026):
-              separate Central Warehouse vs Base Kitchen views — same
-              INVENTORY-gated access, but each supply point gets its own
-              stock-in/balance panel instead of one mixed screen. */}
-          <Tabs defaultValue="central">
-            <TabsList>
-              <TabsTrigger value="central">{uiText("Central Warehouse")}</TabsTrigger>
-              <TabsTrigger value="base-kitchen">{uiText("Base Kitchen")}</TabsTrigger>
-            </TabsList>
-            <TabsContent value="central">
-              <PendingRequirementsPanel requirements={centralRequirements} label={uiText("Pending requirements from branches (Central Warehouse)", "Branches se pending requirements (Central Warehouse)")} onDispatch={(req) => dispatchRequirement(req, centralWarehouses)} />
-              <CentralStockPanel key={scopeKey + "-central"} warehouses={centralWarehouses} materials={materials} label={uiText("Central Warehouse stock-in and balances", "Central Warehouse stock-in aur balances")} onMaterialCreated={loadAll} />
-              <Card><CardContent className="pt-5">
-                <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
-                  {centralWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
-                </TableBody></Table>
-                {!loading && !centralWarehouses.length && <p>{uiText("No Central Warehouse yet — create one.", "Abhi tak koi Central Warehouse nahi — ek banao.")}</p>}
-              </CardContent></Card>
-            </TabsContent>
-            <TabsContent value="base-kitchen">
-              <PendingRequirementsPanel requirements={baseKitchenRequirements} label={uiText("Pending requirements from branches (Base Kitchen)", "Branches se pending requirements (Base Kitchen)")} onDispatch={(req) => dispatchRequirement(req, baseKitchenWarehouses)} />
-              <CentralStockPanel key={scopeKey + "-bk"} warehouses={baseKitchenWarehouses} materials={materials} label={uiText("Base Kitchen stock-in and balances", "Base Kitchen stock-in aur balances")} onMaterialCreated={loadAll} />
-              <Card><CardContent className="pt-5">
-                <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
-                  {baseKitchenWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
-                </TableBody></Table>
-                {!loading && !baseKitchenWarehouses.length && <p>{uiText("No Base Kitchen warehouse yet — only one is ever needed; create it once.", "Abhi tak koi Base Kitchen warehouse nahi — sirf ek hi chahiye; ek baar banao.")}</p>}
-              </CardContent></Card>
-            </TabsContent>
-          </Tabs>
-          <Card className="mt-4"><CardContent className="pt-5">
-            {/* Nov 2026 real-use follow-up: everything (Central + Base
-                Kitchen + every branch's store) used to sit in one flat
-                table with just a Type badge to tell them apart — hard to
-                scan once there are several branches. Split into two
-                explicit buttons: "Warehouses" (Central/Base Kitchen —
-                supply points, already covered above) vs "Stores" (each
-                branch's own stock location). */}
-            <Tabs defaultValue="warehouses-list">
-              <TabsList>
-                <TabsTrigger value="warehouses-list">{uiText("Warehouses")} ({centralWarehouses.length + baseKitchenWarehouses.length})</TabsTrigger>
-                <TabsTrigger value="stores-list">{uiText("Stores")} ({branchWarehouses.length})</TabsTrigger>
-              </TabsList>
-              <TabsContent value="warehouses-list">
-                <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Type")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
-                  {[...centralWarehouses, ...baseKitchenWarehouses].map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell><Badge variant={w.type === "CENTRAL" ? "default" : "warning"}>{w.type}</Badge></TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
-                </TableBody></Table>
-                {!loading && !centralWarehouses.length && !baseKitchenWarehouses.length && <p>{uiText("No warehouses yet — create a Central warehouse and a Base Kitchen above.", "Abhi tak koi warehouse nahi — upar Central warehouse aur Base Kitchen banao.")}</p>}
-              </TabsContent>
-              <TabsContent value="stores-list">
-                <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
-                  {branchWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
-                </TableBody></Table>
-                {!loading && !branchWarehouses.length && <p>{uiText("No branch stores yet — create a BRANCH warehouse per branch.", "Abhi tak koi branch store nahi — har branch ke liye BRANCH warehouse banao.")}</p>}
-              </TabsContent>
-            </Tabs>
-          </CardContent></Card>
-        </TabsContent>
-
-
-        <TabsContent value="central-purchase">
-          <CentralPurchasePanel key={scopeKey + "-central"} warehouses={centralWarehouses} materials={materials} warehouseTypeLabel={uiText("Central")} />
-        </TabsContent>
-        <TabsContent value="base-kitchen-purchase">
-          <CentralPurchasePanel key={scopeKey + "-bk"} warehouses={baseKitchenWarehouses} materials={materials} warehouseTypeLabel={uiText("Base Kitchen")} />
-        </TabsContent>
+      <Tabs defaultValue="central-warehouse">
+        <TabsList><TabsTrigger value="central-warehouse">{uiText("Central Warehouse")}</TabsTrigger><TabsTrigger value="base-kitchen">{uiText("Base Kitchen")}</TabsTrigger></TabsList>
+        <TabsContent value="central-warehouse">{renderWarehouseTypeWorkspace("CENTRAL")}</TabsContent>
+        <TabsContent value="base-kitchen">{renderWarehouseTypeWorkspace("BASE_KITCHEN")}</TabsContent>
       </Tabs>
+
+      {/* Dec 2026: branch Stores (each branch's own stock location) don't
+          belong to either Central Warehouse or Base Kitchen tab — kept as
+          its own small section below so Owner can still rename/delete one
+          if needed. */}
+      <Card className="mt-4"><CardContent className="pt-5 space-y-3">
+        <h3 className="text-sm font-semibold">{uiText("Branch Stores")} ({branchWarehouses.length})</h3>
+        <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
+          {branchWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
+        </TableBody></Table>
+        {!loading && !branchWarehouses.length && <p>{uiText("No branch stores yet — create a BRANCH warehouse per branch.", "Abhi tak koi branch store nahi — har branch ke liye BRANCH warehouse banao.")}</p>}
+      </CardContent></Card>
     </>}
   </AppShell>;
 }
