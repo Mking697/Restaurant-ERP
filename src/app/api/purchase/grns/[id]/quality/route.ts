@@ -1,13 +1,12 @@
-import { mutate } from "@/lib/server/auth";
-import { api, body, json, string } from "@/lib/server/http";
-import { recordGrnQuality } from "@/lib/server/grn-quality";
+import { api, json } from "@/lib/server/http";
+import { assertBranchPurchaseRetired } from "@/lib/server/permissions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
-  return api(async () => {
-    const result = await mutate(request, async (tx, actor) => recordGrnQuality(tx, actor, string((await context.params).id, "GRN ID"), await body(request)));
-    return json(result);
-  });
+// POST /api/purchase/grns/[id]/quality — RETIRED (Dec 2026, Owner
+// decision). Branch-level GRN quality decision no longer exists; see
+// assertBranchPurchaseRetired.
+export async function POST() {
+  return api(async () => { assertBranchPurchaseRetired(); return json({}); });
 }

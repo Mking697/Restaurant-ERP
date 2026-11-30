@@ -1,8 +1,12 @@
-import { api, body, json, string } from "@/lib/server/http";
-import { mutate } from "@/lib/server/auth";
-import { recordVendorReturns } from "@/lib/server/vendor-returns";
-export const runtime="nodejs";
-export const dynamic="force-dynamic";
-export async function POST(request:Request,{params}:{params:Promise<{id:string}>}){
-  return api(async()=>json(await mutate(request,async(tx,actor)=>recordVendorReturns(tx,actor,string((await params).id,"GRN ID"),await body(request)))));
+import { api, json } from "@/lib/server/http";
+import { assertBranchPurchaseRetired } from "@/lib/server/permissions";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+// POST /api/purchase/grns/[id]/returns — RETIRED (Dec 2026, Owner
+// decision). Branch-level GRN quality-fail vendor returns no longer
+// exist; see assertBranchPurchaseRetired.
+export async function POST() {
+  return api(async () => { assertBranchPurchaseRetired(); return json({}); });
 }

@@ -33,6 +33,14 @@ export const warehouseStock = pgTable(
       .notNull()
       .references(() => rawMaterials.id),
     qtyOnHand: numeric("qty_on_hand", { precision: 12, scale: 3 }).notNull().default("0"),
+    // Nov 2026 real-use follow-up (Owner-requested): Central/Base Kitchen
+    // warehouses get the same Min/Max par-level concept branch
+    // inventory_stock already has, so the same low-stock/overstock alerts
+    // and "Edit Min/Max" UI can be reused for them. Additive, nullable-
+    // safe default "0" (= no alert), matching inventory_stock's own
+    // convention exactly.
+    minStockLevel: numeric("min_stock_level", { precision: 12, scale: 3 }).notNull().default("0"),
+    maxStockLevel: numeric("max_stock_level", { precision: 12, scale: 3 }).notNull().default("0"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

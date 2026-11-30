@@ -4,7 +4,7 @@ import { db } from "@/db/client";
 import { vendors } from "@/db/schema/vendors";
 import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json, string } from "@/lib/server/http";
-import { assertCentralStoreAccess, assertModule, HttpError } from "@/lib/server/permissions";
+import { assertAnyWarehouseManagerRole, assertModule, HttpError } from "@/lib/server/permissions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,18 +12,17 @@ export const dynamic = "force-dynamic";
 // Vendor master is a global catalog (not branch-scoped), same convention as
 // /api/raw-materials. GET is a read-only lookup for PO/Central-Purchase
 // vendor dropdowns, optionally filtered by `scope` (CENTRAL | STORE — see
-// src/db/schema/vendors.ts's scope note). POST creates a new vendor —
-// Nov 2026 (real-use audit): widened from Owner-only to any actor holding
-// PURCHASE_ORDER (Branch Manager, a dedicated Purchaser, or Owner) — a
-// vendor someone needs mid-PO shouldn't require waiting on the Owner to
-// come online. Safe because creation only ever produces a DRAFT row;
-// approveVendor (vendors/[id]/approve/route.ts) stays strictly Owner-only,
-// and assertVendorEligible (vendor-approval.ts) already hard-blocks any
-// real PO/indent submit against a non-APPROVED vendor with a clear 409 —
-// widening who can PROPOSE a vendor never widens who can let one start
-// receiving real purchases. The GET list below is intentionally
-// unfiltered by status (a DRAFT vendor DOES appear) so the PO screen can
-// label it "pending approval" instead of the vendor silently vanishing.
+// src/db/schema/vendors.ts's scope note).
+//
+// Owner decision (Dec 2026, reversing the Nov 2026 real-use-audit
+// widening documented below): a Branch can no longer propose a vendor at
+// all, even a STORE-scope one. Vendor onboarding (create) is Central
+// Warehouse / Base Kitchen / Owner ONLY, same gate as every other vendor-
+// identity-changing action on this file (see DELETE below) — "vendor add
+// ya remove karne ka kaam sirf Central Warehouse ya Base Kitchen karega,
+// Branch nahi kar sakta", verbatim. The prior (Nov 2026) widening comment
+// is kept only as history of why POST used to be looser; it no longer
+// describes current behaviour.
 export async function GET(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
@@ -42,20 +41,15 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   return api(async () => {
     const vendor = await mutate(request, async (tx, actor) => {
+      assertAnyWarehouseManagerRole(actor);
       assertModule(actor, "PURCHASE_ORDER");
       const input = await body(request);
       const name = string(input.name, "name").slice(0, 200);
       const phoneE164 = string(input.phoneE164, "phoneE164");
-      if (!/^\+\d{8,15}$/.test(phoneE164)) throw new HttpError(400, "phoneE164 must be E.164 (e.g. +255712345678)");
+      if (!/^\+\d{8,15}$/.test(phoneE164)) throw new HttpError(400, "phoneE164 must be E.164 (e.g. +255****5678)");
       const email = input.email === undefined || input.email === null ? "" : String(input.email).slice(0, 200);
       const tin = input.tin === undefined || input.tin === null ? "" : String(input.tin).slice(0, 50);
-      // Nov 2026: any PURCHASE_ORDER holder may propose a STORE-scope vendor
-      // (the only kind a branch/PO screen ever needs); a CENTRAL-scope
-      // vendor (Central Warehouse purchasing) still requires the same
-      // Owner/CENTRAL_STORE_MGR authority every other central-purchase
-      // route already requires — never silently downgraded by this widening.
       const scope = input.scope === "CENTRAL" ? "CENTRAL" : "STORE";
-      if (scope === "CENTRAL") assertCentralStoreAccess(actor);
       const [existing] = await tx.select({ id: vendors.id }).from(vendors).where(eq(vendors.phoneE164, phoneE164)).limit(1);
       if (existing) throw new HttpError(409, "A vendor with this phone number already exists");
       const id = randomUUID();

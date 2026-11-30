@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json, string } from "@/lib/server/http";
@@ -84,5 +84,32 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const { id } = await context.params;
     const rows = await db.select().from(warehouseStock).where(eq(warehouseStock.warehouseId, id));
     return json({ warehouseStock: rows });
+  });
+}
+
+// PATCH /api/warehouses/[id]/stock-in — Nov 2026 real-use follow-up
+// (Owner-requested): lets this warehouse's own manager (or Owner) correct
+// an existing material's min/max par levels, same convention and same
+// qty-is-never-editable-here rule as PATCH /api/inventory for branches.
+export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+  return api(async () => {
+    const updated = await mutate(request, async (tx, actor) => {
+      const { id } = await context.params;
+      const warehouse = await assertCentralWarehouse(tx, id);
+      assertWarehouseManagerAccess(actor, warehouse.type);
+      assertModule(actor, "INVENTORY");
+      const input = await body(request);
+      fields(input, ["rawMaterialId", "minStockLevel", "maxStockLevel"]);
+      const rawMaterialId = string(input.rawMaterialId, "rawMaterialId");
+      const minStockLevel = input.minStockLevel as string;
+      const maxStockLevel = input.maxStockLevel as string;
+      if (Number(maxStockLevel) > 0 && Number(maxStockLevel) < Number(minStockLevel)) throw new HttpError(400, "Max stock must be at least minimum stock");
+      const [existing] = await tx.select({ id: warehouseStock.id }).from(warehouseStock).where(and(eq(warehouseStock.warehouseId, id), eq(warehouseStock.rawMaterialId, rawMaterialId))).limit(1);
+      if (!existing) throw new HttpError(404, "Warehouse stock row not found — stock-in this material first");
+      await tx.update(warehouseStock).set({ minStockLevel, maxStockLevel, updatedAt: new Date() }).where(eq(warehouseStock.id, existing.id));
+      const [row] = await tx.select().from(warehouseStock).where(eq(warehouseStock.id, existing.id));
+      return row;
+    });
+    return json({ item: updated });
   });
 }

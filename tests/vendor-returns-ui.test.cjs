@@ -107,12 +107,8 @@ test('Accounts page exposes a grant-only read tab without expense or PO authorit
   assert.equal(h.calls.length, 1); assert.match(h.calls[0].url, /^\/api\/accounts\/vendor-refunds/);
 });
 
-test('Purchase page exposes shared returns panel and correct quality claim disclaimer', () => {
-  const source = fs.readFileSync('src/app/purchase/page-content.tsx', 'utf8');
-  assert.match(source, /<VendorReturnsPanel mode="purchase"/);
-  assert.match(source, /Failed quantities queue expected refund\/credit claims/);
-  assert.doesNotMatch(source, /receivables are not created yet/);
-});
+
+
 
 test('Purchase registers trusted failed quantities with an empty body and reloads expected claims', async () => {
   const h = await harness({ grns: [grn(), grn('pending', { qualityResult: 'PENDING' }), grn('pass', { qualityResult: 'PASS' }), grn('legacy', { qualityRecorded: false }), grn('reconcile', { reconciliationRequired: true }), grn('foreign', { branchId: 'b' })] });

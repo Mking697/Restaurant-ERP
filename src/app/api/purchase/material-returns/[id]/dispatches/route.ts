@@ -1,13 +1,15 @@
 import { db } from "@/db/client";
-import { mutate, requireIdentity } from "@/lib/server/auth";
-import { api, body, json } from "@/lib/server/http";
-import { allowedFields } from "@/lib/server/purchase";
-import { listReturnDispatches, recordReturnDispatch } from "@/lib/server/vendor-return-dispatch";
+import { requireIdentity } from "@/lib/server/auth";
+import { api, json } from "@/lib/server/http";
+import { assertBranchPurchaseRetired } from "@/lib/server/permissions";
+import { listReturnDispatches } from "@/lib/server/vendor-return-dispatch";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// GAP-018. GET lists dispatch events for a claim; POST records a new one.
+// GET: read-only history. Owner decision (Dec 2026): the branch material-
+// return pipeline is retired and its rows were deleted, so this now
+// always returns an empty list.
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   return api(async () => {
     const { id } = await params;
@@ -17,12 +19,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   });
 }
 
-export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  return api(async () => {
-    const { id } = await params;
-    const input = await body(request);
-    allowedFields(input, ["qtyDispatched", "reasonNote", "evidencePhotoUrl"]);
-    const result = await mutate(request, (tx, actor) => recordReturnDispatch(tx, actor, id, input));
-    return json(result, 201);
-  });
+// POST /api/purchase/material-returns/[id]/dispatches — RETIRED (Dec 2026).
+export async function POST() {
+  return api(async () => { assertBranchPurchaseRetired(); return json({}); });
 }

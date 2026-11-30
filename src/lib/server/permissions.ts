@@ -39,6 +39,23 @@ export function assertAnyWarehouseManagerRole(user: Identity) {
   if (user.role === "SUPER_ADMIN" || user.role === "CENTRAL_STORE_MGR" || user.role === "BASE_KITCHEN_MGR") return;
   throw new HttpError(403, "Central or Base Kitchen access requires Owner, Central Store Manager, or Base Kitchen Manager");
 }
+// Owner decision (Dec 2026): "Puri purchasing bhi Central Warehouse karega
+// ya Base Kitchen" — the Branch's own legacy vendor PO -> GRN -> 3-way-
+// match -> invoice -> payment pipeline (src/db/schema/purchase.ts's
+// purchaseOrders/grns/vendorInvoices/threeWayMatch/vendorPayments, plus
+// its material-return/debit-note side-effects) is retired entirely; all
+// real vendor purchasing now goes through the Central/Base Kitchen
+// pipeline (central-purchase.ts), already reachable by Owner via
+// assertWarehouseManagerAccess. Every mutating (POST/PATCH/DELETE) handler
+// on the retired routes calls this FIRST so the refusal is loud and
+// explicit for every caller, including Owner — there is no grandfathered
+// access path left to this pipeline, by design (its historical data was
+// deleted at the same time this was retired). GET handlers are
+// deliberately left working (now returning empty results) rather than
+// also blocked, so no client code 404s on a stale read.
+export function assertBranchPurchaseRetired(): never {
+  throw new HttpError(410, "Branch-level Purchase & GRN is retired. All real vendor purchasing now goes through Central Warehouse / Base Kitchen Purchase (see Warehouse & Transfers). Branches raise an Indent instead; Central/Base Kitchen dispatches against it.");
+}
 export function hasModule(user: Identity, key: ModuleKey) { return user.role === "SUPER_ADMIN" || user.moduleAccess.includes(key); }
 export function assertModule(user: Identity, key: ModuleKey) { if (!hasModule(user, key)) throw new HttpError(403, "Module access required"); }
 export function assertAnyModule(user: Identity, keys: ModuleKey[]) { if (!keys.some(key => hasModule(user, key))) throw new HttpError(403, "Module access required"); }

@@ -1,15 +1,11 @@
-import { mutate } from "@/lib/server/auth";
 import { api, json } from "@/lib/server/http";
-import { rejectGeneralPurchaseRequest } from "@/lib/server/general-purchase-approval";
+import { assertBranchPurchaseRetired } from "@/lib/server/permissions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// POST /api/purchase/general-purchase-requests/[id]/reject — Owner-only.
-export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  return api(async () => {
-    const { id } = await params;
-    const request_ = await mutate(request, (tx, actor) => rejectGeneralPurchaseRequest(tx, actor, id));
-    return json({ request: request_ });
-  });
+// POST /api/purchase/general-purchase-requests/[id]/reject — RETIRED
+// (Dec 2026, Owner decision). See approve/route.ts's comment.
+export async function POST() {
+  return api(async () => { assertBranchPurchaseRetired(); return json({}); });
 }
