@@ -152,9 +152,18 @@ export default function WarehousePage() {
   // Quick-dispatch from a Pending Requirement row — prefills the same
   // Dispatch Transfer dialog instead of making the dispatcher re-find the
   // material/branch/qty/link manually.
-  function dispatchRequirement(req: PendingRequirementRow) {
+  //
+  // Nov 2026 fix: this used to leave fromWarehouseId to the separate
+  // "auto-suggest From on material change" effect below, whose dependency
+  // array only re-runs on a dispatchOpen FALSE->TRUE transition — if the
+  // dialog was already open (or the effect simply hadn't re-run yet before
+  // paint), the Select's value matched no real <option>, showing the
+  // placeholder "No matching warehouse yet" even though a real warehouse
+  // existed. Set it directly here instead of depending on that effect.
+  function dispatchRequirement(req: PendingRequirementRow, sourceWarehouses: WarehouseRow[]) {
     if (!current()) return;
     setError(""); setRawMaterialId(req.rawMaterialId); setQtyDispatched(req.qtyRemaining);
+    setFromWarehouseId(sourceWarehouses[0]?.id ?? "");
     const branchWh = warehouses.find((w) => w.type === "BRANCH" && w.branchId === req.branchId);
     setToWarehouseId(branchWh?.id ?? "");
     setIndentLineId(req.kind === "INDENT" ? req.lineId : "");
@@ -308,7 +317,7 @@ export default function WarehousePage() {
             </fieldset></form>
           </DialogContent>
         </Dialog>}
-        {allowed && <Dialog open={dispatchOpen && loadedScope === scopeKey} onOpenChange={(v) => { setDispatchOpen(v); if (v) { setError(""); setRawMaterialId(materials[0]?.id ?? ""); setToWarehouseId(myBranchWarehouse?.id ?? ""); setQtyDispatched("1"); setIndentLineId(""); setAdHocRequestId(""); } }}>
+        {allowed && <Dialog open={dispatchOpen && loadedScope === scopeKey} onOpenChange={(v) => { setDispatchOpen(v); if (v) { setError(""); setRawMaterialId(materials[0]?.id ?? ""); setToWarehouseId(myBranchWarehouse?.id ?? ""); setQtyDispatched("1"); setIndentLineId(""); setRequisitionLineId(""); setAdHocRequestId(""); } }}>
           <DialogTrigger asChild><Button size="sm"><Truck className="size-4" /> {uiText("Dispatch Transfer")}</Button></DialogTrigger>
           <DialogContent><DialogHeader><DialogTitle>{uiText("Dispatch Stock Transfer")}</DialogTitle><DialogDescription>{uiText("Central or Base Kitchen → Branch only. FEFO selects eligible lots and preserves original expiry. Expired / HELD / unknown-expiry stock is blocked. Branch inventory updates on receipt.", "Central ya Base Kitchen → Branch hi. Branch inventory sirf receive confirm hone par update hoti hai.")}</DialogDescription></DialogHeader>
             {(!centralWarehouses.length && !baseKitchenWarehouses.length) || !branchWarehouses.length ? <p role="alert" className="text-destructive">{uiText("Create a CENTRAL or BASE_KITCHEN warehouse and a BRANCH warehouse first.")}</p> : <form onSubmit={dispatchTransfer}><fieldset disabled={dispatchBusy} className="space-y-3">
@@ -317,7 +326,7 @@ export default function WarehousePage() {
               <label className="block space-y-1 text-xs font-medium"><span>{selectedMaterialSource === "BASE_KITCHEN" ? uiText("From (Base Kitchen)", "From (Base Kitchen)") : uiText("From (Central)")}</span><Select required value={fromWarehouseId} onChange={(e) => setFromWarehouseId(e.target.value)}>{!fromOptions.length && <option value="">{uiText("No matching warehouse yet")}</option>}{fromOptions.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</Select></label>
               <label className="block space-y-1 text-xs font-medium"><span>{uiText("To (Branch)")}</span><Select required disabled={!isOwner} value={toWarehouseId} onChange={(e) => setToWarehouseId(e.target.value)}><option value="">{uiText("Select")}</option>{branchWarehouses.map((w) => <option key={w.id} value={w.id}>{w.name} — {branchLabel(w.branchId)}</option>)}</Select></label>
               <label className="block space-y-1 text-xs font-medium"><span>{uiText("Qty dispatched")}</span><Input required type="number" min="0.001" step="0.001" value={qtyDispatched} onChange={(e) => setQtyDispatched(e.target.value)} /></label>
-              {indentLineChoices.length > 0 && <label className="block space-y-1 text-xs font-medium"><span>{uiText("Fulfill approved indent line (optional)", "Approved indent line fulfill karein (optional)")}</span><Select value={indentLineId} onChange={(e) => setIndentLineId(e.target.value)}><option value="">{uiText("Not linked to an indent", "Kisi indent se linked nahi")}</option>{indentLineChoices.map((line) => <option key={line.id} value={line.id}>{line.indentShort} — {line.name} ({line.qty} {line.unit})</option>)}</Select></label>}
+              {indentLineChoices.length > 0 && <label className="block space-y-1 text-xs font-medium"><span>{uiText("Fulfill approved indent line (optional)", "Approved indent line fulfill karein (optional)")}</span><Select value={indentLineId} onChange={(e) => { const id = e.target.value; setIndentLineId(id); const picked = indentLineChoices.find((l) => l.id === id); if (picked) setQtyDispatched(picked.qty); }}><option value="">{uiText("Not linked to an indent", "Kisi indent se linked nahi")}</option>{indentLineChoices.map((line) => <option key={line.id} value={line.id}>{line.indentShort} — {line.name} ({line.qty} {line.unit})</option>)}</Select></label>}
               {!indentLineId && (
                 usableAdHocRequests.length > 0 ? (
                   <p className="text-xs text-success">{uiText(`Ad-hoc dispatch approved by the branch (up to ${usableAdHocRequests[0].qty}).`, `Branch ne ad-hoc dispatch approve kar diya hai (max ${usableAdHocRequests[0].qty}).`)}</p>
@@ -397,7 +406,7 @@ export default function WarehousePage() {
               <TabsTrigger value="base-kitchen">{uiText("Base Kitchen")}</TabsTrigger>
             </TabsList>
             <TabsContent value="central">
-              <PendingRequirementsPanel requirements={centralRequirements} label={uiText("Pending requirements from branches (Central Warehouse)", "Branches se pending requirements (Central Warehouse)")} onDispatch={dispatchRequirement} />
+              <PendingRequirementsPanel requirements={centralRequirements} label={uiText("Pending requirements from branches (Central Warehouse)", "Branches se pending requirements (Central Warehouse)")} onDispatch={(req) => dispatchRequirement(req, centralWarehouses)} />
               <CentralStockPanel key={scopeKey + "-central"} warehouses={centralWarehouses} materials={materials} label={uiText("Central Warehouse stock-in and balances", "Central Warehouse stock-in aur balances")} />
               <Card><CardContent className="pt-5">
                 <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
@@ -407,7 +416,7 @@ export default function WarehousePage() {
               </CardContent></Card>
             </TabsContent>
             <TabsContent value="base-kitchen">
-              <PendingRequirementsPanel requirements={baseKitchenRequirements} label={uiText("Pending requirements from branches (Base Kitchen)", "Branches se pending requirements (Base Kitchen)")} onDispatch={dispatchRequirement} />
+              <PendingRequirementsPanel requirements={baseKitchenRequirements} label={uiText("Pending requirements from branches (Base Kitchen)", "Branches se pending requirements (Base Kitchen)")} onDispatch={(req) => dispatchRequirement(req, baseKitchenWarehouses)} />
               <CentralStockPanel key={scopeKey + "-bk"} warehouses={baseKitchenWarehouses} materials={materials} label={uiText("Base Kitchen stock-in and balances", "Base Kitchen stock-in aur balances")} />
               <Card><CardContent className="pt-5">
                 <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
