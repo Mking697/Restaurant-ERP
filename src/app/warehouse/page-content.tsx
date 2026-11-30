@@ -56,6 +56,20 @@ export default function WarehousePage() {
   const [dispatchBusy, setDispatchBusy] = React.useState(false);
   const [approvedIndents, setApprovedIndents] = React.useState<{ id: string; branchId: string; lines: { id: string; rawMaterialId: string; qty: string; name: string; unit: string }[] }[]>([]);
   const [indentLineId, setIndentLineId] = React.useState("");
+  // Nov 2026 (real-use audit, GAP: ad-hoc dispatch with no requisition/
+  // indent had no guard). A dispatch not linked to an indent line now
+  // needs an APPROVED ad-hoc request from the destination branch's own
+  // Branch Manager — this panel lists them for the selected destination
+  // branch, and a "Request ad-hoc approval" action creates a new one when
+  // none exists yet.
+  interface AdHocRequestRow { id: string; branchId: string; rawMaterialId: string; qty: string; status: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "CONSUMED"; reasonNote: string; createdAt: string; }
+  const [adHocRequests, setAdHocRequests] = React.useState<AdHocRequestRow[]>([]);
+  const [adHocRequestId, setAdHocRequestId] = React.useState("");
+  const [adHocBusy, setAdHocBusy] = React.useState(false);
+  const [decideBusyId, setDecideBusyId] = React.useState("");
+  const loadAdHocRequests = React.useCallback(() => {
+    requestJson<{ requests: AdHocRequestRow[] }>("/api/stock-transfers/ad-hoc-requests" + (selected !== "all" ? `?branchId=${encodeURIComponent(selected)}` : "")).then((data) => setAdHocRequests(data.requests ?? [])).catch(() => setAdHocRequests([]));
+  }, [selected]);
 
   const [receiveId, setReceiveId] = React.useState("");
   const [qtyReceived, setQtyReceived] = React.useState("");
@@ -91,7 +105,7 @@ export default function WarehousePage() {
     finally { if (current()) setLoading(false); }
   }, [transfersUrl, scopeKey, allowed]);
 
-  React.useEffect(() => { setWhOpen(false); setDispatchOpen(false); setReceiveId(""); setMessage(""); setError(""); setWhBusy(false); setDispatchBusy(false); setReceiveBusy(false); if (allowed) void loadAll(); return () => { readVersion.current++; }; }, [allowed, scopeKey, loadAll]);
+  React.useEffect(() => { setWhOpen(false); setDispatchOpen(false); setReceiveId(""); setMessage(""); setError(""); setWhBusy(false); setDispatchBusy(false); setReceiveBusy(false); if (allowed) { void loadAll(); loadAdHocRequests(); } return () => { readVersion.current++; }; }, [allowed, scopeKey, loadAll, loadAdHocRequests]);
 
   const centralWarehouses = warehouses.filter((w) => w.type === "CENTRAL");
   const branchWarehouses = warehouses.filter((w) => w.type === "BRANCH");
@@ -114,10 +128,10 @@ export default function WarehousePage() {
   async function dispatchTransfer(e: React.FormEvent) {
     e.preventDefault(); if (!current() || dispatchBusy) return; setDispatchBusy(true); setError("");
     try {
-      await requestJson("/api/stock-transfers", { method: "POST", body: JSON.stringify({ fromWarehouseId, toWarehouseId, rawMaterialId, qtyDispatched, ...(indentLineId ? { indentLineId } : {}) }) });
+      await requestJson("/api/stock-transfers", { method: "POST", body: JSON.stringify({ fromWarehouseId, toWarehouseId, rawMaterialId, qtyDispatched, ...(indentLineId ? { indentLineId } : { adHocRequestId }) }) });
       if (!current()) return;
-      setDispatchOpen(false); setQtyDispatched("1"); setRawMaterialId(""); setIndentLineId(""); setMessage(uiText("Transfer dispatched.", "Transfer dispatch ho gaya."));
-      await loadAll();
+      setDispatchOpen(false); setQtyDispatched("1"); setRawMaterialId(""); setIndentLineId(""); setAdHocRequestId(""); setMessage(uiText("Transfer dispatched.", "Transfer dispatch ho gaya."));
+      await loadAll(); loadAdHocRequests();
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Dispatch failed"); }
     finally { if (current()) setDispatchBusy(false); }
   }
@@ -137,6 +151,40 @@ export default function WarehousePage() {
     return () => { active = false; };
   }, [dispatchOpen, destinationBranchId]);
   const indentLineChoices = approvedIndents.flatMap((ind) => ind.lines.map((line) => ({ ...line, indentShort: ind.id.slice(0, 8) })));
+
+  // Nov 2026 (real-use audit): the ad-hoc approvals actually usable for
+  // THIS dispatch right now — APPROVED, for the exact destination branch
+  // and raw material currently selected in the dialog.
+  const usableAdHocRequests = adHocRequests.filter((r) => r.status === "APPROVED" && r.branchId === destinationBranchId && r.rawMaterialId === rawMaterialId);
+  const pendingAdHocRequests = adHocRequests.filter((r) => r.status === "PENDING_APPROVAL");
+  const canDecideAdHoc = (r: AdHocRequestRow) => isOwner || actor.branchId === r.branchId;
+  React.useEffect(() => {
+    if (indentLineId) { setAdHocRequestId(""); return; }
+    setAdHocRequestId(usableAdHocRequests[0]?.id ?? "");
+  }, [indentLineId, destinationBranchId, rawMaterialId, adHocRequests]);
+
+  async function requestAdHocApproval() {
+    if (!current() || adHocBusy || !destinationBranchId || !rawMaterialId) return;
+    setAdHocBusy(true); setError("");
+    try {
+      await requestJson("/api/stock-transfers/ad-hoc-requests", { method: "POST", body: JSON.stringify({ branchId: destinationBranchId, rawMaterialId, qty: qtyDispatched }) });
+      if (!current()) return;
+      setMessage(uiText("Ad-hoc approval request sent to the branch.", "Branch ko ad-hoc approval request bhej di gayi."));
+      loadAdHocRequests();
+    } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Request failed"); }
+    finally { if (current()) setAdHocBusy(false); }
+  }
+
+  async function decideAdHoc(id: string, approve: boolean) {
+    if (!current() || decideBusyId) return;
+    setDecideBusyId(id); setError("");
+    try {
+      await requestJson(`/api/stock-transfers/ad-hoc-requests/${id}/decide`, { method: "POST", body: JSON.stringify({ decision: approve ? "APPROVE" : "REJECT" }) });
+      if (!current()) return;
+      loadAdHocRequests();
+    } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Decision failed"); }
+    finally { if (current()) setDecideBusyId(""); }
+  }
 
   async function receiveTransfer() {
     if (!receiveId || !current() || receiveBusy) return;
@@ -196,7 +244,7 @@ export default function WarehousePage() {
             </fieldset></form>
           </DialogContent>
         </Dialog>}
-        {allowed && <Dialog open={dispatchOpen && loadedScope === scopeKey} onOpenChange={(v) => { setDispatchOpen(v); if (v) { setError(""); setFromWarehouseId(centralWarehouses[0]?.id ?? ""); setToWarehouseId(myBranchWarehouse?.id ?? ""); setRawMaterialId(materials[0]?.id ?? ""); setQtyDispatched("1"); setIndentLineId(""); } }}>
+        {allowed && <Dialog open={dispatchOpen && loadedScope === scopeKey} onOpenChange={(v) => { setDispatchOpen(v); if (v) { setError(""); setFromWarehouseId(centralWarehouses[0]?.id ?? ""); setToWarehouseId(myBranchWarehouse?.id ?? ""); setRawMaterialId(materials[0]?.id ?? ""); setQtyDispatched("1"); setIndentLineId(""); setAdHocRequestId(""); } }}>
           <DialogTrigger asChild><Button size="sm"><Truck className="size-4" /> {uiText("Dispatch Transfer")}</Button></DialogTrigger>
           <DialogContent><DialogHeader><DialogTitle>{uiText("Dispatch Stock Transfer")}</DialogTitle><DialogDescription>{uiText("Central → Branch only. FEFO selects eligible lots and preserves original expiry. Expired / HELD / unknown-expiry stock is blocked. Branch inventory updates on receipt.", "Central → Branch hi. Branch inventory sirf receive confirm hone par update hoti hai.")}</DialogDescription></DialogHeader>
             {!centralWarehouses.length || !branchWarehouses.length ? <p role="alert" className="text-destructive">{uiText("Create a CENTRAL and a BRANCH warehouse first.")}</p> : <form onSubmit={dispatchTransfer}><fieldset disabled={dispatchBusy} className="space-y-3">
@@ -206,7 +254,21 @@ export default function WarehousePage() {
               <label className="block space-y-1 text-xs font-medium"><span>{uiText("Raw material")}</span><Select required value={rawMaterialId} onChange={(e) => setRawMaterialId(e.target.value)}><option value="">{uiText("Select")}</option>{materials.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select></label>
               <label className="block space-y-1 text-xs font-medium"><span>{uiText("Qty dispatched")}</span><Input required type="number" min="0.001" step="0.001" value={qtyDispatched} onChange={(e) => setQtyDispatched(e.target.value)} /></label>
               {indentLineChoices.length > 0 && <label className="block space-y-1 text-xs font-medium"><span>{uiText("Fulfill approved indent line (optional)", "Approved indent line fulfill karein (optional)")}</span><Select value={indentLineId} onChange={(e) => setIndentLineId(e.target.value)}><option value="">{uiText("Not linked to an indent", "Kisi indent se linked nahi")}</option>{indentLineChoices.map((line) => <option key={line.id} value={line.id}>{line.indentShort} — {line.name} ({line.qty} {line.unit})</option>)}</Select></label>}
-              <DialogFooter><Button type="button" variant="outline" onClick={() => setDispatchOpen(false)}>{uiText("Cancel")}</Button><Button type="submit" disabled={!toWarehouseId || !rawMaterialId}>{dispatchBusy ? uiText("Dispatching…") : uiText("Dispatch")}</Button></DialogFooter>
+              {!indentLineId && (
+                usableAdHocRequests.length > 0 ? (
+                  <p className="text-xs text-success">{uiText(`Ad-hoc dispatch approved by the branch (up to ${usableAdHocRequests[0].qty}).`, `Branch ne ad-hoc dispatch approve kar diya hai (max ${usableAdHocRequests[0].qty}).`)}</p>
+                ) : (
+                  <div className="rounded-md border border-amber-400 bg-amber-50 p-2 text-xs space-y-1">
+                    <p>{uiText("No indent linked — this branch has not asked for this material. Sending it needs that Branch Manager's approval first.", "Koi indent linked nahi — is branch ne yeh material request nahi kiya hai. Bhejne ke liye pehle us Branch Manager ka approval chahiye.")}</p>
+                    {destinationBranchId && pendingAdHocRequests.some((r) => r.branchId === destinationBranchId && r.rawMaterialId === rawMaterialId) ? (
+                      <p className="text-amber-700">{uiText("Approval already requested — waiting for the branch.", "Approval request already bhej di gayi hai — branch ka jawab wait kar rahe hain.")}</p>
+                    ) : (
+                      <Button type="button" size="sm" variant="outline" disabled={adHocBusy || !destinationBranchId} onClick={requestAdHocApproval}>{adHocBusy ? uiText("Requesting…") : uiText("Request ad-hoc approval from branch", "Branch se ad-hoc approval maango")}</Button>
+                    )}
+                  </div>
+                )
+              )}
+              <DialogFooter><Button type="button" variant="outline" onClick={() => setDispatchOpen(false)}>{uiText("Cancel")}</Button><Button type="submit" disabled={!toWarehouseId || !rawMaterialId || (!indentLineId && !usableAdHocRequests.length)}>{dispatchBusy ? uiText("Dispatching…") : uiText("Dispatch")}</Button></DialogFooter>
             </fieldset></form>}
           </DialogContent>
         </Dialog>}
@@ -242,6 +304,22 @@ export default function WarehousePage() {
             </TableBody></Table>}
             {!loading && !transfers.length && <p>{uiText("No stock transfers in this scope.")}</p>}
           </CardContent></Card>
+          {pendingAdHocRequests.filter(canDecideAdHoc).length > 0 && <Card className="mt-4"><CardContent className="pt-5 space-y-3">
+            <h3 className="text-sm font-semibold">{uiText("Ad-hoc Dispatch Approvals Pending", "Pending Ad-hoc Dispatch Approvals")}</h3>
+            <p className="text-xs text-muted-foreground">{uiText("Central Warehouse wants to send your branch stock it did not request — approve only if you actually want it.", "Central Warehouse aapki branch ko aisa stock bhejna chahta hai jo request nahi kiya gaya — tabhi approve karein jab aapko wo chahiye ho.")}</p>
+            <Table><TableHeader><TableRow><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Material")}</TableHead><TableHead>{uiText("Qty")}</TableHead><TableHead>{uiText("Reason")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
+              {pendingAdHocRequests.filter(canDecideAdHoc).map((r) => <TableRow key={r.id}>
+                <TableCell>{branchLabel(r.branchId)}</TableCell>
+                <TableCell>{materialLabel(r.rawMaterialId)}</TableCell>
+                <TableCell>{r.qty}</TableCell>
+                <TableCell>{r.reasonNote || "—"}</TableCell>
+                <TableCell className="flex gap-2">
+                  <Button size="sm" disabled={decideBusyId === r.id} onClick={() => decideAdHoc(r.id, true)}>{uiText("Approve")}</Button>
+                  <Button size="sm" variant="outline" disabled={decideBusyId === r.id} onClick={() => decideAdHoc(r.id, false)}>{uiText("Reject")}</Button>
+                </TableCell>
+              </TableRow>)}
+            </TableBody></Table>
+          </CardContent></Card>}
         </TabsContent>
 
         <TabsContent value="warehouses">

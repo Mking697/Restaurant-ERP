@@ -428,6 +428,13 @@
       "when": 1795899477672,
       "tag": "0060_premium_avengers",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1795971415671,
+      "tag": "0061_sloppy_giant_girl",
+      "breakpoints": true
     }
   ]
 }

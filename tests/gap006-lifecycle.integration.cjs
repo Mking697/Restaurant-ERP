@@ -73,8 +73,17 @@ async function run(){
  status(await stockIn('2','expired-lot','2020-01-01'),201,'expired physically received stock stays held');
  status(await stockIn('3','unknown-lot',null),201,'unknown central receipt stays held');
  const dispatch={fromWarehouseId:ids.central,toWarehouseId:ids.dest,rawMaterialId:ids.mat,qtyDispatched:'11'};
- status(await request('POST','/api/stock-transfers',dispatch),409,'expired/unknown stock cannot cover a central shortfall');
- const transfer=status(await request('POST','/api/stock-transfers',{...dispatch,qtyDispatched:'7'}),201,'central dispatch uses eligible FEFO lots').stockTransfer;
+ status(await request('POST','/api/stock-transfers',dispatch),400,'a dispatch with no requisition/indent/ad-hoc-approval link is refused');
+ // Nov 2026: this test is about FEFO lot allocation mechanics, unrelated
+ // to the ad-hoc dispatch approval gate — seed a real pre-APPROVED ad-hoc
+ // request (same end state POST /api/stock-transfers/ad-hoc-requests +
+ // .../decide would reach) so the FEFO assertions below are unaffected.
+ const adHocId=prefix+'-adhoc';
+ await pool.query("insert into ad_hoc_dispatch_requests(id,branch_id,raw_material_id,qty,requested_by_id,status) values($1,$2,$3,'11',$4,'APPROVED')",[adHocId,ids.branch,ids.mat,ids.manager]);
+ status(await request('POST','/api/stock-transfers',{...dispatch,adHocRequestId:adHocId}),409,'expired/unknown stock cannot cover a central shortfall');
+ const adHocId2=prefix+'-adhoc2';
+ await pool.query("insert into ad_hoc_dispatch_requests(id,branch_id,raw_material_id,qty,requested_by_id,status) values($1,$2,$3,'7',$4,'APPROVED')",[adHocId2,ids.branch,ids.mat,ids.manager]);
+ const transfer=status(await request('POST','/api/stock-transfers',{...dispatch,qtyDispatched:'7',adHocRequestId:adHocId2}),201,'central dispatch uses eligible FEFO lots').stockTransfer;
  const transfers=status(await request('GET','/api/stock-transfers?branchId='+ids.branch),200,'transfer list');
  const sent=transfers.stockTransfers.find(t=>t.id===transfer.id);
  check(sent.allocations.length===2,'dispatch records both actual source lots');

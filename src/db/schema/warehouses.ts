@@ -79,9 +79,50 @@ export const stockTransfers = pgTable(
     // — never a duplicated dispatch path, same pattern as requisitionLineId.
     indentId: text("indent_id").references(() => indents.id),
     indentLineId: text("indent_line_id").references(() => indentLines.id),
+    // Nov 2026 (real-use audit, GAP: ad-hoc dispatch with no request at
+    // all had no guard — Owner-requested: a branch requisition/indent
+    // should still dispatch normally, but a Central Warehouse Manager
+    // sending stock with NEITHER must first get the destination branch's
+    // own Branch Manager to approve it; see adHocDispatchRequests below).
+    // Optional link to the consumed approval that authorized THIS
+    // specific ad-hoc dispatch — never a second source of truth for
+    // "was this approved", enforced at the API layer in
+    // src/app/api/stock-transfers/route.ts.
+    adHocRequestId: text("ad_hoc_request_id").references(() => adHocDispatchRequests.id),
   },
   (table) => [
     index("stock_transfers_from_idx").on(table.fromWarehouseId),
     index("stock_transfers_to_idx").on(table.toWarehouseId),
   ]
+);
+
+// ---------------------------------------------------------------------------
+// AD-HOC DISPATCH APPROVAL (Nov 2026, real-use audit). A Central Warehouse
+// dispatch that is NOT fulfilling any branch requisition/indent line
+// previously had no guard at all — anyone with INVENTORY access could send
+// stock to a branch it never asked for. This table is the missing approval
+// gate: the destination branch's own Branch Manager (or Owner) must
+// approve a specific (branch, raw material, qty) proposal BEFORE the real
+// stock-transfers POST can dispatch against it. One-time use — a consumed
+// approval can never authorize a second dispatch (same discipline as
+// GAP-014's requisitionLineId / Nov 2026's indentLineId linkage above).
+// ---------------------------------------------------------------------------
+export const adHocDispatchStatusEnum = pgEnum("ad_hoc_dispatch_status", ["PENDING_APPROVAL", "APPROVED", "REJECTED", "CONSUMED"]);
+
+export const adHocDispatchRequests = pgTable(
+  "ad_hoc_dispatch_requests",
+  {
+    id: text("id").primaryKey(),
+    branchId: text("branch_id").notNull().references(() => branches.id), // destination branch
+    rawMaterialId: text("raw_material_id").notNull().references(() => rawMaterials.id),
+    qty: numeric("qty", { precision: 12, scale: 3 }).notNull(),
+    reasonNote: text("reason_note").notNull().default(""), // why the warehouse wants to send this unsolicited
+    requestedById: text("requested_by_id").notNull().references(() => users.id),
+    status: adHocDispatchStatusEnum("status").notNull().default("PENDING_APPROVAL"),
+    decidedById: text("decided_by_id").references(() => users.id),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionNote: text("decision_note").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("ad_hoc_dispatch_requests_branch_id_idx").on(table.branchId)]
 );

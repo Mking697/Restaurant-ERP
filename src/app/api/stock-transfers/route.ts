@@ -11,6 +11,7 @@ import { debitWarehouseStock } from "@/lib/server/warehouse-stock";
 import { allocateLocatedConsume } from "@/lib/server/stock-batches";
 import { assertRequisitionLineFulfillable } from "@/lib/server/requisitions";
 import { assertIndentLineFulfillable } from "@/lib/server/purchase";
+import { assertAdHocRequestFulfillable } from "@/lib/server/ad-hoc-dispatch";
 import { indentLines } from "@/db/schema/purchase";
 
 export const runtime = "nodejs";
@@ -96,6 +97,20 @@ export async function POST(request: Request) {
         const [line] = await tx.select({ indentId: indentLines.indentId }).from(indentLines).where(eq(indentLines.id, indentLineId)).limit(1);
         indentId = line?.indentId ?? null;
       }
+      // Nov 2026 (real-use audit, GAP: ad-hoc dispatch with no request at
+      // all had no guard). If this dispatch is NOT fulfilling any
+      // requisition line or indent line, it must instead be backed by a
+      // real, Branch-Manager-APPROVED ad-hoc dispatch request for this
+      // exact branch+material+qty — consumed here so it can never
+      // authorize a second dispatch. A dispatch with none of the three
+      // links is refused outright: a Central Warehouse Manager can no
+      // longer silently send stock a branch never asked for and nobody
+      // at that branch approved.
+      const adHocRequestId = input.adHocRequestId === undefined ? null : string(input.adHocRequestId, "adHocRequestId");
+      if (!requisitionLineId && !indentLineId) {
+        if (!adHocRequestId) throw new HttpError(400, "A dispatch with no linked requisition or indent requires an approved ad-hoc dispatch request (adHocRequestId) from the destination branch's Branch Manager");
+        await assertAdHocRequestFulfillable(tx, adHocRequestId, to.branchId, rawMaterialId, qtyDispatched);
+      }
 
       const id = randomUUID();
       // FEFO-allocate from the warehouse's real lots BEFORE the flat balance
@@ -109,7 +124,7 @@ export async function POST(request: Request) {
       // drifted and is a reconciliation bug, not something to paper over.
       await debitWarehouseStock(tx, fromWarehouseId, rawMaterialId, qtyDispatched);
 
-      await tx.insert(stockTransfers).values({ id, fromWarehouseId, toWarehouseId, rawMaterialId, qtyDispatched, dispatchedById: actor.id, requisitionLineId, indentId, indentLineId });
+      await tx.insert(stockTransfers).values({ id, fromWarehouseId, toWarehouseId, rawMaterialId, qtyDispatched, dispatchedById: actor.id, requisitionLineId, indentId, indentLineId, adHocRequestId });
       for (const allocation of allocations) {
         await tx.insert(batchTransferAllocations).values({ id: randomUUID(), transferId: id, batchId: allocation.batchId, originBatchId: allocation.originBatchId, batchNo: allocation.batchNo, expiryDate: allocation.expiryDate, expiryStatus: allocation.expiryStatus, qtyDispatched: allocation.qty, unitCostTsh: allocation.unitCostTsh, actorId: actor.id });
       }
