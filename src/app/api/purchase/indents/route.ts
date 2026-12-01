@@ -67,7 +67,7 @@ export async function GET(request: Request) {
     const countMap = new Map(lineCounts.map((l) => [l.indentId, l.count]));
 
     const fulfillmentIndentIds = rows.filter((r) => r.status === "APPROVED" || r.status === "FULFILLED").map((r) => r.id);
-    const fulfillmentByIndentId = new Map<string, { lineType: "RAW" | "PREPARED"; rawMaterialId: string | null; menuItemId: string | null; name: string; unit: string; qtyRequested: string; qtyDispatched: string; qtyReceived: string }[]>();
+    const fulfillmentByIndentId = new Map<string, { lineType: "RAW" | "PREPARED"; rawMaterialId: string | null; menuItemId: string | null; name: string; unit: string; qtyRequested: string; qtyDispatched: string; qtyReceived: string; qtyInTransit: string; qtyShort: string }[]>();
     if (fulfillmentIndentIds.length) {
       const lineRows = await db
         .select({ indentId: indentLines.indentId, lineId: indentLines.id, lineType: indentLines.lineType, rawMaterialId: indentLines.rawMaterialId, menuItemId: indentLines.menuItemId, qty: indentLines.qty, rawName: rawMaterials.name, rawUnit: rawMaterials.unit, menuName: menuItems.name, menuUnit: menuItems.outputUnit })
@@ -77,16 +77,35 @@ export async function GET(request: Request) {
         .where(inArray(indentLines.indentId, fulfillmentIndentIds));
       const rawLineIds = lineRows.filter((l) => l.lineType === "RAW").map((l) => l.lineId);
       const preparedLineIds = lineRows.filter((l) => l.lineType === "PREPARED").map((l) => l.lineId);
+      // Dec 2026 (Owner cross-check request): "kitna aaya" alone is
+      // ambiguous between "still physically in transit" (DISPATCHED, no
+      // receive yet) and "already received short" (RECEIVED, but less
+      // than was dispatched — a real, permanent, counted deficit). These
+      // are NOT the same thing to a branch doing a cross-check, so split
+      // them explicitly instead of collapsing both into one
+      // dispatched-minus-received number as before.
       const transferSums = rawLineIds.length
         ? await db
-            .select({ indentLineId: stockTransfers.indentLineId, dispatched: sql<string>`coalesce(sum(${stockTransfers.qtyDispatched}), 0)`, received: sql<string>`coalesce(sum(${stockTransfers.qtyReceived}), 0)` })
+            .select({
+              indentLineId: stockTransfers.indentLineId,
+              dispatched: sql<string>`coalesce(sum(${stockTransfers.qtyDispatched}), 0)`,
+              received: sql<string>`coalesce(sum(${stockTransfers.qtyReceived}), 0)`,
+              inTransit: sql<string>`coalesce(sum(case when ${stockTransfers.status} = 'DISPATCHED' then ${stockTransfers.qtyDispatched} else 0 end), 0)`,
+              short: sql<string>`coalesce(sum(case when ${stockTransfers.status} = 'RECEIVED' then (${stockTransfers.qtyDispatched} - ${stockTransfers.qtyReceived}) else 0 end), 0)`,
+            })
             .from(stockTransfers)
             .where(inArray(stockTransfers.indentLineId, rawLineIds))
             .groupBy(stockTransfers.indentLineId)
         : [];
       const semiFgSums = preparedLineIds.length
         ? await db
-            .select({ indentLineId: semiFgTransfers.indentLineId, dispatched: sql<string>`coalesce(sum(${semiFgTransfers.qtyDispatched}), 0)`, received: sql<string>`coalesce(sum(${semiFgTransfers.qtyReceived}), 0)` })
+            .select({
+              indentLineId: semiFgTransfers.indentLineId,
+              dispatched: sql<string>`coalesce(sum(${semiFgTransfers.qtyDispatched}), 0)`,
+              received: sql<string>`coalesce(sum(${semiFgTransfers.qtyReceived}), 0)`,
+              inTransit: sql<string>`coalesce(sum(case when ${semiFgTransfers.status} = 'DISPATCHED' then ${semiFgTransfers.qtyDispatched} else 0 end), 0)`,
+              short: sql<string>`coalesce(sum(case when ${semiFgTransfers.status} = 'RECEIVED' then (${semiFgTransfers.qtyDispatched} - ${semiFgTransfers.qtyReceived}) else 0 end), 0)`,
+            })
             .from(semiFgTransfers)
             .where(inArray(semiFgTransfers.indentLineId, preparedLineIds))
             .groupBy(semiFgTransfers.indentLineId)
@@ -94,7 +113,7 @@ export async function GET(request: Request) {
       const sumsByLineId = new Map([...transferSums, ...semiFgSums].map((t) => [t.indentLineId, t]));
       for (const line of lineRows) {
         const sums = sumsByLineId.get(line.lineId);
-        const entry = { lineType: line.lineType, rawMaterialId: line.rawMaterialId, menuItemId: line.menuItemId, name: line.lineType === "PREPARED" ? (line.menuName ?? line.menuItemId ?? "") : (line.rawName ?? line.rawMaterialId ?? ""), unit: line.lineType === "PREPARED" ? (line.menuUnit ?? "") : (line.rawUnit ?? ""), qtyRequested: line.qty, qtyDispatched: sums?.dispatched ?? "0", qtyReceived: sums?.received ?? "0" };
+        const entry = { lineType: line.lineType, rawMaterialId: line.rawMaterialId, menuItemId: line.menuItemId, name: line.lineType === "PREPARED" ? (line.menuName ?? line.menuItemId ?? "") : (line.rawName ?? line.rawMaterialId ?? ""), unit: line.lineType === "PREPARED" ? (line.menuUnit ?? "") : (line.rawUnit ?? ""), qtyRequested: line.qty, qtyDispatched: sums?.dispatched ?? "0", qtyReceived: sums?.received ?? "0", qtyInTransit: sums?.inTransit ?? "0", qtyShort: sums?.short ?? "0" };
         const existing = fulfillmentByIndentId.get(line.indentId) ?? [];
         existing.push(entry);
         fulfillmentByIndentId.set(line.indentId, existing);

@@ -50,7 +50,7 @@ interface IndentRow {
   spikePercent: string | null;
   lineCount: number;
   createdAt: string;
-  lines: { lineType: "RAW" | "PREPARED"; rawMaterialId: string | null; menuItemId: string | null; name: string; unit: string; qtyRequested: string; qtyDispatched: string; qtyReceived: string }[] | null;
+  lines: { lineType: "RAW" | "PREPARED"; rawMaterialId: string | null; menuItemId: string | null; name: string; unit: string; qtyRequested: string; qtyDispatched: string; qtyReceived: string; qtyInTransit: string; qtyShort: string }[] | null;
 }
 
 const INDENT_VARIANT: Record<string, "secondary" | "warning" | "success" | "destructive" | "outline"> = {
@@ -381,15 +381,16 @@ export default function PurchasePage() {
                     <TableCell colSpan={8} className="bg-muted/30">
                       <div className="space-y-1 py-2">
                         {fulfillmentLines.map((line, idx) => {
-                          const requested = Number(line.qtyRequested), received = Number(line.qtyReceived), dispatched = Number(line.qtyDispatched);
+                          const requested = Number(line.qtyRequested), received = Number(line.qtyReceived), inTransit = Number(line.qtyInTransit), short = Number(line.qtyShort);
                           const pct = requested > 0 ? Math.min(100, Math.round((received / requested) * 100)) : 0;
                           return (
                             <div key={line.rawMaterialId ?? line.menuItemId ?? idx} className="flex items-center gap-3 text-xs">
                               <span className="w-40 shrink-0">{line.name}</span>
-                              <div className="h-2 flex-1 max-w-48 rounded bg-muted"><div className="h-2 rounded bg-primary" style={{ width: `${pct}%` }} /></div>
-                              <span className="w-48 shrink-0 text-muted-foreground">
+                              <div className="h-2 flex-1 max-w-48 rounded bg-muted"><div className={`h-2 rounded ${short > 0 ? "bg-destructive" : "bg-primary"}`} style={{ width: `${pct}%` }} /></div>
+                              <span className="w-64 shrink-0 text-muted-foreground">
                                 {uiText(`${line.qtyReceived} / ${line.qtyRequested} ${line.unit} received`, `${line.qtyReceived} / ${line.qtyRequested} ${line.unit} mila`)}
-                                {dispatched > received && ` (${uiText(`${(dispatched - received).toFixed(3)} ${line.unit} in transit`, `${(dispatched - received).toFixed(3)} ${line.unit} raste me hai`)})`}
+                                {inTransit > 0 && ` (${uiText(`${inTransit.toFixed(3)} ${line.unit} in transit`, `${inTransit.toFixed(3)} ${line.unit} raste me hai`)})`}
+                                {short > 0 && <Badge variant="destructive" className="ml-2">{uiText(`${short.toFixed(3)} ${line.unit} short — cross-check`, `${short.toFixed(3)} ${line.unit} kam mila — cross-check karein`)}</Badge>}
                               </span>
                             </div>
                           );
