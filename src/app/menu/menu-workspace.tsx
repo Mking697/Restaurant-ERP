@@ -87,6 +87,23 @@ export default function MenuWorkspace() {
     } catch (err) { setError(err instanceof Error ? err.message : "Load failed"); }
   }
 
+  const [deletingId, setDeletingId] = React.useState("");
+  async function deleteItem(item: MenuItemRow) {
+    setError(""); setMessage("");
+    if (!window.confirm(uiText(
+      `Delete "${item.name}" permanently? This cannot be undone. If it was ever used in a sale or production record, the delete will be blocked automatically.`,
+      `"${item.name}" ko hamesha ke liye delete karein? Ye wapas nahi hoga. Agar yeh kabhi sale ya production mein use hui hai, to delete khud-ba-khud block ho jaayega.`
+    ))) return;
+    setDeletingId(item.id);
+    try {
+      await requestJson(`/api/menu-items/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+      if (activeItemId === item.id) { setActiveItemId(""); setRecipe([]); setExplodeResult(null); }
+      await load();
+      setMessage(uiText(`"${item.name}" deleted.`, `"${item.name}" delete ho gaya.`));
+    } catch (err) { setError(err instanceof Error ? err.message : uiText("Delete failed", "Delete nahi hua")); }
+    finally { setDeletingId(""); }
+  }
+
   async function explode() {
     if (!activeItem) return;
     setExplodeBusy(true); setError(""); setExplodeResult(null);
@@ -127,6 +144,7 @@ export default function MenuWorkspace() {
             <TableCell className="flex gap-2">
               <Button size="sm" variant="outline" onClick={() => openRecipe(item.id)}>{uiText("View recipe", "Recipe dekhein")}</Button>
               <Button size="sm" variant="outline" onClick={() => openBuilder(item)}>{uiText("Edit recipe", "Recipe badlein")}</Button>
+              {owner && <Button size="sm" variant="destructive" disabled={deletingId === item.id} onClick={() => deleteItem(item)}>{deletingId === item.id ? uiText("Deleting…", "Delete ho raha…") : uiText("Delete", "Delete")}</Button>}
             </TableCell>
           </TableRow>)}
         </TableBody></Table>}
