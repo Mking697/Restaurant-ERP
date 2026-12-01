@@ -4,7 +4,7 @@ import { db } from "@/db/client";
 import { menuItems } from "@/db/schema/menu";
 import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json, numeric, string } from "@/lib/server/http";
-import { assertModule, branchScope, hasModule, HttpError } from "@/lib/server/permissions";
+import { assertAnyModule, assertModule, branchScope, hasModule, HttpError } from "@/lib/server/permissions";
 import { lockRecipeBranch, OUTPUT_UNITS, replaceRecipe } from "@/lib/server/recipe-write";
 import { productionStation } from "@/lib/server/pos-order-policy";
 import { fanOutMenuItemToFastFoodSiblings } from "@/lib/server/fast-food-sync";
@@ -31,9 +31,12 @@ export async function GET(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
     const recipeAccess = hasModule(actor, "MENU_BOM");
-    // Billing needs sellable menu options, not recipe-edit authority. POST
-    // remains MENU_BOM-only; cashier reads never expose inactive/Semi-FG rows.
-    if (!recipeAccess) assertModule(actor, "POS_CASHIER");
+    // Billing/table-order needs sellable menu options, not recipe-edit
+    // authority. POST remains MENU_BOM-only; cashier/waiter reads never
+    // expose inactive/Semi-FG rows. Dec 2026: POS_WAITER added — the Waiter
+    // page's own order-taking screen (page-content.tsx) already calls this
+    // exact endpoint and was silently 403ing for a pure Waiter-only account.
+    if (!recipeAccess) assertAnyModule(actor, ["POS_CASHIER", "POS_WAITER"]);
     const scope = branchScope(actor, new URL(request.url).searchParams.get("branchId"));
     const items = await db
       .select(columns)
