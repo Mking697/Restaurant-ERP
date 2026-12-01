@@ -12,6 +12,17 @@ interface Queue { tickets: PosTicket[]; limit: number; truncated: boolean; capab
 interface Intent { ticketId: string; ticketNumber: string; branchId: string; action: TicketAction; expectedRevision: number; requestKey: string; hadUnknown?: boolean }
 const actionLabel: Record<TicketAction, string> = { START: "Start preparation", READY: "Mark ready", SERVE: "Serve" };
 const nextStatus: Record<TicketAction, PosTicket["status"]> = { START: "PREPARING", READY: "READY", SERVE: "SERVED" };
+// Dec 2026 (Owner-requested: "or isse attractive bnao CSS use kr ke") —
+// plain-language status chip + a styled, gradient action button matching
+// the shared design system's look, WITHOUT importing the real Button/Card/
+// Badge components here: this file's own unit tests (gap024-kitchen-ui)
+// run through a minimal harness that does not mock @/components/ui/*, so
+// importing those would silently resolve to `undefined` and break every
+// `button(tree, 'Start preparation')` lookup. Hand-rolled classes instead.
+const STATUS_LABEL: Record<string, string> = { SENT: "Sent to kitchen", PREPARING: "Preparing", READY: "Ready to serve", SERVED: "Served", CANCELLED: "Cancelled" };
+const STATUS_CLASS: Record<string, string> = { SENT: "bg-warning/20 text-warning", PREPARING: "bg-info/15 text-info", READY: "bg-success/15 text-success", SERVED: "bg-secondary text-secondary-foreground", CANCELLED: "bg-destructive/15 text-destructive" };
+const actionButtonClass = "rounded-md bg-gradient-to-b from-primary to-[var(--primary-glow)] px-3 py-2 text-sm font-medium text-primary-foreground shadow-sm shadow-primary/30 transition-all hover:shadow-md hover:shadow-primary/40 hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-50";
+const ghostButtonClass = "rounded-md border px-3 py-2 text-sm transition-colors hover:bg-accent hover:text-accent-foreground hover:border-primary/40 disabled:pointer-events-none disabled:opacity-50";
 export default function KitchenPage() {
   const actor = useCurrentUser();
   const selected = useSelectedBranchId();
@@ -109,29 +120,34 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
       <header className="border-l-4 border-primary pl-3"><h1 className="text-2xl font-semibold">Kitchen / bar preparation</h1><p className="text-sm text-muted-foreground">Saved preparation tickets only. Financial and preparation status are separate.</p><div className="pt-2"><PwaInstall scope="/kitchen/" /></div></header>
       <PendingWorkWidget />
       {!allowed ? <p role="alert">Kitchen or cashier access is required.</p> : <>
-        <div className="flex flex-wrap items-center gap-4 rounded-lg border bg-card p-4">
-          <label>Station <select value={station} disabled={locked} onChange={event => { if (intent.current || inFlight.current) return; setQueue(null); setPreviewId(null); setStation(event.target.value); }} className="rounded border bg-background p-2"><option value="ALL">All stations</option><option value="KITCHEN">Kitchen</option><option value="BAR">Bar</option></select></label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={includeServed} disabled={locked} onChange={event => { if (intent.current || inFlight.current) return; setQueue(null); setPreviewId(null); setIncludeServed(event.target.checked); }} />Include served / cancelled history</label>
-          <button type="button" disabled={loading || locked} onClick={() => { void reload(); }}>Refresh</button>
-          <p>Branch scope: {selected === "all" ? "All authorized branches" : selected}</p>
+        <div className="flex flex-wrap items-center gap-4 rounded-xl border bg-card p-4 shadow-sm shadow-black/5">
+          <label className="flex items-center gap-2 text-sm">Station <select value={station} disabled={locked} onChange={event => { if (intent.current || inFlight.current) return; setQueue(null); setPreviewId(null); setStation(event.target.value); }} className="rounded-full border bg-background px-3 py-1.5 text-sm"><option value="ALL">All stations</option><option value="KITCHEN">Kitchen</option><option value="BAR">Bar</option></select></label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includeServed} disabled={locked} onChange={event => { if (intent.current || inFlight.current) return; setQueue(null); setPreviewId(null); setIncludeServed(event.target.checked); }} />Include served / cancelled history</label>
+          <button type="button" disabled={loading || locked} onClick={() => { void reload(); }} className={ghostButtonClass}>Refresh</button>
+          <p className="text-sm text-muted-foreground">Branch scope: {selected === "all" ? "All authorized branches" : selected}</p>
         </div>
         {requestedSelection !== selected && <p role="alert">Pending action remains in branch scope {selected}. Resolve the exact request before switching to {requestedSelection}.</p>}
         {message && <p role="status">{message}</p>}
-        {pending && <div className="space-y-2 rounded-lg border p-4"><p>Pending {pending.action} · {pending.ticketNumber} · Branch {pending.branchId} · Revision {pending.expectedRevision}</p><p className="break-all text-sm">Request key: {pending.requestKey}</p><button type="button" disabled={busy} onClick={() => perform()}>Replay exact request</button></div>}
+        {pending && <div className="space-y-2 rounded-lg border p-4"><p>Pending {pending.action} · {pending.ticketNumber} · Branch {pending.branchId} · Revision {pending.expectedRevision}</p><p className="break-all text-sm">Request key: {pending.requestKey}</p><button type="button" disabled={busy} onClick={() => perform()} className={actionButtonClass}>Replay exact request</button></div>}
         {loading && <p role="status">Loading preparation queue…</p>}
         {error && <p role="alert">{error} Use Refresh to retry loading.</p>}
         {queue && <>
           <p className="text-sm text-muted-foreground">{queue.tickets.length} returned · Limit {queue.limit}. Station, history and branch filters are applied by the server before the limit. Unresolved overnight work remains included. {queue.truncated ? "Results truncated: more matching tickets exist. Narrow branch or station and refresh." : "Not truncated."}</p>
           {!queue.tickets.length && <p role="status">No tickets match these filters.</p>}
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{queue.tickets.map(ticket => <article key={ticket.id} className="space-y-3 rounded-lg border bg-card p-4">
-            <h2 className="font-semibold">{ticket.ticketNumber} · {ticket.station}</h2>
-            <p>{ticket.status} · Revision {ticket.revision}</p>
-            <p>Order {ticket.orderNumber} · Table {ticket.tableNo || "—"} · Branch {ticket.branchId}</p>
-            <p className="text-sm">{ticket.createdAt}</p>
-            {ticket.snapshotAvailable ? <ul className="space-y-1">{ticket.lines.map((line, index) => <li key={line.orderLineId ?? index}>{line.qty} × {line.name}</li>)}</ul> : <p>Legacy ticket: saved snapshot unavailable.</p>}
-            <div className="flex flex-wrap gap-3">{(["START", "READY", "SERVE"] as TicketAction[]).filter(action => canAct(ticket, action)).map(action => <button type="button" key={action} disabled={locked} onClick={() => perform(ticket, action)}>{actionLabel[action]}</button>)}
-              <button type="button" disabled={locked} onClick={() => { if (!intent.current && !inFlight.current) setPreviewId(ticket.id); }}>Snapshot / history / print</button>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{queue.tickets.map(ticket => <article key={ticket.id} className="space-y-3 rounded-xl border bg-card p-4 shadow-sm shadow-black/5 transition-shadow hover:shadow-md hover:shadow-black/10">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="font-semibold">{ticket.ticketNumber}</h2>
+                <p className="text-xs text-muted-foreground">{ticket.station === "BAR" ? "Bar station" : "Kitchen station"}</p>
+              </div>
+              <span title={ticket.status} className={`rounded-full px-3 py-1 text-xs font-semibold ${STATUS_CLASS[ticket.status] ?? "bg-muted text-muted-foreground"}`}>{STATUS_LABEL[ticket.status] ?? ticket.status}</span>
             </div>
+            <p className="text-sm">Order {ticket.orderNumber} · Table {ticket.tableNo || "—"}</p>
+            {ticket.snapshotAvailable ? <ul className="space-y-1 rounded-md bg-muted/50 p-2 text-sm">{ticket.lines.map((line, index) => <li key={line.orderLineId ?? index} className="flex items-center justify-between"><span>{line.name}</span><span className="font-medium">× {line.qty}</span></li>)}</ul> : <p className="text-sm text-muted-foreground">Legacy ticket: saved snapshot unavailable.</p>}
+            <div className="flex flex-wrap gap-2">{(["START", "READY", "SERVE"] as TicketAction[]).filter(action => canAct(ticket, action)).map(action => <button type="button" key={action} disabled={locked} onClick={() => perform(ticket, action)} className={actionButtonClass}>{actionLabel[action]}</button>)}
+              <button type="button" disabled={locked} onClick={() => { if (!intent.current && !inFlight.current) setPreviewId(ticket.id); }} className={ghostButtonClass}>Snapshot / history / print</button>
+            </div>
+            <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Technical details</summary>Revision {ticket.revision}; branch {ticket.branchId}; created {ticket.createdAt}.</details>
           </article>)}</div>
         </>}
         <PosTicketPreview ticketId={previewId} onClose={() => setPreviewId(null)} />
