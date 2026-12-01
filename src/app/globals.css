@@ -44,9 +44,9 @@
      the brand hue, not a bare copy of --card) so the nav reads as its own
      panel instead of blending into the page, plus a header-accent stripe
      used once at the very top of the sidebar/header. */
-  --sidebar: oklch(0.97 0.015 70);
+  --sidebar: oklch(0.94 0.035 60);
   --sidebar-foreground: var(--foreground);
-  --sidebar-active: oklch(0.93 0.05 60);
+  --sidebar-active: oklch(0.88 0.08 55);
   --header-accent-from: var(--primary);
   --header-accent-to: var(--primary-glow);
 }
@@ -84,9 +84,9 @@
   --chart-3: oklch(0.73 0.14 260);
   --chart-4: oklch(0.84 0.14 100);
   --chart-5: oklch(0.74 0.16 15);
-  --sidebar: oklch(0.14 0.01 60);
+  --sidebar: oklch(0.11 0.015 55);
   --sidebar-foreground: var(--foreground);
-  --sidebar-active: oklch(0.3 0.06 55);
+  --sidebar-active: oklch(0.34 0.09 55);
   --header-accent-from: var(--primary);
   --header-accent-to: var(--primary-glow);
 }
@@ -119,9 +119,9 @@
   --chart-3: #7c3aed;
   --chart-4: #b45309;
   --chart-5: #be123c;
-  --sidebar: #eaf1fc;
+  --sidebar: #dce9fb;
   --sidebar-foreground: var(--foreground);
-  --sidebar-active: #d6e4fa;
+  --sidebar-active: #bcd4f5;
   --header-accent-from: var(--primary);
   --header-accent-to: var(--primary-glow);
 }
@@ -152,9 +152,9 @@
   --chart-3: #7c3aed;
   --chart-4: #b45309;
   --chart-5: #be123c;
-  --sidebar: #e6f5ee;
+  --sidebar: #d3f0e2;
   --sidebar-foreground: var(--foreground);
-  --sidebar-active: #c9ecdc;
+  --sidebar-active: #a6e0c4;
   --header-accent-from: var(--primary);
   --header-accent-to: var(--primary-glow);
 }

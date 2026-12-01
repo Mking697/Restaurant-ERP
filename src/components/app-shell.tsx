@@ -41,12 +41,12 @@ const NAV_HINGLISH: Record<string, string> = {
 function NavList({ user, activeHref, onNavigate }: { user: CurrentUser; activeHref?: string; onNavigate?: () => void }) {
   const { t } = useTranslation();
   const items = [...NAV_ITEMS.filter(item => canNavigate(user, item.href, item.module)), { href: "/app-downloads", label: "App Downloads", icon: "Download" }, { href: "/guide", label: "Guide Book", icon: "BookOpenCheck" }];
-  return <nav className="flex-1 space-y-0.5 overflow-y-auto p-2">{items.map(item => {
+  return <nav className="flex-1 space-y-1 overflow-y-auto p-2">{items.map(item => {
     const Icon = ICONS[item.icon];
     const active = activeHref === item.href;
     return <Link key={item.href} href={item.href} prefetch={false} onClick={onNavigate} className={cn(
-      "flex items-center gap-2 rounded-md border-l-[3px] px-3 py-2.5 text-sm font-medium transition-colors",
-      active ? "border-l-primary bg-sidebar-active text-foreground shadow-sm" : "border-l-transparent text-sidebar-foreground/80 hover:border-l-primary/40 hover:bg-sidebar-active/60 hover:text-foreground"
+      "flex items-center gap-2 rounded-md border-l-4 px-3 py-2.5 text-sm font-medium transition-colors",
+      active ? "border-l-primary bg-sidebar-active text-foreground font-semibold shadow-sm" : "border-l-transparent text-sidebar-foreground/75 hover:border-l-primary/50 hover:bg-sidebar-active/70 hover:text-foreground"
     )}><Icon className={cn("size-4 shrink-0", active ? "text-primary" : "text-muted-foreground")} />{t(item.label, NAV_HINGLISH[item.href])}</Link>;
   })}</nav>;
 }
@@ -79,12 +79,12 @@ export function AppShell({ children, activeHref }: { children: React.ReactNode; 
   const owner = user.role === "SUPER_ADMIN";
   return <div className="flex min-h-screen">
     <aside className="hidden w-64 flex-col border-r bg-sidebar text-sidebar-foreground md:flex">
-      <div className="flex h-14 items-center border-b px-4" style={{ background: "linear-gradient(135deg, color-mix(in oklch, var(--header-accent-from), transparent 88%), color-mix(in oklch, var(--header-accent-to), transparent 92%))" }}><Logo /></div>
+      <div className="flex h-14 items-center border-b px-4" style={{ background: "linear-gradient(135deg, color-mix(in oklch, var(--header-accent-from), transparent 70%), color-mix(in oklch, var(--header-accent-to), transparent 82%))" }}><Logo /></div>
       <NavList user={user} activeHref={activeHref} />
     </aside>
     <Sheet open={mobileOpen} onOpenChange={setMobileOpen}><SheetContent><div className="flex h-14 items-center justify-between border-b px-4"><Logo /><SheetCloseButton /></div><NavList user={user} activeHref={activeHref} onNavigate={() => setMobileOpen(false)} /></SheetContent></Sheet>
     <div className="flex min-w-0 flex-1 flex-col">
-      <div className="h-1 w-full shrink-0" style={{ background: "linear-gradient(90deg, var(--header-accent-from), var(--header-accent-to))" }} />
+      <div className="h-1.5 w-full shrink-0" style={{ background: "linear-gradient(90deg, var(--header-accent-from), var(--header-accent-to))" }} />
       <header className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-b bg-card px-3 py-2 shadow-sm sm:px-6">
         <div className="flex min-w-0 items-center gap-2"><button type="button" aria-label={t("Open menu", "Menu kholein")} onClick={() => setMobileOpen(true)} className="p-2 md:hidden"><Menu className="size-5" /></button>
           <select aria-label={t("Branch", "Branch")} value={selected} disabled={!owner || loading || !!branchError} onChange={event => setSelectedBranchId(event.target.value)} className="max-w-52 rounded-full border bg-card px-3 py-2 text-sm shadow-sm disabled:opacity-70">

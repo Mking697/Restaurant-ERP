@@ -106,7 +106,7 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
   return <AppShell activeHref="/kitchen">
     <div className="space-y-5">
       <ToastHost />
-      <header><h1 className="text-2xl font-semibold">Kitchen / bar preparation</h1><p className="text-sm text-muted-foreground">Saved preparation tickets only. Financial and preparation status are separate.</p><div className="pt-2"><PwaInstall scope="/kitchen/" /></div></header>
+      <header className="border-l-4 border-primary pl-3"><h1 className="text-2xl font-semibold">Kitchen / bar preparation</h1><p className="text-sm text-muted-foreground">Saved preparation tickets only. Financial and preparation status are separate.</p><div className="pt-2"><PwaInstall scope="/kitchen/" /></div></header>
       <PendingWorkWidget />
       {!allowed ? <p role="alert">Kitchen or cashier access is required.</p> : <>
         <div className="flex flex-wrap items-center gap-4 rounded-lg border bg-card p-4">
