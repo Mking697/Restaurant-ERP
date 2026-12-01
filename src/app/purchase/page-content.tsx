@@ -37,7 +37,8 @@ import { useBranches } from "@/lib/current-branch";
 // much material" demand — which Central/Base Kitchen dispatches against.
 
 interface RawMaterialOption { id: string; name: string; unit: string; sourceWarehouseType?: "CENTRAL" | "BASE_KITCHEN"; }
-interface IndentLineInput { rawMaterialId: string; qty: string; }
+interface MenuItemOption { id: string; name: string; outputUnit: string; isSemiFg: boolean; branchId: string; }
+interface IndentLineInput { lineType: "RAW" | "PREPARED"; rawMaterialId: string; menuItemId: string; qty: string; }
 
 interface IndentRow {
   id: string;
@@ -49,7 +50,7 @@ interface IndentRow {
   spikePercent: string | null;
   lineCount: number;
   createdAt: string;
-  lines: { rawMaterialId: string; name: string; unit: string; qtyRequested: string; qtyDispatched: string; qtyReceived: string }[] | null;
+  lines: { lineType: "RAW" | "PREPARED"; rawMaterialId: string | null; menuItemId: string | null; name: string; unit: string; qtyRequested: string; qtyDispatched: string; qtyReceived: string }[] | null;
 }
 
 const INDENT_VARIANT: Record<string, "secondary" | "warning" | "success" | "destructive" | "outline"> = {
@@ -79,6 +80,7 @@ export default function PurchasePage() {
   const { branches } = useBranches();
   const actor = useCurrentUser();
   const [materials, setMaterials] = React.useState<RawMaterialOption[]>([]);
+  const [menuItems, setMenuItems] = React.useState<MenuItemOption[]>([]);
   const [indents, setIndents] = React.useState<IndentRow[]>([]);
   const [expandedIndentIds, setExpandedIndentIds] = React.useState<Set<string>>(new Set());
   const [loadError, setLoadError] = React.useState("");
@@ -100,19 +102,32 @@ export default function PurchasePage() {
 
   const [indentForm, setIndentForm] = React.useState<{ branchId: string; lines: IndentLineInput[] }>({
     branchId: "",
-    lines: [{ rawMaterialId: "", qty: "" }],
+    lines: [{ lineType: "RAW", rawMaterialId: "", menuItemId: "", qty: "" }],
   });
 
+  // Dec 2026 (Requisition -> Indent merge): the Semi-FG item list used to
+  // only load inside the retired RequisitionPanel — an Indent's PREPARED
+  // line needs the same "this branch's own Semi-FG items" dropdown, so it
+  // loads here keyed off the form's own selected branch.
+  React.useEffect(() => {
+    if (!indentForm.branchId) { setMenuItems([]); return; }
+    let active = true;
+    requestJson<{ menuItems: { id: string; name: string; outputUnit: string; isSemiFg: boolean; branchId: string }[] }>(`/api/menu-items?branchId=${encodeURIComponent(indentForm.branchId)}`)
+      .then((data) => { if (active) setMenuItems(data.menuItems.filter((m) => m.isSemiFg)); })
+      .catch(() => { if (active) setMenuItems([]); });
+    return () => { active = false; };
+  }, [indentForm.branchId]);
+
   function addIndentLine() {
-    setIndentForm((prev) => ({ ...prev, lines: [...prev.lines, { rawMaterialId: "", qty: "" }] }));
+    setIndentForm((prev) => ({ ...prev, lines: [...prev.lines, { lineType: "RAW", rawMaterialId: "", menuItemId: "", qty: "" }] }));
   }
   function removeIndentLine(index: number) {
     setIndentForm((prev) => ({ ...prev, lines: prev.lines.filter((_, i) => i !== index) }));
   }
-  function updateIndentLine(index: number, field: keyof IndentLineInput, value: string) {
-    setIndentForm((prev) => ({ ...prev, lines: prev.lines.map((l, i) => (i === index ? { ...l, [field]: value } : l)) }));
+  function updateIndentLine(index: number, patch: Partial<IndentLineInput>) {
+    setIndentForm((prev) => ({ ...prev, lines: prev.lines.map((l, i) => (i === index ? { ...l, ...patch } : l)) }));
   }
-  const indentLinesValid = indentForm.lines.length > 0 && indentForm.lines.every((l) => l.rawMaterialId && Number(l.qty) > 0);
+  const indentLinesValid = indentForm.lines.length > 0 && indentForm.lines.every((l) => (l.lineType === "PREPARED" ? !!l.menuItemId : !!l.rawMaterialId) && Number(l.qty) > 0);
 
   async function raiseIndent() {
     if (!indentForm.branchId || !indentLinesValid) return;
@@ -120,10 +135,10 @@ export default function PurchasePage() {
     try {
       await requestJson("/api/purchase/indents", {
         method: "POST",
-        body: JSON.stringify({ branchId: indentForm.branchId, lines: indentForm.lines.map((l) => ({ rawMaterialId: l.rawMaterialId, qty: l.qty })) }),
+        body: JSON.stringify({ branchId: indentForm.branchId, lines: indentForm.lines.map((l) => l.lineType === "PREPARED" ? { lineType: "PREPARED", menuItemId: l.menuItemId, qty: l.qty } : { lineType: "RAW", rawMaterialId: l.rawMaterialId, qty: l.qty }) }),
       });
       notify(uiText("Indent raised as DRAFT. Submit it for approval next.", "Indent DRAFT ke roop mein bani. Ab approval ke liye submit karo."));
-      setIndentForm({ branchId: "", lines: [{ rawMaterialId: "", qty: "" }] });
+      setIndentForm({ branchId: "", lines: [{ lineType: "RAW", rawMaterialId: "", menuItemId: "", qty: "" }] });
       setRaiseOpen(false);
       loadIndents();
     } catch (err) {
@@ -216,23 +231,47 @@ export default function PurchasePage() {
                   const selectedMaterial = materials.find((m) => m.id === line.rawMaterialId);
                   return (
                   <div key={i} className="flex items-center gap-2">
+                    <select
+                      className="w-24 rounded-md border border-input bg-card px-2 py-1.5 text-sm"
+                      value={line.lineType}
+                      onChange={(e) => updateIndentLine(i, { lineType: e.target.value as "RAW" | "PREPARED", rawMaterialId: "", menuItemId: "" })}
+                    >
+                      <option value="RAW">{uiText("Raw", "Raw")}</option>
+                      <option value="PREPARED">{uiText("Prepared", "Prepared")}</option>
+                    </select>
                     <div className="flex-1 space-y-1">
-                      <select
-                        className="w-full rounded-md border border-input bg-card px-3 py-1.5 text-sm"
-                        value={line.rawMaterialId}
-                        onChange={(e) => updateIndentLine(i, "rawMaterialId", e.target.value)}
-                      >
-                        <option value="">{uiText("Select material")}</option>
-                        {materials.map((m) => (
-                          <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>
-                        ))}
-                      </select>
-                      {selectedMaterial && (
+                      {line.lineType === "PREPARED" ? (
+                        <select
+                          className="w-full rounded-md border border-input bg-card px-3 py-1.5 text-sm"
+                          value={line.menuItemId}
+                          onChange={(e) => updateIndentLine(i, { menuItemId: e.target.value })}
+                        >
+                          <option value="">{uiText("Select prepared item", "Prepared item chunein")}</option>
+                          {menuItems.map((m) => (
+                            <option key={m.id} value={m.id}>{m.name} ({m.outputUnit})</option>
+                          ))}
+                        </select>
+                      ) : (
+                        <select
+                          className="w-full rounded-md border border-input bg-card px-3 py-1.5 text-sm"
+                          value={line.rawMaterialId}
+                          onChange={(e) => updateIndentLine(i, { rawMaterialId: e.target.value })}
+                        >
+                          <option value="">{uiText("Select material")}</option>
+                          {materials.map((m) => (
+                            <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>
+                          ))}
+                        </select>
+                      )}
+                      {line.lineType === "RAW" && selectedMaterial && (
                         <Badge variant={selectedMaterial.sourceWarehouseType === "BASE_KITCHEN" ? "default" : "outline"}>
                           {selectedMaterial.sourceWarehouseType === "BASE_KITCHEN"
                             ? uiText("Will come from Base Kitchen", "Base Kitchen se aayega")
                             : uiText("Will come from Central Warehouse", "Central Warehouse se aayega")}
                         </Badge>
+                      )}
+                      {line.lineType === "PREPARED" && (
+                        <Badge variant="default">{uiText("Will come from Base Kitchen — always needs Owner approval", "Base Kitchen se aayega — hamesha Owner approval chahiye")}</Badge>
                       )}
                     </div>
                     <input
@@ -241,7 +280,7 @@ export default function PurchasePage() {
                       step="0.001"
                       className="w-28 rounded-md border border-input bg-card px-3 py-1.5 text-sm"
                       value={line.qty}
-                      onChange={(e) => updateIndentLine(i, "qty", e.target.value)}
+                      onChange={(e) => updateIndentLine(i, { qty: e.target.value })}
                       placeholder={uiText("Qty")}
                     />
                     <Button
@@ -341,11 +380,11 @@ export default function PurchasePage() {
                   <TableRow>
                     <TableCell colSpan={8} className="bg-muted/30">
                       <div className="space-y-1 py-2">
-                        {fulfillmentLines.map((line) => {
+                        {fulfillmentLines.map((line, idx) => {
                           const requested = Number(line.qtyRequested), received = Number(line.qtyReceived), dispatched = Number(line.qtyDispatched);
                           const pct = requested > 0 ? Math.min(100, Math.round((received / requested) * 100)) : 0;
                           return (
-                            <div key={line.rawMaterialId} className="flex items-center gap-3 text-xs">
+                            <div key={line.rawMaterialId ?? line.menuItemId ?? idx} className="flex items-center gap-3 text-xs">
                               <span className="w-40 shrink-0">{line.name}</span>
                               <div className="h-2 flex-1 max-w-48 rounded bg-muted"><div className="h-2 rounded bg-primary" style={{ width: `${pct}%` }} /></div>
                               <span className="w-48 shrink-0 text-muted-foreground">

@@ -51,19 +51,28 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       branchScope(actor, indent.branchId);
       assertIndentDraft(indent.status);
 
-      const rawLines = await tx
-        .select({ rawMaterialId: indentLines.rawMaterialId, qty: indentLines.qty })
+      const allLines = await tx
+        .select({ lineType: indentLines.lineType, rawMaterialId: indentLines.rawMaterialId, qty: indentLines.qty })
         .from(indentLines)
         .where(eq(indentLines.indentId, id));
+      const hasPrepared = allLines.some((l) => l.lineType === "PREPARED");
+      const rawLines = allLines.filter((l): l is { lineType: "RAW"; rawMaterialId: string; qty: string } => l.lineType === "RAW");
       const lines = aggregateIndentLinesByMaterial(rawLines);
-      const averages = await computeRollingAverages(tx, indent.branchId, lines.map((l) => l.rawMaterialId));
-      const spike = evaluateIndentSpike(lines, averages);
+      const averages = lines.length ? await computeRollingAverages(tx, indent.branchId, lines.map((l) => l.rawMaterialId)) : new Map();
+      // Dec 2026 (Requisition -> Indent merge): a PREPARED line has no
+      // rolling-average/vendor-rate concept at all (Base Kitchen's own
+      // item, not a vendor-purchased raw material) — same as Requisition's
+      // own "Owner approves everything" rule, any PREPARED line on this
+      // indent forces PENDING_APPROVAL outright, independent of whatever
+      // the RAW-side spike/value checks below would have decided on their
+      // own.
+      const spike = lines.length ? evaluateIndentSpike(lines, averages) : { dailyAvgQtyJson: null, spikePercent: null, hasData: true, isSpike: false };
 
       const policy = await readBusinessPolicy();
-      const valueEstimate = await estimateIndentValueTsh(tx, lines);
+      const valueEstimate = lines.length ? await estimateIndentValueTsh(tx, lines) : { valueTsh: "0.00", allRatesKnown: true };
       const valueGate = appliesValueThresholdGate(valueEstimate, policy.indentValueThresholdTsh);
 
-      const status = spike.isSpike || !spike.hasData || valueGate ? "PENDING_APPROVAL" : "APPROVED";
+      const status = hasPrepared || spike.isSpike || !spike.hasData || valueGate ? "PENDING_APPROVAL" : "APPROVED";
       await tx
         .update(indents)
         .set({
@@ -75,12 +84,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       const [row] = await tx.select().from(indents).where(eq(indents.id, id));
 
       const notes: string[] = [];
-      notes.push(!spike.hasData
+      if (hasPrepared) notes.push("This indent includes a PREPARED (Semi-FG) line — those always require Owner approval, same as the retired Requisition system did.");
+      if (lines.length) notes.push(!spike.hasData
         ? "Adequate real rolling daily-average data is missing for one or more requested materials (fewer than the minimum historical GRN receipts); retained for approval with spikePercent left null rather than fabricated."
         : spike.isSpike
           ? "Real rolling-average spike detected (>25% over the trailing-window average of actually-posted GRN receipts); routed to owner approval."
           : "Real rolling-average data exists and no line exceeded the 25% spike threshold.");
-      if (policy.indentValueThresholdTsh) {
+      if (policy.indentValueThresholdTsh && lines.length) {
         notes.push(!valueEstimate.allRatesKnown
           ? `Estimated indent value could not be fully priced (missing vendor rate for at least one material); routed to owner approval under the configured TSh ${policy.indentValueThresholdTsh} value threshold.`
           : valueGate

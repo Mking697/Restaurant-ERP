@@ -1,8 +1,8 @@
 import { db } from "@/db/client";
-import { mutate, requireIdentity } from "@/lib/server/auth";
-import { api, body, json } from "@/lib/server/http";
-import { assertModule } from "@/lib/server/permissions";
-import { listRequisitions, submitRequisition } from "@/lib/server/requisitions";
+import { requireIdentity } from "@/lib/server/auth";
+import { api, json } from "@/lib/server/http";
+import { assertModule, assertRequisitionRetired } from "@/lib/server/permissions";
+import { listRequisitions } from "@/lib/server/requisitions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,6 +11,10 @@ export const dynamic = "force-dynamic";
 // approval (see [id]/approve/route.ts), fulfillment via the EXISTING
 // stock-transfers / semi-fg-transfers dispatch endpoints. See
 // src/db/schema/requisitions.ts for the full design note.
+//
+// Dec 2026 (Owner decision): retired for NEW demand — merged into Indent
+// (see assertRequisitionRetired's comment). GET stays working as a
+// read-only history view of whatever already exists.
 export async function GET(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
@@ -20,12 +24,6 @@ export async function GET(request: Request) {
   });
 }
 
-export async function POST(request: Request) {
-  return api(async () => {
-    const requisition = await mutate(request, async (tx, actor) => {
-      const input = await body(request);
-      return submitRequisition(tx, actor, input);
-    });
-    return json({ requisition }, 201);
-  });
+export async function POST() {
+  return api(async () => assertRequisitionRetired());
 }

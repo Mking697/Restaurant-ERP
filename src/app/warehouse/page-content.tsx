@@ -204,7 +204,7 @@ export default function WarehousePage() {
       .catch(() => { if (active) setApprovedIndents([]); });
     return () => { active = false; };
   }, [dispatchOpen, destinationBranchId]);
-  const indentLineChoices = approvedIndents.flatMap((ind) => ind.lines.map((line) => ({ ...line, indentShort: ind.id.slice(0, 8) })));
+  const indentLineChoices = approvedIndents.flatMap((ind) => ind.lines.filter((line) => (line as { lineType?: string }).lineType !== "PREPARED").map((line) => ({ ...line, indentShort: ind.id.slice(0, 8) })));
 
   // Owner's 8-point real-use-audit spec, point #1 (Nov 2026): auto-suggest
   // the correct "From" warehouse the moment a material is picked — a

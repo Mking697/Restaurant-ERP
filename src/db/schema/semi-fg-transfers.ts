@@ -4,6 +4,7 @@ import { branches } from "./platform";
 import { menuItems } from "./menu";
 import { users } from "./auth";
 import { internalRequisitionLines } from "./requisitions";
+import { indentLines } from "./purchase";
 import { warehouses } from "./warehouses";
 import { baseKitchenMenuItems } from "./base-kitchen";
 
@@ -67,7 +68,17 @@ export const semiFgTransfers = pgTable(
     receivedAt: timestamp("received_at", { withTimezone: true }),
     // GAP-014: optional link to the internal-requisition line this real
     // dispatch fulfills — NULL for an ad-hoc transfer with no requisition.
+    // Kept read-only for historical rows; Requisition is retired for new
+    // demand (Dec 2026) in favour of indentLineId below.
     requisitionLineId: text("requisition_line_id").references(() => internalRequisitionLines.id),
+    // Dec 2026: the PREPARED-type Indent line this dispatch fulfills — the
+    // new path, replacing requisitionLineId for anything created going
+    // forward. Exactly one of requisitionLineId/indentLineId is set on a
+    // NEW row (enforced in dispatchFromBaseKitchen, not a DB check, since
+    // historical rows may have neither for an ad-hoc dispatch — see the
+    // Owner decision note above that ad-hoc is itself now disallowed, but
+    // old pre-decision rows can still have neither).
+    indentLineId: text("indent_line_id").references(() => indentLines.id),
   },
   (table) => [
     index("semi_fg_transfers_from_branch_idx").on(table.fromBranchId),

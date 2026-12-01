@@ -3,14 +3,15 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { indents, indentLines } from "@/db/schema/purchase";
 import { branches } from "@/db/schema/platform";
-import { rawMaterials } from "@/db/schema/menu";
+import { rawMaterials, menuItems } from "@/db/schema/menu";
 import { stockTransfers } from "@/db/schema/warehouses";
+import { semiFgTransfers } from "@/db/schema/semi-fg-transfers";
 import { users } from "@/db/schema/auth";
 import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json, string } from "@/lib/server/http";
 import { assertModule, branchScope, HttpError } from "@/lib/server/permissions";
 import { allowedFields, INDENT_STATUSES, parseIndentLines, parseStatusFilter } from "@/lib/server/purchase";
-import { ensureBranch, ensureRawMaterial } from "../_shared";
+import { ensureBranch, ensureRawMaterial, ensureSemiFgMenuItem } from "../_shared";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -66,24 +67,34 @@ export async function GET(request: Request) {
     const countMap = new Map(lineCounts.map((l) => [l.indentId, l.count]));
 
     const fulfillmentIndentIds = rows.filter((r) => r.status === "APPROVED" || r.status === "FULFILLED").map((r) => r.id);
-    const fulfillmentByIndentId = new Map<string, { rawMaterialId: string; name: string; unit: string; qtyRequested: string; qtyDispatched: string; qtyReceived: string }[]>();
+    const fulfillmentByIndentId = new Map<string, { lineType: "RAW" | "PREPARED"; rawMaterialId: string | null; menuItemId: string | null; name: string; unit: string; qtyRequested: string; qtyDispatched: string; qtyReceived: string }[]>();
     if (fulfillmentIndentIds.length) {
       const lineRows = await db
-        .select({ indentId: indentLines.indentId, lineId: indentLines.id, rawMaterialId: indentLines.rawMaterialId, qty: indentLines.qty, name: rawMaterials.name, unit: rawMaterials.unit })
+        .select({ indentId: indentLines.indentId, lineId: indentLines.id, lineType: indentLines.lineType, rawMaterialId: indentLines.rawMaterialId, menuItemId: indentLines.menuItemId, qty: indentLines.qty, rawName: rawMaterials.name, rawUnit: rawMaterials.unit, menuName: menuItems.name, menuUnit: menuItems.outputUnit })
         .from(indentLines)
-        .innerJoin(rawMaterials, eq(rawMaterials.id, indentLines.rawMaterialId))
+        .leftJoin(rawMaterials, eq(rawMaterials.id, indentLines.rawMaterialId))
+        .leftJoin(menuItems, eq(menuItems.id, indentLines.menuItemId))
         .where(inArray(indentLines.indentId, fulfillmentIndentIds));
-      const transferSums = lineRows.length
+      const rawLineIds = lineRows.filter((l) => l.lineType === "RAW").map((l) => l.lineId);
+      const preparedLineIds = lineRows.filter((l) => l.lineType === "PREPARED").map((l) => l.lineId);
+      const transferSums = rawLineIds.length
         ? await db
             .select({ indentLineId: stockTransfers.indentLineId, dispatched: sql<string>`coalesce(sum(${stockTransfers.qtyDispatched}), 0)`, received: sql<string>`coalesce(sum(${stockTransfers.qtyReceived}), 0)` })
             .from(stockTransfers)
-            .where(inArray(stockTransfers.indentLineId, lineRows.map((l) => l.lineId)))
+            .where(inArray(stockTransfers.indentLineId, rawLineIds))
             .groupBy(stockTransfers.indentLineId)
         : [];
-      const sumsByLineId = new Map(transferSums.map((t) => [t.indentLineId, t]));
+      const semiFgSums = preparedLineIds.length
+        ? await db
+            .select({ indentLineId: semiFgTransfers.indentLineId, dispatched: sql<string>`coalesce(sum(${semiFgTransfers.qtyDispatched}), 0)`, received: sql<string>`coalesce(sum(${semiFgTransfers.qtyReceived}), 0)` })
+            .from(semiFgTransfers)
+            .where(inArray(semiFgTransfers.indentLineId, preparedLineIds))
+            .groupBy(semiFgTransfers.indentLineId)
+        : [];
+      const sumsByLineId = new Map([...transferSums, ...semiFgSums].map((t) => [t.indentLineId, t]));
       for (const line of lineRows) {
         const sums = sumsByLineId.get(line.lineId);
-        const entry = { rawMaterialId: line.rawMaterialId, name: line.name, unit: line.unit, qtyRequested: line.qty, qtyDispatched: sums?.dispatched ?? "0", qtyReceived: sums?.received ?? "0" };
+        const entry = { lineType: line.lineType, rawMaterialId: line.rawMaterialId, menuItemId: line.menuItemId, name: line.lineType === "PREPARED" ? (line.menuName ?? line.menuItemId ?? "") : (line.rawName ?? line.rawMaterialId ?? ""), unit: line.lineType === "PREPARED" ? (line.menuUnit ?? "") : (line.rawUnit ?? ""), qtyRequested: line.qty, qtyDispatched: sums?.dispatched ?? "0", qtyReceived: sums?.received ?? "0" };
         const existing = fulfillmentByIndentId.get(line.indentId) ?? [];
         existing.push(entry);
         fulfillmentByIndentId.set(line.indentId, existing);
@@ -104,11 +115,14 @@ export async function POST(request: Request) {
       if (!branchId) throw new HttpError(400, "Select a branch");
       await ensureBranch(tx, branchId);
       const lines = parseIndentLines(input.lines);
-      for (const line of lines) await ensureRawMaterial(tx, line.rawMaterialId);
+      for (const line of lines) {
+        if (line.lineType === "PREPARED") await ensureSemiFgMenuItem(tx, branchId, line.menuItemId!);
+        else await ensureRawMaterial(tx, line.rawMaterialId!);
+      }
 
       const id = randomUUID();
       await tx.insert(indents).values({ id, branchId, raisedById: actor.id, status: "DRAFT" });
-      await tx.insert(indentLines).values(lines.map((l) => ({ id: randomUUID(), indentId: id, rawMaterialId: l.rawMaterialId, qty: l.qty })));
+      await tx.insert(indentLines).values(lines.map((l) => ({ id: randomUUID(), indentId: id, lineType: l.lineType, rawMaterialId: l.rawMaterialId, menuItemId: l.menuItemId, qty: l.qty })));
       const [row] = await tx.select().from(indents).where(eq(indents.id, id));
       return { indent: row, lines };
     });

@@ -1,6 +1,7 @@
-import { boolean, index, jsonb, numeric, pgEnum, pgSequence, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, check, index, jsonb, numeric, pgEnum, pgSequence, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { branches } from "./platform";
-import { rawMaterials } from "./menu";
+import { rawMaterials, menuItems } from "./menu";
 import { users } from "./auth";
 import { vendors } from "./vendors";
 
@@ -33,6 +34,19 @@ export const indents = pgTable(
   (table) => [index("indents_branch_id_idx").on(table.branchId)]
 );
 
+export const indentLineTypeEnum = pgEnum("indent_line_type", ["RAW", "PREPARED"]);
+
+// Dec 2026 (Owner decision, merging the separate "internal requisition"
+// GAP-014 system into Indent): a branch's demand for Base Kitchen's
+// PREPARED/Semi-FG items now goes through the SAME Indent a branch already
+// raises for raw materials, instead of a second parallel system. Mirrors
+// internalRequisitionLines' RAW/PREPARED XOR shape exactly (see
+// src/db/schema/requisitions.ts) — rawMaterialId nullable now, menuItemId
+// added, lineType decides which one is set. Unlike Requisition, approval
+// stays whole-indent (no per-line qtyApproved) — a PREPARED line simply
+// always forces the indent to PENDING_APPROVAL (no rolling-average/value
+// concept exists for a prepared item), see evaluateIndentSpike's caller in
+// the indents route.
 export const indentLines = pgTable(
   "indent_lines",
   {
@@ -40,12 +54,16 @@ export const indentLines = pgTable(
     indentId: text("indent_id")
       .notNull()
       .references(() => indents.id),
+    lineType: indentLineTypeEnum("line_type").notNull().default("RAW"),
     rawMaterialId: text("raw_material_id")
-      .notNull()
       .references(() => rawMaterials.id),
+    menuItemId: text("menu_item_id").references(() => menuItems.id),
     qty: numeric("qty", { precision: 12, scale: 3 }).notNull(),
   },
-  (table) => [index("indent_lines_indent_id_idx").on(table.indentId)]
+  (table) => [
+    index("indent_lines_indent_id_idx").on(table.indentId),
+    check("indent_lines_type_xor", sql`(${table.lineType} = 'RAW' and ${table.rawMaterialId} is not null and ${table.menuItemId} is null) or (${table.lineType} = 'PREPARED' and ${table.menuItemId} is not null and ${table.rawMaterialId} is null)`),
+  ]
 );
 
 export const poStatusEnum = pgEnum("po_status", [

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, or } from "drizzle-orm";
 import { semiFgTransfers, semiFgTransferReceipts } from "../../db/schema/semi-fg-transfers";
+import { indentLines } from "../../db/schema/purchase";
 import { semiFgStock } from "../../db/schema/production";
 import { menuItems } from "../../db/schema/menu";
 import { branches } from "../../db/schema/platform";
@@ -11,6 +12,7 @@ import { assertBaseKitchenAccess, assertModule, branchScope, HttpError, type Ide
 import { canonicalJson, numeric, string } from "./http";
 import { MAX_QUANTITY, decimal, quantity } from "./production-quantity";
 import { assertRequisitionLineFulfillable } from "./requisitions";
+import { assertIndentLinePreparedFulfillable, maybeCloseFulfilledIndent } from "./purchase";
 
 // GAP-013, extended Nov 2026 by the Owner's 8-point real-use-audit spec,
 // point #2. Name-matched destination identity, full idempotent
@@ -51,10 +53,25 @@ async function dispatchFromBaseKitchen(tx: Executor, actor: Identity, raw: Recor
   const destItem = await resolveDestinationItem(tx, toBranchId, sourceItem.name, sourceItem.outputUnit);
 
   // Owner decision: a Base Kitchen dispatch MUST be linked to the
-  // destination branch's own approved PREPARED requisition line — never
-  // ad-hoc, matching "branch ki request par dispatch hoga" exactly.
-  const requisitionLineId = string(raw.requisitionLineId, "requisitionLineId");
-  await assertRequisitionLineFulfillable(tx, requisitionLineId, "PREPARED", toBranchId, qtyDispatched);
+  // destination branch's own approved PREPARED demand line — never
+  // ad-hoc, matching "branch ki request par dispatch hoga" exactly. Dec
+  // 2026 (Requisition -> Indent merge): the new path is an approved
+  // PREPARED Indent line; requisitionLineId is kept working for any
+  // already-existing Requisition still being fulfilled (no new ones can
+  // be created — see /api/requisitions retirement), but exactly one of
+  // the two must be given on a NEW dispatch.
+  const requisitionLineIdRaw = raw.requisitionLineId;
+  const indentLineIdRaw = raw.indentLineId;
+  if (!requisitionLineIdRaw === !indentLineIdRaw) throw new HttpError(400, "Exactly one of requisitionLineId or indentLineId is required");
+  let requisitionLineId: string | null = null;
+  let indentLineId: string | null = null;
+  if (indentLineIdRaw !== undefined) {
+    indentLineId = string(indentLineIdRaw, "indentLineId");
+    await assertIndentLinePreparedFulfillable(tx, indentLineId, toBranchId, qtyDispatched);
+  } else {
+    requisitionLineId = string(requisitionLineIdRaw, "requisitionLineId");
+    await assertRequisitionLineFulfillable(tx, requisitionLineId, "PREPARED", toBranchId, qtyDispatched);
+  }
 
   const amount = quantity(qtyDispatched, true);
   const [sourceStock] = await tx.select().from(warehouseSemiFgStock).where(and(eq(warehouseSemiFgStock.warehouseId, fromWarehouseId), eq(warehouseSemiFgStock.baseKitchenMenuItemId, sourceBaseKitchenMenuItemId))).for("update");
@@ -66,7 +83,7 @@ async function dispatchFromBaseKitchen(tx: Executor, actor: Identity, raw: Recor
   const id = randomUUID();
   await tx.insert(semiFgTransfers).values({
     id, fromWarehouseId, toBranchId, sourceBaseKitchenMenuItemId, destMenuItemId: destItem.id, outputUnitAtDispatch: sourceItem.outputUnit,
-    qtyDispatched, dispatchedById: actor.id, requisitionLineId,
+    qtyDispatched, dispatchedById: actor.id, requisitionLineId, indentLineId,
   });
   const [transfer] = await tx.select().from(semiFgTransfers).where(eq(semiFgTransfers.id, id));
   return transfer;
@@ -116,6 +133,14 @@ export async function receiveSemiFgTransfer(tx: Executor, actor: Identity, id: s
 
   await tx.insert(semiFgTransferReceipts).values({ id: randomUUID(), transferId: id, actorId: actor.id, request: raw });
   await tx.update(semiFgTransfers).set({ status: "RECEIVED", qtyReceived, receivedById: actor.id, receivedAt: new Date() }).where(eq(semiFgTransfers.id, id));
+  // Dec 2026 (Requisition -> Indent merge): mirrors the RAW stock-transfer
+  // receive flow — a PREPARED Indent line's receipt can now be the thing
+  // that closes out the whole Indent (every line, raw + prepared,
+  // received in full), same idempotent no-op-if-not-ready check.
+  if (transfer.indentLineId) {
+    const [line] = await tx.select({ indentId: indentLines.indentId }).from(indentLines).where(eq(indentLines.id, transfer.indentLineId)).limit(1);
+    if (line) await maybeCloseFulfilledIndent(tx, line.indentId);
+  }
   const [updated] = await tx.select().from(semiFgTransfers).where(eq(semiFgTransfers.id, id));
   const variance = decimal(dispatchedAmount - receivedAmount);
   return { transfer: updated, variance, replayed: false };

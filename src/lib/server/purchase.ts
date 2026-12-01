@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, inArray, sum } from "drizzle-orm";
 import { grnLines, grns, indents, indentLines } from "../../db/schema/purchase";
 import { stockTransfers } from "../../db/schema/warehouses";
+import { semiFgTransfers } from "../../db/schema/semi-fg-transfers";
 import { vendorRates } from "../../db/schema/vendors";
 import { numeric, string } from "./http";
 import { HttpError } from "./permissions";
@@ -29,7 +30,12 @@ export function parseStatusFilter<T extends string>(value: string | null, allowe
   return value as T;
 }
 
-export interface ParsedIndentLine { rawMaterialId: string; qty: string; }
+export interface ParsedIndentLine { lineType: "RAW" | "PREPARED"; rawMaterialId: string | null; menuItemId: string | null; qty: string; }
+// Dec 2026 (Requisition -> Indent merge): a line is now EITHER a raw
+// material (unchanged shape) OR a PREPARED/Semi-FG menu item — mirrors
+// internalRequisitionLines' own RAW/PREPARED split exactly. `lineType`
+// defaults to RAW when omitted, so every pre-merge caller/test that only
+// ever sent `{ rawMaterialId, qty }` keeps working unchanged.
 export function parseIndentLines(value: unknown): ParsedIndentLine[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > INDENT_LINE_MAX) {
     throw new HttpError(400, `Indent needs 1-${INDENT_LINE_MAX} lines`);
@@ -37,11 +43,18 @@ export function parseIndentLines(value: unknown): ParsedIndentLine[] {
   return value.map((raw, i) => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new HttpError(400, `Invalid line ${i + 1}`);
     const line = raw as Record<string, unknown>;
-    allowedFields(line, ["rawMaterialId", "qty"]);
-    const rawMaterialId = string(line.rawMaterialId, `line ${i + 1} rawMaterialId`);
+    allowedFields(line, ["lineType", "rawMaterialId", "menuItemId", "qty"]);
+    const lineType = line.lineType === "PREPARED" ? "PREPARED" : line.lineType === undefined || line.lineType === "RAW" ? "RAW" : (() => { throw new HttpError(400, `line ${i + 1} lineType must be RAW or PREPARED`); })();
     const qty = numeric(line.qty, `line ${i + 1} qty`);
     if (Number(qty) <= 0) throw new HttpError(400, `Line ${i + 1} qty must be greater than zero`);
-    return { rawMaterialId, qty };
+    if (lineType === "PREPARED") {
+      if (line.rawMaterialId !== undefined && line.rawMaterialId !== null) throw new HttpError(400, `Line ${i + 1}: a PREPARED line cannot reference a raw material`);
+      const menuItemId = string(line.menuItemId, `line ${i + 1} menuItemId`);
+      return { lineType, rawMaterialId: null, menuItemId, qty };
+    }
+    if (line.menuItemId !== undefined && line.menuItemId !== null) throw new HttpError(400, `Line ${i + 1}: a RAW line cannot reference a menu item`);
+    const rawMaterialId = string(line.rawMaterialId, `line ${i + 1} rawMaterialId`);
+    return { lineType, rawMaterialId, menuItemId: null, qty };
   });
 }
 
@@ -494,6 +507,7 @@ export function appliesValueThresholdGate(
 export async function assertIndentLineFulfillable(tx: Executor, indentLineId: string, expectedBranchId: string, qtyThisDispatch: string) {
   const [line] = await tx.select().from(indentLines).where(eq(indentLines.id, indentLineId)).limit(1);
   if (!line) throw new HttpError(400, "Indent line not found");
+  if (line.lineType !== "RAW") throw new HttpError(400, "Indent line is PREPARED, not RAW — dispatch it via the Semi-FG transfer, not a raw stock transfer");
   const [indent] = await tx.select().from(indents).where(eq(indents.id, line.indentId)).limit(1);
   if (!indent) throw new HttpError(400, "Indent not found");
   if (indent.status !== "APPROVED") throw new HttpError(409, "Indent is not in an approved, fulfillable state");
@@ -505,18 +519,43 @@ export async function assertIndentLineFulfillable(tx: Executor, indentLineId: st
   if (newTotal > quantity(line.qty, true)) throw new HttpError(409, `This dispatch would exceed the approved indent quantity for line ${indentLineId} (requested ${line.qty}, already issued ${decimal(issuedSoFar)}, this dispatch ${qtyThisDispatch})`);
 }
 
+// Dec 2026 (Requisition -> Indent merge): the PREPARED-line counterpart of
+// assertIndentLineFulfillable above — same approved/branch/not-exceeded
+// checks, but summed from semiFgTransfers (linked via indentLineId) rather
+// than stockTransfers, since a PREPARED item's dispatch mechanism is
+// genuinely different (Base Kitchen -> branch, name-matched, no warehouse
+// stock_transfers row at all — see semi-fg-transfers.ts).
+export async function assertIndentLinePreparedFulfillable(tx: Executor, indentLineId: string, expectedBranchId: string, qtyThisDispatch: string) {
+  const [line] = await tx.select().from(indentLines).where(eq(indentLines.id, indentLineId)).limit(1);
+  if (!line) throw new HttpError(400, "Indent line not found");
+  if (line.lineType !== "PREPARED") throw new HttpError(400, "Indent line is RAW, not PREPARED — dispatch it via the raw stock transfer, not a Semi-FG transfer");
+  const [indent] = await tx.select().from(indents).where(eq(indents.id, line.indentId)).limit(1);
+  if (!indent) throw new HttpError(400, "Indent not found");
+  if (indent.status !== "APPROVED") throw new HttpError(409, "Indent is not in an approved, fulfillable state");
+  if (indent.branchId !== expectedBranchId) throw new HttpError(400, "Indent line does not belong to the destination branch of this dispatch");
+
+  const issuedRow = (await tx.select({ total: sum(semiFgTransfers.qtyDispatched) }).from(semiFgTransfers).where(eq(semiFgTransfers.indentLineId, indentLineId)))[0];
+  const issuedSoFar = quantity(issuedRow?.total ?? "0", true);
+  const newTotal = issuedSoFar + quantity(qtyThisDispatch, true);
+  if (newTotal > quantity(line.qty, true)) throw new HttpError(409, `This dispatch would exceed the approved indent quantity for line ${indentLineId} (requested ${line.qty}, already issued ${decimal(issuedSoFar)}, this dispatch ${qtyThisDispatch})`);
+}
+
 // Called after a stock-transfer receive completes for a transfer linked to
 // an indent line — recomputes whether EVERY line of that indent has now
 // received at least its requested qty (summed from real linked transfers,
 // never a second source of truth), and marks the indent FULFILLED exactly
 // once that is true. Safe to call repeatedly (idempotent no-op once
-// FULFILLED, and a no-op if any line is still short).
+// FULFILLED, and a no-op if any line is still short). Checks RAW lines
+// against stockTransfers and PREPARED lines against semiFgTransfers —
+// whichever mechanism actually dispatched that line.
 export async function maybeCloseFulfilledIndent(tx: Executor, indentId: string) {
   const [indent] = await tx.select().from(indents).where(eq(indents.id, indentId)).limit(1);
   if (!indent || indent.status !== "APPROVED") return;
   const lines = await tx.select().from(indentLines).where(eq(indentLines.indentId, indentId));
   for (const line of lines) {
-    const receivedRow = (await tx.select({ total: sum(stockTransfers.qtyReceived) }).from(stockTransfers).where(eq(stockTransfers.indentLineId, line.id)))[0];
+    const receivedRow = line.lineType === "PREPARED"
+      ? (await tx.select({ total: sum(semiFgTransfers.qtyReceived) }).from(semiFgTransfers).where(eq(semiFgTransfers.indentLineId, line.id)))[0]
+      : (await tx.select({ total: sum(stockTransfers.qtyReceived) }).from(stockTransfers).where(eq(stockTransfers.indentLineId, line.id)))[0];
     const receivedSoFar = quantity(receivedRow?.total ?? "0", true);
     if (receivedSoFar < quantity(line.qty, true)) return; // at least one line still short — not fulfilled yet
   }

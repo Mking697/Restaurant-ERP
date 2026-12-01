@@ -8,8 +8,20 @@ test('indent lines: 1-50 bound, positive qty, unknown fields rejected', () => {
   assert.throws(() => p.parseIndentLines([{ rawMaterialId: 'm', qty: '0' }]), e => e.status === 400);
   assert.throws(() => p.parseIndentLines([{ rawMaterialId: 'm', qty: '-1' }]), e => e.status === 400);
   assert.throws(() => p.parseIndentLines([{ rawMaterialId: 'm', qty: '1', extra: 'x' }]), e => e.status === 400);
-  assert.deepEqual(p.parseIndentLines([{ rawMaterialId: 'm1', qty: '2.5' }]), [{ rawMaterialId: 'm1', qty: '2.5' }]);
+  assert.deepEqual(p.parseIndentLines([{ rawMaterialId: 'm1', qty: '2.5' }]), [{ lineType: 'RAW', rawMaterialId: 'm1', menuItemId: null, qty: '2.5' }]);
   assert.equal(p.parseIndentLines(Array.from({ length: 50 }, () => ({ rawMaterialId: 'm', qty: '1' }))).length, 50);
+});
+
+// Dec 2026 (Requisition -> Indent merge): a PREPARED line mirrors
+// internalRequisitionLines' RAW/PREPARED XOR — exactly one of
+// rawMaterialId/menuItemId, matching its own lineType.
+test('indent lines: PREPARED lines require menuItemId and reject a raw material / vice versa', () => {
+  const p = require('../src/lib/server/purchase.ts');
+  assert.deepEqual(p.parseIndentLines([{ lineType: 'PREPARED', menuItemId: 'mi1', qty: '3' }]), [{ lineType: 'PREPARED', rawMaterialId: null, menuItemId: 'mi1', qty: '3' }]);
+  assert.throws(() => p.parseIndentLines([{ lineType: 'PREPARED', qty: '1' }]), e => e.status === 400);
+  assert.throws(() => p.parseIndentLines([{ lineType: 'PREPARED', rawMaterialId: 'm1', menuItemId: 'mi1', qty: '1' }]), e => e.status === 400);
+  assert.throws(() => p.parseIndentLines([{ lineType: 'RAW', rawMaterialId: 'm1', menuItemId: 'mi1', qty: '1' }]), e => e.status === 400);
+  assert.throws(() => p.parseIndentLines([{ lineType: 'OTHER', rawMaterialId: 'm1', qty: '1' }]), e => e.status === 400);
 });
 
 test('PO lines: general purchase uses itemDescription, store purchase requires rawMaterialId, never mixed', () => {

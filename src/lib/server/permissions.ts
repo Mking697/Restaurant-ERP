@@ -56,6 +56,16 @@ export function assertAnyWarehouseManagerRole(user: Identity) {
 export function assertBranchPurchaseRetired(): never {
   throw new HttpError(410, "Branch-level Purchase & GRN is retired. All real vendor purchasing now goes through Central Warehouse / Base Kitchen Purchase (see Warehouse & Transfers). Branches raise an Indent instead; Central/Base Kitchen dispatches against it.");
 }
+// Owner decision (Dec 2026): the separate "internal requisition" (GAP-014)
+// system — a branch requesting RAW + PREPARED/Semi-FG items in one place,
+// Owner-only approval — is merged into Indent (src/db/schema/purchase.ts's
+// indentLines now supports a PREPARED line too). No NEW requisition can be
+// created; GET/approve/cancel on any already-existing historical row still
+// work unchanged (nothing deleted, same "retire the write path, keep old
+// reads working" discipline as assertBranchPurchaseRetired above).
+export function assertRequisitionRetired(): never {
+  throw new HttpError(410, "Internal Requisition is retired. Raise an Indent instead — it now supports PREPARED (Semi-FG) lines alongside raw materials.");
+}
 export function hasModule(user: Identity, key: ModuleKey) { return user.role === "SUPER_ADMIN" || user.moduleAccess.includes(key); }
 export function assertModule(user: Identity, key: ModuleKey) { if (!hasModule(user, key)) throw new HttpError(403, "Module access required"); }
 export function assertAnyModule(user: Identity, keys: ModuleKey[]) { if (!keys.some(key => hasModule(user, key))) throw new HttpError(403, "Module access required"); }

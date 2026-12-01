@@ -456,6 +456,13 @@
       "when": 1796046448225,
       "tag": "0064_warehouse_stock_min_max",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1796099918221,
+      "tag": "0065_faithful_stark_industries",
+      "breakpoints": true
     }
   ]
 }
