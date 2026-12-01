@@ -14,6 +14,18 @@ function assertOperational(actor: Identity) {
     throw new HttpError(403, "POS, Cash Drop or Shift Management access required");
   }
 }
+// Dec 2026 (Owner-requested Waiter workflow): the Waiter page gates its own
+// content behind the SAME shift-handover check POS/Cash Drop use (a table
+// shouldn't be worked mid-handover either) — which means it must be able to
+// READ this endpoint. Starting a shift, accepting a handover, ending a
+// shift or dispatching cash to HO are all genuine cash-custody actions and
+// stay POS_CASHIER/CASH_DROP/SHIFT_MANAGEMENT-only; only this read gate
+// also allows POS_WAITER.
+function assertOperationalRead(actor: Identity) {
+  if (!hasModule(actor, "POS_CASHIER") && !hasModule(actor, "CASH_DROP") && !hasModule(actor, "SHIFT_MANAGEMENT") && !hasModule(actor, "POS_WAITER")) {
+    throw new HttpError(403, "POS, Waiter, Cash Drop or Shift Management access required");
+  }
+}
 
 // Current OPEN shift run for a branch + whether a handover to it is still
 // PENDING acceptance — the gate both /pos and /cash-drop pages check before
@@ -21,7 +33,7 @@ function assertOperational(actor: Identity) {
 export async function GET(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
-    assertOperational(actor);
+    assertOperationalRead(actor);
     const branchId = branchScope(actor, new URL(request.url).searchParams.get("branchId"));
     if (!branchId) throw new HttpError(400, "Select a branch");
     const [run] = await db.select().from(shiftRuns).where(and(eq(shiftRuns.branchId, branchId), eq(shiftRuns.status, "OPEN"))).orderBy(desc(shiftRuns.startedAt)).limit(1);
