@@ -378,7 +378,7 @@ export default function WarehousePage() {
         <TabsTrigger value="pending">{uiText("Pending Request")}</TabsTrigger>
       </TabsList>
       <TabsContent value="inventory">
-        <CentralStockPanel key={scopeKey + "-" + type} warehouses={typeWarehouses} materials={materials} label={uiText(`${label} stock-in and balances`)} onMaterialCreated={loadAll} />
+        <CentralStockPanel key={scopeKey + "-" + type} warehouses={typeWarehouses} materials={materials} label={uiText(`${label} stock-in and balances`)} onMaterialCreated={loadAll} onMaterialDeleted={loadAll} />
         <Card className="mt-4"><CardContent className="pt-5">
           <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
             {typeWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}

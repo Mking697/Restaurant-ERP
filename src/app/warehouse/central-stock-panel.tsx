@@ -30,9 +30,21 @@ interface BatchRow { rawMaterialId: string; expiryDate: string | null; expirySta
 // here too, backed by the new minStockLevel/maxStockLevel columns on
 // warehouse_stock and the same /api/inventory/batches?warehouseId= data
 // BatchPanel below already loads.
-export function CentralStockPanel({ warehouses, materials, label, onMaterialCreated }: { warehouses: { id: string; name: string }[]; materials: { id: string; name: string; unit: string }[]; label?: string; onMaterialCreated?: () => void }) {
+export function CentralStockPanel({ warehouses, materials, label, onMaterialCreated, onMaterialDeleted }: { warehouses: { id: string; name: string }[]; materials: { id: string; name: string; unit: string }[]; label?: string; onMaterialCreated?: () => void; onMaterialDeleted?: () => void }) {
   const uiText = useUiCopy(), actor = useCurrentUser();
   const allowed = hasCurrentModule(actor, "INVENTORY");
+  const [deleteBusyId, setDeleteBusyId] = React.useState("");
+  const [deleteError, setDeleteError] = React.useState("");
+  async function deleteMaterial(materialId: string, name: string) {
+    if (deleteBusyId) return;
+    if (!window.confirm(uiText(`Delete "${name}" from the raw material catalog? This only works if it is not used anywhere (recipes, stock, purchases...).`, `"${name}" ko raw material catalog se delete karein? Yeh tabhi hoga jab woh kahin use na ho raha ho (recipe, stock, purchase...).`))) return;
+    setDeleteBusyId(materialId); setDeleteError("");
+    try {
+      await requestJson(`/api/raw-materials/${encodeURIComponent(materialId)}`, { method: "DELETE" });
+      onMaterialDeleted?.();
+    } catch (err) { setDeleteError(err instanceof Error ? err.message : uiText("Could not delete — it is probably in use somewhere.")); }
+    finally { setDeleteBusyId(""); }
+  }
   const [warehouseId, setWarehouseId] = React.useState("");
   const [newItemMode, setNewItemMode] = React.useState(false);
   const [rawMaterialId, setRawMaterialId] = React.useState("");
@@ -116,6 +128,7 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
     <h2>{label ?? uiText("Central stock-in and balances")}</h2>
     <label className="block space-y-1 text-xs font-medium max-w-xs"><span>{uiText("Warehouse")}</span><Select aria-label="Central stock warehouse" value={warehouseId} onChange={e => setWarehouseId(e.target.value)}><option value="">{uiText("Select warehouse")}</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</Select></label>
     {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+    {deleteError && <p role="alert" className="text-destructive">{uiText(deleteError)}</p>}
     {warehouseId && allowed && <>
       {loaded === scope && !!balances.length && <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Qty on hand")}</TableHead><TableHead>{uiText("Min / Max")}</TableHead><TableHead>{uiText("Next expiry")}</TableHead><TableHead>{uiText("Flags")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
         {balances.map(row => { const material = materials.find(m => m.id === row.rawMaterialId); const expiry = nextExpiry[row.rawMaterialId]; return <TableRow key={row.rawMaterialId}>
@@ -128,6 +141,15 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
         </TableRow>; })}
       </TableBody></Table>}
       {loaded === scope && !balances.length && <p>{uiText("No stock yet in this warehouse.")}</p>}
+      {actor.role === "SUPER_ADMIN" && <details className="rounded-lg border p-3">
+        <summary className="cursor-pointer text-sm font-medium">{uiText("Raw material catalog (Owner) — delete an unused item", "Raw material catalog (Owner) — bekaar item delete karein")}</summary>
+        <p className="mt-2 text-xs text-muted-foreground">{uiText("Delete only works if this material is not referenced anywhere at all — any stock (even zero), recipe, purchase or transfer history blocks it.", "Delete tabhi hoga jab yeh material kahin bhi reference na ho — koi bhi stock (zero bhi), recipe, purchase ya transfer history isse block kar degi.")}</p>
+        <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Unit")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
+          {materials.map(m => <TableRow key={m.id}><TableCell>{m.name}</TableCell><TableCell>{m.unit}</TableCell>
+            <TableCell><Button size="sm" variant="outline" disabled={deleteBusyId === m.id} onClick={() => deleteMaterial(m.id, m.name)}>{deleteBusyId === m.id ? uiText("Deleting…") : uiText("Delete item")}</Button></TableCell>
+          </TableRow>)}
+        </TableBody></Table>
+      </details>}
       <form onSubmit={save}><fieldset disabled={busy} className="max-w-md space-y-3 rounded-lg border p-4">
         <h3 className="text-sm font-semibold">{uiText("Receive stock (manual item receive)", "Stock receive karein (manual item receive)")}</h3>
         {newItemMode ? <>
