@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page-header";
 import { PendingWorkWidget } from "@/components/pending-work-widget";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -446,16 +447,6 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
 
       {!allowed ? <p role="alert">{uiText("POS / Cashier permission is required.")}</p> : <ShiftHandoverGate branchId={orderBranchId} pendingHandover={shiftStatus.pendingHandover} loading={shiftStatus.loading} error={shiftStatus.error} onRetry={shiftStatus.reload} onAccepted={shiftStatus.reload}><>
         {pendingScopeMessage && <p role="alert">{uiText(pendingScopeMessage)}</p>}
-        <PosLifecyclePanel refreshToken={lifecycleRefreshToken} branchId={orderBranchId} branchName={branches.find(branch => branch.id === orderBranchId)?.name ?? orderBranchId} operatingConcept={operatingConcept} identity={identity} allowed={allowed} canMutate={canOrder && !busy && !visibilityBusy && !visibilityInFlight.current && !visibilityUnknown && !orderAttempt.current && !openOrderAttempt.current && !pendingDocuments.current} menuOptions={menuOptions} menuLoading={menuLoading} menuError={menuError} currencyCodes={["INR", ...currencyRates.map(rate => rate.currencyCode).filter(code => code !== "INR")]} pendingIntent={pendingLifecycle} acquireMutation={kind => {
-          if (!mounted.current || !canOrder || visibilityBusy || visibilityInFlight.current || visibilityUnknown || orderInFlight.current || orderAttempt.current || openOrderAttempt.current) return false;
-          return acquireMutation(kind);
-        }} releaseMutation={releaseMutation} onPendingChange={pending => { refreshMutation(value => value + 1); onPendingChange?.(pending); }} onChanged={async () => { refreshDocuments(value => value + 1); refreshPayments(value => value + 1); return reloadOrders(); }} />
-        <PosDocumentsPanel refreshToken={documentRefreshToken} branchId={orderBranchId} branchName={branches.find(branch => branch.id === orderBranchId)?.name ?? orderBranchId} identity={identity} allowed={allowed} canMutate={canOrder && !busy && !visibilityBusy && !visibilityInFlight.current && !visibilityUnknown && !orderAttempt.current && !openOrderAttempt.current && !pendingLifecycle.current} pendingIntent={pendingDocuments} acquireMutation={kind => {
-          if (!mounted.current || !canOrder || visibilityBusy || visibilityInFlight.current || visibilityUnknown || orderInFlight.current || orderAttempt.current || openOrderAttempt.current) return false;
-          return acquireMutation(kind);
-        }} releaseMutation={releaseMutation} onPendingChange={pending => { refreshMutation(value => value + 1); onPendingChange?.(pending); }} onChanged={async () => { refreshPayments(value => value + 1); return reloadOrders(); }} />
-        <PosPaymentsPanel refreshToken={paymentsRefreshToken} branchId={orderBranchId} branchName={branches.find(branch => branch.id === orderBranchId)?.name ?? orderBranchId} identity={identity} allowed={allowed} />
-        <PosVoidPanel refreshToken={paymentsRefreshToken} branchId={orderBranchId} branchName={branches.find(branch => branch.id === orderBranchId)?.name ?? orderBranchId} identity={identity} allowed={allowed} onVoided={() => { refreshLifecycle(value => value + 1); refreshDocuments(value => value + 1); refreshPayments(value => value + 1); }} />
         {menuError && <p role="alert" className="mb-4 text-destructive">{uiText(menuError)} {uiText("Reload the page to reload the branch menu.")}</p>}
         {error && !open && <p role="alert" className="mb-4 text-destructive">{uiText(error)}</p>}
             {result && <div role="status" className="mt-3 space-y-3 rounded-md border p-3 text-sm">
@@ -472,17 +463,6 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
               <p className="text-xs text-muted-foreground">{result.order.status === "PAID" && result.order.flow === "PRODUCTION_FIRST" ? uiText("No additional stock deducted at settlement; stock was already posted with the KOT/BOT tickets.") : result.order.status === "OPEN" ? <>{uiText("Inventory posted at ticket dispatch:")} {result.inventoryDeducted.map((d) => `${d.qtyDeducted}`).join(", ") || uiText("none (no BOM configured)")}</> : <>{uiText("Inventory deducted:")} {result.inventoryDeducted.map((d) => `${d.qtyDeducted}`).join(", ") || uiText("none (no BOM configured)")}</>}</p>
               {result.whatsapp?.attempted && <p className={result.whatsapp.sent ? "text-sm" : "text-sm text-destructive"}>{result.whatsapp.sent ? uiText("WhatsApp thank-you sent.", "WhatsApp Thank You bhej diya.") : uiText("WhatsApp thank-you was not sent:", "WhatsApp Thank You nahi bheja:") + " " + result.whatsapp.error}</p>}
             </div>}
-        {visibilityMessage && <p role="status" className="mb-3 text-sm">{uiText(visibilityMessage)}</p>}
-        {ordersError && <p role="alert" className="mb-3 text-destructive">{uiText(ordersError)}</p>}
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">{uiText(isOwner ? "Today's actual orders, including Owner-only orders." : "Visible sales — access-filtered. Not actual branch sales.")}</p>
-          <Button variant="outline" size="sm" disabled={loading || visibilityBusy || busy} onClick={() => reloadOrders()}>{uiText("Reload orders")}</Button>
-        </div>
-        {!loading && !ordersError && !visibilityUnknown && salesSummary && <div className="mb-4 grid gap-3 sm:grid-cols-3">
-          {isOwner && <Card><CardContent className="pt-4"><p className="text-sm">{uiText("Actual sales")}</p><strong>{formatInr(Number(salesSummary.actualTotal))}</strong></CardContent></Card>}
-          <Card><CardContent className="pt-4"><p className="text-sm">{uiText(isOwner ? "Staff-visible sales" : "Visible sales — access-filtered")}</p><strong>{formatInr(Number(salesSummary.visibleTotal))}</strong></CardContent></Card>
-          {isOwner && <Card><CardContent className="pt-4"><p className="text-sm">{uiText("Private sales")}</p><strong>{formatInr(Number(salesSummary.privateTotal))}</strong></CardContent></Card>}
-        </div>}
         {isOwner && <Dialog open={!!visibilityTarget} onOpenChange={(v) => { if (!v && !visibilityBusy) setVisibilityTarget(null); }}>
           <DialogContent>
             <DialogHeader><DialogTitle>{uiText(visibilityTarget?.ownerOnly ? "Restore staff visibility" : "Make Owner-only")}</DialogTitle><DialogDescription>{uiText("Only operational visibility changes. Actual sales, tax, inventory and cash remain unchanged. Previously downloaded receipts cannot be revoked.")}</DialogDescription></DialogHeader>
@@ -542,29 +522,73 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
             <DialogFooter><Button variant="outline" disabled={busy || !!openOrderAttempt.current} onClick={() => { if (!orderInFlight.current && !openOrderAttempt.current) setOpenOrderTarget(null); }}>{uiText("Cancel")}</Button><Button disabled={busy || !canOrder || openOrderTarget?.branchId !== orderBranchId || (openOrderMode === "ADD" && !openOrderLines.length) || (openOrderMode === "SETTLE" && discountMode !== "NONE" && (!discountValue || !discountReason.trim())) || (openOrderMode === "SETTLE" && splitOn && !splitValid)} onClick={mutateOpenOrder}>{busy ? uiText("Saving…") : uiText(openOrderAttempt.current ? "Replay exact request" : openOrderMode === "ADD" ? "Add items" : "Settle order")}</Button></DialogFooter>
           </DialogContent>
         </Dialog>
-        <Card>
-          <CardContent className="pt-5">
-            {loading ? <TableSkeleton cols={6} /> : ordersError || visibilityUnknown ? <p>{uiText("Order list unavailable. Reload orders to verify current access.")}</p> : <Table>
-              <TableHeader><TableRow><TableHead>{uiText("Order #")}</TableHead><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Channel")}</TableHead><TableHead>{uiText("Counter")}</TableHead><TableHead>{uiText("Table")}</TableHead><TableHead>{uiText("Amount")}</TableHead><TableHead>{uiText("Tender")}</TableHead><TableHead>{uiText("Time")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead>{uiText("Actions")}</TableHead>{isOwner && <TableHead>{uiText("Visibility")}</TableHead>}</TableRow></TableHeader>
-              <TableBody>
-                {orders.map((o) => <TableRow key={o.id}>
-                  <TableCell className="font-medium">{o.orderNumber}</TableCell>
-                  <TableCell>{branches.find((b) => b.id === o.branchId)?.name ?? uiText("Own branch")}</TableCell>
-                  <TableCell><Badge variant={CHANNEL_VARIANT[o.channel]}>{o.channel.replace(/_/g, " ")}</Badge></TableCell>
-                  <TableCell><Badge variant="outline">{o.counterNo === "COUNTER_2" ? uiText("Counter 2") : uiText("Counter 1")}</Badge></TableCell>
-                  <TableCell>{o.tableNo || "-"}</TableCell>
-                  <TableCell>{formatInr(Number(o.totalAmount))}{o.tenderCurrencyCode !== "INR" && <span className="ml-1 text-xs text-muted-foreground">({o.tenderCurrencyAmount} {o.tenderCurrencyCode})</span>}</TableCell>
-                  <TableCell>{o.tenderType}</TableCell>
-                  <TableCell className="text-sm text-muted-foreground">{new Date(o.createdAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</TableCell>
-                  <TableCell><Badge variant={o.status === "VOIDED" ? "destructive" : "success"}>{o.status}</Badge></TableCell>
-                  <TableCell>{o.status === "OPEN" && o.operatingConcept === "CONVENTIONAL" && o.channel === "DINE_IN" ? <div className="flex gap-1"><Button size="sm" variant="outline" disabled={mutationLocked || visibilityBusy || visibilityUnknown} onClick={() => beginOpenOrder(o, "ADD")}>{uiText("Add items")}</Button><Button size="sm" disabled={mutationLocked || visibilityBusy || visibilityUnknown} onClick={() => beginOpenOrder(o, "SETTLE")}>{uiText("Settle order")}</Button></div> : "—"}</TableCell>
-                  {isOwner && <TableCell><div className="flex flex-wrap items-center gap-2"><Badge variant={o.ownerOnly ? "warning" : "outline"}>{uiText(o.ownerOnly ? "Owner-only" : "Staff-visible")}</Badge><Button size="sm" variant="outline" disabled={visibilityBusy || visibilityUnknown || busy} onClick={() => { setVisibilityTarget(o); setVisibilityReason(""); setVisibilityMessage(""); }}>{uiText(o.ownerOnly ? "Restore staff visibility" : "Make Owner-only")}</Button></div></TableCell>}
-                </TableRow>)}
-              </TableBody>
-            </Table>}
-            {!loading && !ordersError && !visibilityUnknown && !orders.length && <p>{uiText("No orders today in this scope.")}</p>}
-          </CardContent>
-        </Card>
+        {/* Dec 2026 (Owner-requested: "page ko lamba scroll down nahi karna
+            pade") — the 4 heavy sections below (tables/service, document
+            history, payment history+void, today's sales) used to render one
+            after another in one long vertical stack. Split into tabs so each
+            is reachable in one click instead of a long scroll; the New Order
+            dialog, receipt/result banner and both edit dialogs above are
+            unaffected (they were never part of the scroll problem). */}
+        <Tabs defaultValue="orders" className="mt-4">
+          <TabsList>
+            <TabsTrigger value="orders">{uiText("Tables & Service", "Tables & Service")}</TabsTrigger>
+            <TabsTrigger value="documents">{uiText("Documents", "Documents")}</TabsTrigger>
+            <TabsTrigger value="payments">{uiText("Payments & Void", "Payments & Void")}</TabsTrigger>
+            <TabsTrigger value="sales">{uiText("Today's Sales", "Today ki Sales")}</TabsTrigger>
+          </TabsList>
+          <TabsContent value="orders">
+            <PosLifecyclePanel refreshToken={lifecycleRefreshToken} branchId={orderBranchId} branchName={branches.find(branch => branch.id === orderBranchId)?.name ?? orderBranchId} operatingConcept={operatingConcept} identity={identity} allowed={allowed} canMutate={canOrder && !busy && !visibilityBusy && !visibilityInFlight.current && !visibilityUnknown && !orderAttempt.current && !openOrderAttempt.current && !pendingDocuments.current} menuOptions={menuOptions} menuLoading={menuLoading} menuError={menuError} currencyCodes={["INR", ...currencyRates.map(rate => rate.currencyCode).filter(code => code !== "INR")]} pendingIntent={pendingLifecycle} acquireMutation={kind => {
+              if (!mounted.current || !canOrder || visibilityBusy || visibilityInFlight.current || visibilityUnknown || orderInFlight.current || orderAttempt.current || openOrderAttempt.current) return false;
+              return acquireMutation(kind);
+            }} releaseMutation={releaseMutation} onPendingChange={pending => { refreshMutation(value => value + 1); onPendingChange?.(pending); }} onChanged={async () => { refreshDocuments(value => value + 1); refreshPayments(value => value + 1); return reloadOrders(); }} />
+          </TabsContent>
+          <TabsContent value="documents">
+            <PosDocumentsPanel refreshToken={documentRefreshToken} branchId={orderBranchId} branchName={branches.find(branch => branch.id === orderBranchId)?.name ?? orderBranchId} identity={identity} allowed={allowed} canMutate={canOrder && !busy && !visibilityBusy && !visibilityInFlight.current && !visibilityUnknown && !orderAttempt.current && !openOrderAttempt.current && !pendingLifecycle.current} pendingIntent={pendingDocuments} acquireMutation={kind => {
+              if (!mounted.current || !canOrder || visibilityBusy || visibilityInFlight.current || visibilityUnknown || orderInFlight.current || orderAttempt.current || openOrderAttempt.current) return false;
+              return acquireMutation(kind);
+            }} releaseMutation={releaseMutation} onPendingChange={pending => { refreshMutation(value => value + 1); onPendingChange?.(pending); }} onChanged={async () => { refreshPayments(value => value + 1); return reloadOrders(); }} />
+          </TabsContent>
+          <TabsContent value="payments" className="space-y-4">
+            <PosPaymentsPanel refreshToken={paymentsRefreshToken} branchId={orderBranchId} branchName={branches.find(branch => branch.id === orderBranchId)?.name ?? orderBranchId} identity={identity} allowed={allowed} />
+            <PosVoidPanel refreshToken={paymentsRefreshToken} branchId={orderBranchId} branchName={branches.find(branch => branch.id === orderBranchId)?.name ?? orderBranchId} identity={identity} allowed={allowed} onVoided={() => { refreshLifecycle(value => value + 1); refreshDocuments(value => value + 1); refreshPayments(value => value + 1); }} />
+          </TabsContent>
+          <TabsContent value="sales">
+            {visibilityMessage && <p role="status" className="mb-3 text-sm">{uiText(visibilityMessage)}</p>}
+            {ordersError && <p role="alert" className="mb-3 text-destructive">{uiText(ordersError)}</p>}
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-muted-foreground">{uiText(isOwner ? "Today's actual orders, including Owner-only orders." : "Visible sales — access-filtered. Not actual branch sales.")}</p>
+              <Button variant="outline" size="sm" disabled={loading || visibilityBusy || busy} onClick={() => reloadOrders()}>{uiText("Reload orders")}</Button>
+            </div>
+            {!loading && !ordersError && !visibilityUnknown && salesSummary && <div className="mb-4 grid gap-3 sm:grid-cols-3">
+              {isOwner && <Card><CardContent className="pt-4"><p className="text-sm">{uiText("Actual sales")}</p><strong>{formatInr(Number(salesSummary.actualTotal))}</strong></CardContent></Card>}
+              <Card><CardContent className="pt-4"><p className="text-sm">{uiText(isOwner ? "Staff-visible sales" : "Visible sales — access-filtered")}</p><strong>{formatInr(Number(salesSummary.visibleTotal))}</strong></CardContent></Card>
+              {isOwner && <Card><CardContent className="pt-4"><p className="text-sm">{uiText("Private sales")}</p><strong>{formatInr(Number(salesSummary.privateTotal))}</strong></CardContent></Card>}
+            </div>}
+            <Card>
+              <CardContent className="pt-5">
+                {loading ? <TableSkeleton cols={6} /> : ordersError || visibilityUnknown ? <p>{uiText("Order list unavailable. Reload orders to verify current access.")}</p> : <Table>
+                  <TableHeader><TableRow><TableHead>{uiText("Order #")}</TableHead><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Channel")}</TableHead><TableHead>{uiText("Counter")}</TableHead><TableHead>{uiText("Table")}</TableHead><TableHead>{uiText("Amount")}</TableHead><TableHead>{uiText("Tender")}</TableHead><TableHead>{uiText("Time")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead>{uiText("Actions")}</TableHead>{isOwner && <TableHead>{uiText("Visibility")}</TableHead>}</TableRow></TableHeader>
+                  <TableBody>
+                    {orders.map((o) => <TableRow key={o.id}>
+                      <TableCell className="font-medium">{o.orderNumber}</TableCell>
+                      <TableCell>{branches.find((b) => b.id === o.branchId)?.name ?? uiText("Own branch")}</TableCell>
+                      <TableCell><Badge variant={CHANNEL_VARIANT[o.channel]}>{o.channel.replace(/_/g, " ")}</Badge></TableCell>
+                      <TableCell><Badge variant="outline">{o.counterNo === "COUNTER_2" ? uiText("Counter 2") : uiText("Counter 1")}</Badge></TableCell>
+                      <TableCell>{o.tableNo || "-"}</TableCell>
+                      <TableCell>{formatInr(Number(o.totalAmount))}{o.tenderCurrencyCode !== "INR" && <span className="ml-1 text-xs text-muted-foreground">({o.tenderCurrencyAmount} {o.tenderCurrencyCode})</span>}</TableCell>
+                      <TableCell>{o.tenderType}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{new Date(o.createdAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</TableCell>
+                      <TableCell><Badge variant={o.status === "VOIDED" ? "destructive" : "success"}>{o.status}</Badge></TableCell>
+                      <TableCell>{o.status === "OPEN" && o.operatingConcept === "CONVENTIONAL" && o.channel === "DINE_IN" ? <div className="flex gap-1"><Button size="sm" variant="outline" disabled={mutationLocked || visibilityBusy || visibilityUnknown} onClick={() => beginOpenOrder(o, "ADD")}>{uiText("Add items")}</Button><Button size="sm" disabled={mutationLocked || visibilityBusy || visibilityUnknown} onClick={() => beginOpenOrder(o, "SETTLE")}>{uiText("Settle order")}</Button></div> : "—"}</TableCell>
+                      {isOwner && <TableCell><div className="flex flex-wrap items-center gap-2"><Badge variant={o.ownerOnly ? "warning" : "outline"}>{uiText(o.ownerOnly ? "Owner-only" : "Staff-visible")}</Badge><Button size="sm" variant="outline" disabled={visibilityBusy || visibilityUnknown || busy} onClick={() => { setVisibilityTarget(o); setVisibilityReason(""); setVisibilityMessage(""); }}>{uiText(o.ownerOnly ? "Restore staff visibility" : "Make Owner-only")}</Button></div></TableCell>}
+                    </TableRow>)}
+                  </TableBody>
+                </Table>}
+                {!loading && !ordersError && !visibilityUnknown && !orders.length && <p>{uiText("No orders today in this scope.")}</p>}
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
       </></ShiftHandoverGate>}
     </AppShell>
   );
