@@ -1,12 +1,74 @@
 import { eq } from "drizzle-orm";
 import { menuItems } from "@/db/schema/menu";
 import { mutate } from "@/lib/server/auth";
-import { api, json } from "@/lib/server/http";
-import { assertOwner, HttpError } from "@/lib/server/permissions";
+import { api, body, json, numeric, string } from "@/lib/server/http";
+import { assertModule, assertOwner, branchScope, HttpError } from "@/lib/server/permissions";
 import { deleteMenuImage } from "@/lib/server/menu-images";
+import { OUTPUT_UNITS } from "@/lib/server/recipe-write";
+import { fanOutMenuItemToFastFoodSiblings } from "@/lib/server/fast-food-sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// PATCH /api/menu-items/[id] — Dec 2026 (Owner real-use review): until now a
+// dish's price/category/output unit/VAT rate/product code/Active-Sellable
+// flags could ONLY be set once, at creation, with no way to correct them —
+// an Owner noticing a wrong price had no path except delete-and-recreate
+// (losing the dish's sale/recipe history, often blocked outright by the
+// delete route's own FK safety net). MENU_BOM-gated, same as create.
+// price/isActive stay branch-own (never fanned out — same rule
+// fast-food-sync.ts already documents for creation); category/outputUnit/
+// vatRatePercent/productCode/isSellable are "the recipe" and fan out to
+// every sibling FAST_FOOD branch exactly like a recipe save does. name,
+// branchId and isSemiFg remain immutable (changing them would silently
+// orphan existing recipes/POS history) — unchanged from before this patch.
+export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  return api(async () => {
+    const { id } = await params;
+    const item = await mutate(request, async (tx, actor) => {
+      assertModule(actor, "MENU_BOM");
+      const input = await body(request);
+      const [existing] = await tx.select().from(menuItems).where(eq(menuItems.id, id)).limit(1);
+      if (!existing) throw new HttpError(404, "Menu item not found");
+      branchScope(actor, existing.branchId);
+      const update: Record<string, unknown> = {};
+      if (input.price !== undefined) {
+        const price = numeric(input.price, "price");
+        if (price.split(".")[0].length > 8 || (price.split(".")[1]?.length ?? 0) > 2) throw new HttpError(400, "Price supports at most 8 digits and 2 decimals");
+        update.price = price;
+      }
+      if (input.category !== undefined) update.category = input.category === "" ? "" : string(input.category, "category", 80);
+      if (input.outputUnit !== undefined) {
+        const outputUnit = string(input.outputUnit, "outputUnit", 20);
+        if (!(OUTPUT_UNITS as readonly string[]).includes(outputUnit)) throw new HttpError(400, "Invalid output unit");
+        update.outputUnit = outputUnit;
+      }
+      if (input.productCode !== undefined) update.productCode = input.productCode === "" ? "" : string(input.productCode, "productCode", 60);
+      if (input.vatRatePercent !== undefined) {
+        const value = typeof input.vatRatePercent === "number" ? input.vatRatePercent.toFixed(2) : String(input.vatRatePercent);
+        if (!/^\d{1,3}(\.\d{1,2})?$/.test(value) || Number(value) < 0 || Number(value) > 100) throw new HttpError(400, "Invalid VAT rate");
+        update.vatRatePercent = Number(value).toFixed(2);
+      }
+      for (const field of ["isActive", "isSellable"] as const) {
+        if (input[field] !== undefined) {
+          if (typeof input[field] !== "boolean") throw new HttpError(400, `Invalid ${field}`);
+          // Only the Owner may deactivate/reactivate or change sellability —
+          // same authority level as delete, since this is the real retire-a-
+          // dish tool the delete route's own comment already promises.
+          assertOwner(actor);
+          update[field] = input[field];
+        }
+      }
+      if (!Object.keys(update).length) throw new HttpError(400, "No fields to update");
+      await tx.update(menuItems).set(update).where(eq(menuItems.id, id));
+      if (Object.keys(update).some(key => ["category", "outputUnit", "productCode", "vatRatePercent", "isSellable"].includes(key)))
+        await fanOutMenuItemToFastFoodSiblings(tx, existing.branchId, id);
+      const [row] = await tx.select().from(menuItems).where(eq(menuItems.id, id));
+      return row;
+    });
+    return json({ menuItem: item });
+  });
+}
 
 // DELETE /api/menu-items/[id] — Owner-only (Dec 2026, Owner-requested: a real
 // delete option for a dish, not just the Active/Inactive toggle).

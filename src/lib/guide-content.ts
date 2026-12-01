@@ -17,28 +17,28 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
   "cat": "frontend",
   "status": "live",
   "title": "Kitchen / Bar Queue",
-  "short": "GAP-024: persisted KOT/BOT preparation, service, snapshot history and browser reprint.",
-  "what": "Production-released GAP-024. POS_KITCHEN prepares tickets but grants no cashier or financial access; POS_CASHIER can view tickets and mark ready items served. Ticket snapshots show original item names and quantities without prices, customer details or payment data. SENT -> PREPARING -> READY -> SERVED is separate from financial status: paid Fast Food may still be cooking. Reading/printing never deducts stock. Legacy missing snapshots are explicitly unavailable. Browser print/reprint is supported; no physical-printer/device integration is claimed.",
+  "short": "Colorful ticket cards for the kitchen/bar — Start, Mark ready, Serve, and a Snapshot/history print.",
+  "what": "Every order sent from POS/Waiter shows up here as a card with the dish name, quantity, and a colored status pill: Sent to kitchen, Preparing, Ready to serve, Served, or Cancelled. Kitchen staff click Start preparation, then Mark ready; the Cashier/Waiter then clicks Serve once it's delivered to the table. This status is just about the FOOD — it is separate from payment: a Fast Food order can already be paid while its ticket is still cooking. Opening or printing a ticket never changes stock. Snapshot / history / print shows the exact original item/quantity list that was actually sent, even if the menu changed since — plus a full technical history (exact timestamps, who did what) under a collapsed \"Technical details\" section on each card for anyone who needs it, but day-to-day kitchen/bar staff only need the colored pill and the buttons.",
   "how": [
-    "Use a QA account with explicit POS_KITCHEN access (Owner can grant it in Users & Access), then open Kitchen / Bar Queue for its permitted branch.",
-    "Filter Kitchen or Bar. Start an existing SENT ticket, then mark it Ready; steps cannot be skipped. Cashier marks READY tickets Served.",
-    "Open View / reprint for immutable item/quantity and action history. Print opens browser printing only; a paper print is not proof of a new dispatch.",
-    "On POS, save/edit a draft without stock posting; dispatch admits it using the approved concept sequence. Extra items require Add items. Close only when paid and all tickets served.",
-    "If an action response is lost, keep the original intent and explicitly replay the same request. Manager cancellation applies only to unpaid OPEN orders, with reason and no automatic stock return/refund; paid reversals belong to GAP-027."
+    "Open Kitchen / Bar Queue — you need POS_KITCHEN (or POS_CASHIER, which can also mark items served) access for your branch.",
+    "Use the Kitchen/Bar filter at the top to see only your station's tickets. Click Start preparation on a new ticket, then Mark ready once the dish is done.",
+    "The Cashier or Waiter clicks Serve once the food has actually reached the table — this step is separate from kitchen prep.",
+    "Click Snapshot / history / print on any card to see the exact item list that was sent (even if the menu changed since) and to print a copy for the kitchen.",
+    "If you're not sure whether a click actually went through (e.g. the screen froze), use Replay exact request instead of guessing — it safely repeats the same action without creating a duplicate ticket."
   ],
-  "example": "QA example: T-5 burger KOT goes SENT -> PREPARING -> READY -> SERVED. An extra drink has its own Bar BOT. Fast Food keeps payment-first; Conventional remains kitchen-first. Print/reprint and final service close do not deduct stock again.",
+  "example": "Example: Table 5 orders a Chicken Burger. The ticket appears Sent to kitchen; kitchen clicks Start preparation (goes Preparing), then Mark ready. The Waiter sees Ready to serve, delivers it, and clicks Serve. If a drink is added separately, it gets its own Bar ticket. Printing or reopening the ticket never touches stock again.",
   "hinglish": {
     "title": "Kitchen / Bar Queue",
-    "short": "GAP-024: saved KOT/BOT preparation, service, snapshot history aur browser reprint.",
-    "what": "GAP-024 production par release hai. POS_KITCHEN se ticket prepare hota hai, cashier ya financial access nahi milta; POS_CASHIER ticket dekh aur READY item ko Served kar sakta hai. Saved snapshot mein original item/quantity hai, price, customer aur payment data nahi. SENT -> PREPARING -> READY -> SERVED payment status se alag hai: paid Fast Food bhi abhi ban raha ho sakta hai. Dekhne/print se stock nahi katta. Purane missing snapshots unavailable dikhte hain. Browser print/reprint hai, physical-printer/device integration ka claim nahi.",
+    "short": "Kitchen/bar ke liye colorful ticket cards — Start, Mark ready, Serve, aur Snapshot/history print.",
+    "what": "POS/Waiter se bheja gaya har order yahan ek card ki tarah dikhta hai — dish ka naam, quantity, aur ek colored status pill: Sent to kitchen, Preparing, Ready to serve, Served, ya Cancelled. Kitchen staff Start preparation click karte hain, phir Mark ready; Cashier/Waiter table par deliver hone ke baad Serve click karta hai. Ye status sirf KHANE ke baare mein hai — payment se alag hai: Fast Food order paid ho sakta hai jabki uska ticket abhi bhi ban raha ho. Ticket kholna ya print karna kabhi stock nahi badalta. Poori technical history (exact time, kisne kya kiya) har card ke \"Technical details\" (collapsed) section mein milti hai, par roz-marra kitchen/bar staff ko sirf colored pill aur buttons chahiye.",
     "how": [
-      "QA account ko Owner se Users & Access mein explicit POS_KITCHEN grant dilwao, phir apni permitted branch ka Kitchen / Bar Queue kholo.",
-      "Kitchen ya Bar filter karo. SENT ticket ko Start, phir Ready karo; steps skip nahi hote. Cashier READY ticket ko Served karta hai.",
-      "View / reprint mein saved original item/quantity aur action history dekho. Print sirf browser printing kholta hai; paper print naya dispatch nahi hai.",
-      "POS par draft save/edit se stock nahi katta; dispatch approved concept flow se order admit karta hai. Extra items Add items se bhejo. Payment aur saare tickets Served hone par Close karo.",
-      "Response lost ho to same original request explicitly replay karo. Manager reason ke saath sirf unpaid OPEN order cancel karta hai; stock automatic wapas aur refund nahi hota. Paid reversal GAP-027 mein hai."
+      "Kitchen / Bar Queue kholo — iske liye apni branch ka POS_KITCHEN (ya POS_CASHIER, jo served bhi mark kar sakta hai) access chahiye.",
+      "Upar Kitchen/Bar filter se sirf apne station ke tickets dekho. Naye ticket par Start preparation click karo, dish taiyar hone par Mark ready karo.",
+      "Khana table tak pahunchne ke baad Cashier ya Waiter Serve click karta hai — ye step kitchen prep se alag hai.",
+      "Kisi bhi card par Snapshot / history / print click karo — exact wahi item list dikhegi jo bheji gayi thi (menu baad mein badla ho tab bhi), aur kitchen ke liye print bhi ho sakta hai.",
+      "Agar pakka pata nahi ki click sahi gaya ya nahi (jaise screen atak gayi), to guess mat karo — Replay exact request use karo, isse wahi action safely dobara ho jaata hai, naya duplicate ticket nahi banta."
     ],
-    "example": "QA example: T-5 burger KOT SENT -> PREPARING -> READY -> SERVED hota hai. Extra drink ka alag Bar BOT hai. Fast Food payment-first, Conventional kitchen-first hi rehta hai. Print/reprint aur final close se stock dobara nahi katta."
+    "example": "Example: Table 5 ne Chicken Burger order kiya. Ticket Sent to kitchen dikhta hai; kitchen Start preparation click karta hai (Preparing ho jaata hai), phir Mark ready. Waiter ko Ready to serve dikhta hai, deliver karke Serve click karta hai. Agar alag se drink add ho to uska apna Bar ticket banta hai. Print ya reopen karne se stock dobara nahi katta."
   }
 },
   {
@@ -195,7 +195,7 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
     "Open Quality Check on a ready GRN. Inspect all received lines; choose PASS, FAIL or PARTIAL. For PARTIAL enter each failed quantity in its own unit; add a failure note for FAIL/PARTIAL and Save quality. Reload to inspect persisted failed/accepted quantities and posting state. New FAIL/PARTIAL also queues expected refund/credit claims; inspect Vendor returns.",
     "For an unconfirmed outcome use Check saved quality or explicitly Replay exact request; inputs stay locked and no automatic retry occurs. A legacy reconciliation warning must be reviewed by an administrator, not reposted. Vendor returns picks from the latest 200 finalized GRNs, or finds an older finalized FAIL/PARTIAL GRN by its full ID with an explicit read-only lookup, then can register trusted historical failures with the same no-edit request. Settling a claim (Mark as Settled, amount/date/note) is a separate ACCOUNTS_EXPENSES-only action, done once, in Accounts' Vendor refunds view."
   ],
-  "example": "Example: rice failed 2.125 kg at saved rate INR 10.25/kg creates a saved INR 21.78 expected claim. Accounts VENDOR_REFUNDS can read it; neither a cash receipt nor a second stock deduction is posted.",
+  "example": "Example: rice failed 2.125 kg at saved rate TSh10.25/kg creates a saved TSh21.78 expected claim. Accounts VENDOR_REFUNDS can read it; neither a cash receipt nor a second stock deduction is posted.",
   "hinglish": {
     "title": "Purchase & GRN",
     "short": "Saved GRN quality, ek baar stock aur expected vendor refund/credit claims.",
@@ -206,7 +206,7 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
       "Ready GRN ka Quality Check kholo aur har received line dekho. PASS, FAIL ya PARTIAL chuno. PARTIAL par har line ki apni unit mein failed qty bharo; FAIL/PARTIAL ka note likhkar Save quality karo. Reload par saved failed/accepted quantities aur posting state verify karo. Naye FAIL/PARTIAL ka expected refund/credit claim Vendor returns mein dekho.",
       "Outcome unconfirmed ho to Check saved quality ya explicitly Replay exact request use karo. Inputs locked rehte hain; automatic retry nahi. Purane GRN ki reconciliation warning ko administrator review kare; repost mat karo. Vendor returns latest 200 finalized GRN se chunta hai, ya purani finalized FAIL/PARTIAL GRN full ID se explicit read-only lookup se milti hai, fir usi no-edit request se trusted historical failure register kar sakte ho. Claim settle karna (Mark as Settled, amount/date/note) alag ACCOUNTS_EXPENSES-only action hai, ek baar, Accounts ke Vendor refunds view mein."
     ],
-    "example": "Example: rice 2.125 kg failed, saved rate INR 10.25/kg par INR 21.78 ka expected claim save hota hai. VENDOR_REFUNDS wale Accounts ko dikhega; cash receipt ya dobara stock deduction nahi."
+    "example": "Example: rice 2.125 kg failed, saved rate TSh10.25/kg par TSh21.78 ka expected claim save hota hai. VENDOR_REFUNDS wale Accounts ko dikhega; cash receipt ya dobara stock deduction nahi."
   }
 },
   {
@@ -222,7 +222,8 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
       "In a QA test branch/account with POS_CASHIER, first Start Shift if shifts are configured but no run is open. Review and Accept Handover if PENDING: sales are blocked until acceptance. Unconfigured branches retain legacy POS but cannot real-close until shifts are configured. New Order writes real orders and stock; choose channel, counter (1 or 2), items and tender.",
       "For a Conventional dine-in table, Confirm Order posts direct raw + produced Semi-FG stock/cost and displays KOT/BOT without a paid receipt. Use Add items for extra dispatches, then Settle order for payment and receipt with no repeat stock deduction. Fast Food remains payment-first. A shortage or expired required raw lot rejects the whole dispatch.",
       "In Proforma / Final document history, select the saved source and revision, then Issue proforma once. View / print document reauthorizes the immutable financial snapshot and uses invoice-only browser printing, separate from no-price KOT/BOT. Saved effective VAT is authoritative for captured lines; a legacy receipt is not a verified internal document. No physical-printer/device delivery or new tax rule is implied.",
-      "Pick a non-base-currency payment currency (configured via the Owner-only Currency Rates panel) to also show the payable amount in that currency alongside the invoice total."
+      "Pick a non-base-currency payment currency (configured via the Owner-only Currency Rates panel) to also show the payable amount in that currency alongside the invoice total.",
+      "Tables & Service (Conventional dine-in) shows every draft and open order as a card — table number or channel, status and a Ready for billing badge when a Waiter has flagged it — instead of a plain list; click a card's buttons to view history, add items or settle."
     ],
     "example": "Example: 2 plates of Butter Chicken on Counter 2, paid in USD. Receipt shows TSh354.00 (invoice total, incl. 18% VAT on a TSh300.00 subtotal) and Payable in USD: $4.30 (rate locked at the configured FX rate). Real direct raw material (chicken) + already-produced Semi-FG gravy stock both deduct from that branch's inventory — the gravy's own raw ingredients were already consumed when it was produced, not again at sale.",
     "hinglish": {
@@ -233,9 +234,41 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
         "POS_CASHIER wale QA test branch/account mein configured shifts par run open na ho to Start Shift karo. PENDING handover check karke Accept Handover karo: acceptance tak sale blocked hai. Unconfigured branch ka legacy POS chalta hai par config ke bina real-close nahi. New Order real orders/stock likhta hai; channel, counter (1 ya 2), items aur tender chuno.",
         "Conventional dine-in table par Confirm Order direct raw + produced Semi-FG stock/cost post karke KOT/BOT dikhata hai, paid receipt nahi. Extra dispatch ke liye Add items, phir payment/receipt ke liye Settle order; stock dobara nahi katega. Fast Food mein payment pehle rahega. Required raw stock kam ya expired ho to poora dispatch reject hota hai.",
         "Proforma / Final document history mein saved source/revision chuno aur Issue proforma ek baar karo. View / print document saved financial snapshot ko dobara authorize karke invoice-only browser print kholta hai; no-price KOT/BOT alag hain. Captured line ka saved effective VAT authoritative hai; legacy receipt verified internal document nahi hai. Physical-printer delivery ya naya tax rule imply nahi hota.",
-        "Non-base-currency payment currency chuno (Owner-only Currency Rates panel se configured) to invoice total ke saath us currency mein payable amount bhi dikhta hai."
+        "Non-base-currency payment currency chuno (Owner-only Currency Rates panel se configured) to invoice total ke saath us currency mein payable amount bhi dikhta hai.",
+        "Tables & Service (Conventional dine-in) har draft aur open order ko ek card ki tarah dikhata hai — table number ya channel, status aur Waiter ne flag kiya ho to Ready for billing badge — plain list ki jagah; card ke buttons se history dekho, items add karo ya settle karo."
       ],
       "example": "Example: 2 plate Butter Chicken Counter 2 par, USD mein payment. Receipt TSh354.00 (invoice total, TSh300.00 subtotal par 18% VAT samet) aur Payable in USD: $4.30 (configured FX rate lock) dikhati hai. Real direct raw material (chicken) + pehle se produced Semi-FG gravy dono stock us branch ki inventory se minus hote hain — gravy ka apna raw ingredient production ke time hi consume ho chuka tha, sale par dobara nahi."
+    }
+  },
+  {
+    "module": "POS_WAITER",
+    "route": "/waiter",
+    "icon": "🧑‍🍳",
+    "cat": "frontend",
+    "status": "live",
+    "title": "Waiter — Take Order",
+    "short": "Table-side ordering for Conventional (dine-in/bar) branches: assign table, order, serve, send for billing.",
+    "what": "This screen is only for Conventional (dine-in + bar) branches — a Fast Food (counter service) branch shows a notice instead, since orders there are taken directly at POS/Cashier. A Waiter picks or opens a table, adds menu items as touch tiles, and sends the order straight to the kitchen/bar — this never takes payment. The live Table status board below shows every open table's ticket status (Sent to kitchen/Preparing/Ready to serve/Served) with a Mark served action, and a Send for Billing button that just raises a flag for the Cashier — it does not create a bill or collect money itself. Closing the table, collecting payment, applying a discount and cancelling an order remain Cashier-only, even for a Waiter account. Customer name and mobile number are optional when opening a new table — if a real mobile number is captured, the customer is automatically registered for Rewards points once the Cashier later settles the bill.",
+    "how": [
+      "Open Waiter — Take Order; you need POS_WAITER (or POS_CASHIER, which can also use this screen) access for a Conventional branch.",
+      "Pick — New table — and enter a table number (plus optional customer name/mobile), or pick an already-open table from the dropdown to add more items to it.",
+      "Add items as touch tiles (dish photos show here if uploaded in Menu & BOM) and click Send to Kitchen. This posts stock/cost once and creates the kitchen/bar ticket(s); it never takes payment.",
+      "In the Table status board, click Mark served once food has actually reached the table, and Send for Billing when the guest is ready to pay — the Cashier sees this as a \"Ready for billing\" flag and settles the bill at POS/Cashier.",
+      "If a table orders more food after Send for Billing, the flag automatically clears — it only reappears once the Waiter sends it again."
+    ],
+    "example": "Example: Waiter opens Table 5, adds 2× Chicken Biryani, sends to kitchen. The ticket shows Sent to kitchen → Preparing → Ready to serve on the status board. Waiter clicks Mark served after delivering it, then Send for Billing once the guests ask for the check. The Cashier sees Table 5 flagged Ready for billing on the POS Tables & Service screen and settles the bill — the Waiter never touches payment.",
+    "hinglish": {
+      "title": "Waiter — Order Lo",
+      "short": "Conventional (dine-in/bar) branch ke liye table-side ordering: table assign, order, serve, billing ke liye bhejo.",
+      "what": "Ye screen sirf Conventional (dine-in + bar) branches ke liye hai — Fast Food (counter service) branch par iski jagah ek notice dikhta hai, kyunki wahan order seedha POS/Cashier par liya jaata hai. Waiter table chunta ya kholta hai, menu items touch tiles se add karta hai, aur order seedha kitchen/bar ko bhej deta hai — isse kabhi payment nahi hoti. Neeche wala live Table status board har khule table ka ticket status dikhata hai (Sent to kitchen/Preparing/Ready to serve/Served) Mark served action ke saath, aur Send for Billing button sirf Cashier ke liye ek flag uthata hai — khud se bill nahi banta ya paisa nahi collect hota. Table close karna, payment lena, discount dena aur order cancel karna Cashier-only hi rehta hai, Waiter account se bhi nahi hota. Naya table kholte waqt customer ka naam aur mobile number optional hai — agar real mobile number diya jaaye to Cashier jab bill settle karega tab customer automatically Rewards ke liye register ho jaata hai.",
+      "how": [
+        "Waiter — Take Order kholo; iske liye Conventional branch ka POS_WAITER (ya POS_CASHIER, jo ye screen bhi use kar sakta hai) access chahiye.",
+        "— New table — chuno aur table number (plus optional customer naam/mobile) bharo, ya dropdown se already-open table chuno usme aur items add karne ke liye.",
+        "Items touch tiles se add karo (Menu & BOM mein photo upload ki ho to yahan dikhegi) aur Send to Kitchen click karo. Isse stock/cost ek baar post hota hai aur kitchen/bar ticket banta hai; payment kabhi nahi hoti.",
+        "Table status board mein, khana table tak pahunchne ke baad Mark served click karo, aur guest bill maangein to Send for Billing karo — Cashier ko ye ek \"Ready for billing\" flag ki tarah dikhta hai aur wo POS/Cashier par bill settle karta hai.",
+        "Send for Billing ke baad agar table mein aur order aaye to flag automatically clear ho jaata hai — Waiter dobara bheje tabhi wapas aayega."
+      ],
+      "example": "Example: Waiter Table 5 kholta hai, 2× Chicken Biryani add karke kitchen ko bhejta hai. Status board par ticket Sent to kitchen → Preparing → Ready to serve dikhta hai. Deliver karne ke baad Waiter Mark served click karta hai, phir guests bill maangein to Send for Billing. Cashier ko POS ke Tables & Service screen par Table 5 'Ready for billing' flagged dikhta hai aur wo bill settle karta hai — Waiter kabhi payment nahi chhuta."
     }
   },
   {
@@ -249,22 +282,22 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
     "what": "With CASH_DROP access, count physical notes and coins without seeing expected cash before submission. End Shift & Handover saves a real PostgreSQL cash-drop record, ends the current run and opens the next run with a PENDING handover. Expected cash equals accepted incoming physical cash plus this run's completed CASH sales; shortage/excess is counted minus expected. Card/UPI/Other are this run's receipts only, never carried-forward drawer balances or real bank/payment transfers. The next run cannot sell or close until its handover is accepted. Branches without configured shifts retain legacy POS, but cannot real-close until configured. Initial cash float and safe withdrawals are not modeled. This is local implementation status, not a production-live claim. Owner-only orders still count in actual cash and every tender receipt summary; reconciliation is unaffected by POS visibility. Closing and handover indirect totals can disclose true cash custody intentionally: custody accuracy takes priority over operational privacy.",
     "how": [
       "Use a QA test branch/account with CASH_DROP. Ask Owner or an authorized Branch Admin to configure shift windows; click Start Shift if none is open. Accept any pending incoming handover first.",
-      "Enter whole, non-negative counts of ₹500/₹200/₹100/₹50/₹20/₹10 notes and the total coin value in rupees, not the number of coins. Count all physical cash including accepted incoming cash.",
+      "Enter whole, non-negative counts of TSh10,000/TSh5,000/TSh2,000/TSh1,000/TSh500 notes and the total coin value in shillings, not the number of coins. Count all physical cash including accepted incoming cash.",
       "Click End Shift & Handover once. Only after submission does the result reveal expected cash and shortage/excess; the server calculates Card/UPI/Other from this run's orders.",
       "The next cashier checks the displayed handover and clicks Accept Handover on POS or Cash Drop before selling or closing. For an unconfirmed write, ask an administrator to verify saved records; do not blindly resubmit."
     ],
-    "example": "QA example: accepted incoming cash ₹6,000 plus current CASH sales ₹550 gives expected ₹6,550. Count ₹6,550: variance is zero. Only that counted physical cash carries forward; this run's Card/UPI/Other receipts are recorded separately, not transferred. Practice writes persist after reload.",
+    "example": "QA example: accepted incoming cash TSh6,000 plus current CASH sales TSh550 gives expected TSh6,550. Count TSh6,550: variance is zero. Only that counted physical cash carries forward; this run's Card/UPI/Other receipts are recorded separately, not transferred. Practice writes persist after reload.",
     "hinglish": {
       "title": "Blind Cash Drop",
       "short": "Locally implemented real DB closing: blind count, End Shift & Handover, phir acceptance.",
       "what": "CASH_DROP access se physical notes/coins gino; submit se pehle expected cash hidden hai. End Shift & Handover real PostgreSQL cash-drop record save karta hai, current run end karke next run aur PENDING handover kholta hai. Expected cash = accepted incoming physical cash + is run ki completed CASH sales; shortage/excess = counted minus expected. Card/UPI/Other sirf is run ki receipts hain, carry-forward drawer balance ya real bank/payment transfer nahi. Next run handover accept hone tak sale ya close nahi kar sakta. Unconfigured branches ka legacy POS chalta hai, par config ke bina real-close nahi. Initial cash float aur safe withdrawals modeled nahi hain. Yeh local implementation hai, production-live claim nahi. Owner-only orders actual cash aur har tender receipt summary mein count hote hain; POS visibility se reconciliation nahi badalti. Closing/handover ke indirect totals true cash custody disclose kar sakte hain; yeh intentional hai, custody accuracy ko operational privacy se pehle rakha gaya hai.",
       "how": [
         "CASH_DROP wala QA test branch/account use karo. Owner ya authorized Branch Admin se shift windows configure karwao; run open na ho to Start Shift dabao. Pending incoming handover pehle accept karo.",
-        "₹500/₹200/₹100/₹50/₹20/₹10 notes ki whole non-negative ginti aur coins ki total rupee value bharo, coin count nahi. Accepted incoming cash samet saara physical cash gino.",
+        "TSh10,000/TSh5,000/TSh2,000/TSh1,000/TSh500 notes ki whole non-negative ginti aur coins ki total shilling value bharo, coin count nahi. Accepted incoming cash samet saara physical cash gino.",
         "End Shift & Handover ek baar dabao. Submit ke baad hi expected cash aur shortage/excess dikhenge; server Card/UPI/Other is run ke orders se calculate karta hai.",
         "Next cashier POS ya Cash Drop par handover amounts check karke Accept Handover kare, tab sale ya close chalega. Write ka result unconfirmed ho to admin se saved records verify karwao; blindly resubmit mat karo."
       ],
-      "example": "QA example: accepted incoming cash ₹6,000 + current CASH sales ₹550 = expected ₹6,550. ₹6,550 count par variance zero. Sirf counted physical cash aage carry hota hai; Card/UPI/Other is run ki alag receipts hain, transfer nahi. Practice writes reload ke baad bhi rehti hain."
+      "example": "QA example: accepted incoming cash TSh6,000 + current CASH sales TSh550 = expected TSh6,550. TSh6,550 count par variance zero. Sirf counted physical cash aage carry hota hai; Card/UPI/Other is run ki alag receipts hain, transfer nahi. Practice writes reload ke baad bhi rehti hain."
     }
   },
   {
@@ -282,7 +315,7 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
     "With the relevant grants, log Petty Cash IN/OUT or Aggregator settlement values — each posts its own journal leg — and inspect Balance Sheet; chart seeding creates accounts, not transactions or balances.",
     "With VENDOR_REFUNDS, open Vendor refunds and compare PO/vendor/failed quantity/expected claim amount; reconciliation-required rows are not confirmed claims. ACCOUNTS_EXPENSES can separately Mark a claim as Settled once it's actually paid out."
   ],
-  "example": "Example: ₹5,000 Rent raises real expense cost and posts its own journal leg. A ₹124 dish sale's real ingredient cost (captured at sale time) reduces that month's gross profit — not a current-recipe estimate.",
+  "example": "Example: TSh5,000 Rent raises real expense cost and posts its own journal leg. A TSh124 dish sale's real ingredient cost (captured at sale time) reduces that month's gross profit — not a current-recipe estimate.",
   "hinglish": {
     "title": "Accounts",
     "short": "Real expenses, payroll costs, petty cash, settlements aur journal-based balances.",
@@ -293,7 +326,7 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
       "Relevant grants se Petty Cash IN/OUT ya Aggregator settlement daalo — har ek apna journal leg post karta hai — aur Balance Sheet dekho; chart seeding accounts banati hai, transactions/balances nahi.",
       "VENDOR_REFUNDS ke saath Vendor refunds kholo; PO/vendor/failed qty/expected claim dekho. Reconciliation-required row confirmed claim nahi. ACCOUNTS_EXPENSES claim ko alag se ek baar Settled mark kar sakta hai jab asal mein paisa diya ja chuka ho."
     ],
-    "example": "Example: ₹5,000 Rent se real expense badhta hai aur apna journal leg post karta hai. ₹124 ki dish sale ka real ingredient cost (sale time pe capture hua) us month ka gross profit kam karta hai — current-recipe estimate nahi."
+    "example": "Example: TSh5,000 Rent se real expense badhta hai aur apna journal leg post karta hai. TSh124 ki dish sale ka real ingredient cost (sale time pe capture hua) us month ka gross profit kam karta hai — current-recipe estimate nahi."
   }
 },
 {
@@ -311,7 +344,7 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
     "Employee applies leave with dates/reason. A different authorized reviewer selects Approved or Rejected; paid/unpaid is explicit for on-roll, off-roll leave stays unpaid.",
     "Preview a completed month, resolve missing dates and finalize a single branch. Final payroll feeds P&L labor cost once; future rate changes take effect from an explicit future month boundary."
   ],
-  "example": "Example: September has 30 days. A ₹30,000 monthly employee with 29 Present days and one approved Paid Leave earns ₹30,000. An ₹800 daily-wage employee with 20 full days and one half-day earns ₹16,400; all other eligible dates must be marked/covered before finalizing.",
+  "example": "Example: September has 30 days. A TSh300,000 monthly employee with 29 Present days and one approved Paid Leave earns TSh300,000. A TSh8,000 daily-wage employee with 20 full days and one half-day earns TSh164,000; all other eligible dates must be marked/covered before finalizing.",
   "hinglish": {
     "title": "Staff, Attendance aur Salary",
     "short": "Real employee rates, daily attendance, approved leave aur monthly salary snapshots.",
@@ -322,7 +355,7 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
       "Employee dates/reason se leave apply kare. Doosra authorized reviewer Approved/Rejected chune; on-roll par paid/unpaid explicit, off-roll leave unpaid rahegi.",
       "Completed month preview karo, missing dates resolve karke single branch finalize karo. Salary cost P&L mein ek baar aati hai; rate change explicit future month se hota hai."
     ],
-    "example": "Example: September mein 30 din hain. ₹30,000 monthly employee ke 29 Present aur 1 approved Paid Leave par ₹30,000 bante hain. ₹800 daily wage ke 20 full aur 1 half-day par ₹16,400. Finalize se pehle baaki eligible dates bhi marked/covered honi chahiye."
+    "example": "Example: September mein 30 din hain. TSh300,000 monthly employee ke 29 Present aur 1 approved Paid Leave par TSh300,000 bante hain. TSh8,000 daily wage ke 20 full aur 1 half-day par TSh164,000. Finalize se pehle baaki eligible dates bhi marked/covered honi chahiye."
   }
 },
   {
@@ -445,27 +478,29 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
     "status": "live",
     "title": "Menu & BOM",
     "short": "Real dish recipes with explicit units, live stock preview, and real Semi-FG production stock.",
-    "what": "Create menu items (sellable dishes, or Semi-FG bases like gravy/marinade that are not directly orderable) with an explicit output unit (portion/kg/ltr/pcs). Recipe Builder saves the whole recipe — multiple ingredient rows, each a raw material OR an existing same-branch Semi-FG, normalized per one output unit — in one atomic save; saving a recipe never touches stock. A cycle (A needs B needs A) is rejected at save time. A Semi-FG dish only has real stock after it is actually PRODUCED (its own panel on this page) — production consumes the Semi-FG's own direct raw/nested-Semi-FG ingredients and credits prepared stock. Selling a dish then consumes its direct raw materials plus any produced Semi-FG stock directly — never the Semi-FG's embedded raw ingredients a second time. Preview stock & cost shows the theoretical raw-cost rollup (planning estimate) alongside what will ACTUALLY be consumed (direct raw + direct Semi-FG, with required/available/shortage) — it is a preview only, never a reservation.",
+    "what": "Create menu items (sellable dishes, or Semi-FG bases like gravy/marinade that are not directly orderable) with an explicit output unit (portion/kg/g/ltr/ml/pcs). Recipe Builder saves the whole recipe — multiple ingredient rows, each a raw material OR an existing same-branch Semi-FG, normalized per one output unit — in one atomic save; saving a recipe never touches stock. A cycle (A needs B needs A) is rejected at save time. A Semi-FG dish only has real stock after it is actually PRODUCED (its own panel on this page) — production consumes the Semi-FG's own direct raw/nested-Semi-FG ingredients and credits prepared stock. Selling a dish then consumes its direct raw materials plus any produced Semi-FG stock directly — never the Semi-FG's embedded raw ingredients a second time. Preview stock & cost shows the theoretical raw-cost rollup (planning estimate) alongside what will ACTUALLY be consumed (direct raw + direct Semi-FG, with required/available/shortage) — it is a preview only, never a reservation. A dish's photo (shown as a touch tile on POS/Waiter) can be uploaded, replaced or removed from the Edit recipe dialog at any time. Editing an existing dish also lets you correct its price, category, output unit, VAT rate and product code — only name/branch/item-type are frozen after creation. Only the Owner can permanently Delete a dish; it is blocked automatically if that dish was ever actually sold or used in a recipe/production record (use the Active/Sellable checkboxes instead to retire a dish with real history).",
     "how": [
       "Recipe Builder: enter the dish/Semi-FG name, branch, price (for sellable dishes), output unit and batch yield, then add ingredient rows (search, pick raw material or Semi-FG, enter batch quantity) — one Save writes the dish and its whole recipe together.",
       "Preview stock & cost on a saved recipe: shows the theoretical raw-material rollup/cost estimate, and separately the direct raw + Semi-FG stock this item will actually consume, with any shortage.",
       "Semi-FG production & stock panel: pick a Semi-FG and an output quantity, Record production — this is the only action that credits real prepared stock; selling a dish never substitutes for production.",
-      "POS then only needs direct raw material stock and any already-produced Semi-FG stock on hand — a dish referencing an unproduced Semi-FG is blocked from sale until it's produced."
+      "POS then only needs direct raw material stock and any already-produced Semi-FG stock on hand — a dish referencing an unproduced Semi-FG is blocked from sale until it's produced.",
+      "Edit recipe (on an existing dish) also lets you upload/replace/remove its photo, and correct price/category/output unit/VAT rate/product code. Owner can additionally toggle Active (shown on menu) and Sellable (shown in POS/Waiter), or permanently Delete it from the item list if it has no sale/recipe history."
     ],
-    "example": "Example: Butter Chicken needs 0.1kg Gravy (Semi-FG) + 0.25kg Chicken per portion. Gravy's own recipe needs Tomato + Butter. Producing 1kg of Gravy consumes that Tomato/Butter directly and credits 1kg to Gravy's Semi-FG stock; selling 10 plates of Butter Chicken then consumes 1kg of that Gravy stock plus 2.5kg Chicken — never the Gravy's Tomato/Butter again.",
+    "example": "Example: Butter Chicken needs 0.1kg Gravy (Semi-FG) + 0.25kg Chicken per portion. Gravy's own recipe needs Tomato + Butter. Producing 1kg of Gravy consumes that Tomato/Butter directly and credits 1kg to Gravy's Semi-FG stock; selling 10 plates of Butter Chicken then consumes 1kg of that Gravy stock plus 2.5kg Chicken — never the Gravy's Tomato/Butter again. If the price was entered wrong, Edit recipe can fix it directly — no need to delete and recreate the dish.",
     "hinglish": {
       "title": "Menu aur BOM",
       "short": "Real dish recipes explicit units ke saath, live stock preview, aur real Semi-FG production stock.",
-      "what": "Menu items banao (sellable dish, ya Semi-FG base jaise gravy/marinade jo directly order nahi hoti) explicit output unit (portion/kg/ltr/pcs) ke saath. Recipe Builder poori recipe ek saath save karta hai — multiple ingredient rows, har ek raw material YA existing isi-branch ka Semi-FG, 1 output unit ke hisaab se normalized — ek atomic save mein; recipe save karne se stock kabhi nahi badalta. Cycle (A ko B chahiye, B ko A chahiye) save time par reject hota hai. Semi-FG dish ka real stock tabhi hota hai jab usey actually PRODUCE kiya jaye (isi page par apna panel) — production us Semi-FG ke apne direct raw/nested-Semi-FG ingredients consume karke prepared stock credit karta hai. Dish bechne par uska direct raw material + jo bhi produced Semi-FG stock available hai, wahi directly consume hota hai — Semi-FG ke embedded raw ingredients dobara kabhi nahi. Preview stock & cost theoretical raw-cost rollup (planning estimate) ke saath yeh bhi dikhata hai ki ACTUALLY kya consume hoga (direct raw + direct Semi-FG, required/available/shortage ke saath) — yeh sirf preview hai, reservation nahi.",
+      "what": "Menu items banao (sellable dish, ya Semi-FG base jaise gravy/marinade jo directly order nahi hoti) explicit output unit (portion/kg/g/ltr/ml/pcs) ke saath. Recipe Builder poori recipe ek saath save karta hai — multiple ingredient rows, har ek raw material YA existing isi-branch ka Semi-FG, 1 output unit ke hisaab se normalized — ek atomic save mein; recipe save karne se stock kabhi nahi badalta. Cycle (A ko B chahiye, B ko A chahiye) save time par reject hota hai. Semi-FG dish ka real stock tabhi hota hai jab usey actually PRODUCE kiya jaye (isi page par apna panel) — production us Semi-FG ke apne direct raw/nested-Semi-FG ingredients consume karke prepared stock credit karta hai. Dish bechne par uska direct raw material + jo bhi produced Semi-FG stock available hai, wahi directly consume hota hai — Semi-FG ke embedded raw ingredients dobara kabhi nahi. Preview stock & cost theoretical raw-cost rollup (planning estimate) ke saath yeh bhi dikhata hai ki ACTUALLY kya consume hoga (direct raw + direct Semi-FG, required/available/shortage ke saath) — yeh sirf preview hai, reservation nahi. Dish ki photo (POS/Waiter par touch tile ki tarah dikhti hai) Edit recipe dialog se kabhi bhi upload, replace ya remove ho sakti hai. Existing dish edit karte waqt price, category, output unit, VAT rate aur product code bhi correct kar sakte ho — sirf naam/branch/item-type creation ke baad fix rehte hain. Sirf Owner hi ek dish permanently Delete kar sakta hai; agar wo dish kabhi actually sell hui ya kisi recipe/production record mein use hui to delete khud-ba-khud block ho jaata hai (real history wali dish retire karne ke liye Active/Sellable checkboxes use karo).",
       "how": [
         "Recipe Builder: dish/Semi-FG naam, branch, price (sellable dish ke liye), output unit aur batch yield bharo, phir ingredient rows add karo (search karo, raw material ya Semi-FG chuno, batch quantity daalo) — ek Save se dish aur poori recipe ek saath save hoti hai.",
         "Saved recipe par Preview stock & cost: theoretical raw-material rollup/cost estimate aur alag se direct raw + Semi-FG stock dikhata hai jo yeh item actually consume karega, shortage samet.",
         "Semi-FG production & stock panel: Semi-FG aur output quantity chuno, Record production — yahi ek action hai jo real prepared stock credit karta hai; dish bechna production ka substitute kabhi nahi.",
-        "POS ko ab sirf direct raw material stock aur jo bhi Semi-FG pehle se produced hai, wahi chahiye — agar Semi-FG abhi produce nahi hua to us par depend karne wali dish ki sale block ho jayegi jab tak produce na ho."
+        "POS ko ab sirf direct raw material stock aur jo bhi Semi-FG pehle se produced hai, wahi chahiye — agar Semi-FG abhi produce nahi hua to us par depend karne wali dish ki sale block ho jayegi jab tak produce na ho.",
+        "Existing dish ka Edit recipe uski photo bhi upload/replace/remove karne deta hai, aur price/category/output unit/VAT rate/product code correct kar sakte ho. Owner Active (menu par dikhegi) aur Sellable (POS/Waiter mein dikhegi) toggle bhi kar sakta hai, ya agar koi sale/recipe history nahi hai to item list se permanently Delete kar sakta hai."
       ],
-      "example": "Example: Butter Chicken ko per portion 0.1kg Gravy (Semi-FG) + 0.25kg Chicken chahiye. Gravy ki apni recipe mein Tomato + Butter chahiye. 1kg Gravy produce karne se wahi Tomato/Butter directly consume hota hai aur Gravy ke Semi-FG stock mein 1kg credit hota hai; 10 plate Butter Chicken bechne se us 1kg Gravy stock + 2.5kg Chicken consume hota hai — Gravy ka Tomato/Butter dobara kabhi nahi."
+      "example": "Example: Butter Chicken ko per portion 0.1kg Gravy (Semi-FG) + 0.25kg Chicken chahiye. Gravy ki apni recipe mein Tomato + Butter chahiye. 1kg Gravy produce karne se wahi Tomato/Butter directly consume hota hai aur Gravy ke Semi-FG stock mein 1kg credit hota hai; 10 plate Butter Chicken bechne se us 1kg Gravy stock + 2.5kg Chicken consume hota hai — Gravy ka Tomato/Butter dobara kabhi nahi. Price galat bhari ho to Edit recipe se seedha theek kar sakte ho — dish delete karke dobara banani ki zaroorat nahi."
     }
-  },
+    },
   {
     "module": "INVENTORY",
     "route": "/warehouse",

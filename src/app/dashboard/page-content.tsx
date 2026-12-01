@@ -219,7 +219,7 @@ function DashboardContent() {
                   <TableCell className="font-medium">{b.branchName}</TableCell>
                   <TableCell>{formatInr(Number(b.revenueTodayInr))}</TableCell>
                   <TableCell>{formatInr(b.totalInventoryValueInr)}{b.ratesMissingForCount ? <span className="ml-1 text-xs text-muted-foreground">({b.ratesMissingForCount} missing rate)</span> : null}</TableCell>
-                  <TableCell><span className="text-muted-foreground" title={b.primeCostNote ?? ""}>N/A</span></TableCell>
+                  <TableCell><span className="text-muted-foreground" title={b.primeCostNote ?? ""}>—</span></TableCell>
                   <TableCell>
                     {b.foodCostPercent === null ? (
                       <span className="text-muted-foreground" title={b.foodCostNote ?? "No complete recipe+rate chain for sold items this month"}>—</span>

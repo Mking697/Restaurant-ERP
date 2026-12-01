@@ -314,7 +314,11 @@ export async function addPosOrderLines(tx: Executor, actor: Identity, orderId: s
   const subtotal = addMoney(order.subtotal, billing.subtotal);
   const taxAmount = addMoney(order.taxAmount, billing.taxAmount);
   const totalAmount = addMoney(order.totalAmount, billing.totalAmount);
-  const [updated] = await tx.update(posOrders).set({ revision: (order.revision ?? 1) + 1, subtotal, taxAmount, totalAmount, cogsAmount: addMoney(order.cogsAmount, cogs.cogsAmount), cogsComplete: order.cogsComplete && cogs.complete }).where(and(eq(posOrders.id, orderId), eq(posOrders.revision, order.revision))).returning({ id: posOrders.id });
+  // Dec 2026 (Owner real-use review): fresh unserved items just hit the
+  // kitchen — any earlier "Send for Billing" request from the Waiter is now
+  // stale and must clear, or the Cashier's board keeps showing "Ready for
+  // billing" on a table that just ordered more food.
+  const [updated] = await tx.update(posOrders).set({ revision: (order.revision ?? 1) + 1, subtotal, taxAmount, totalAmount, cogsAmount: addMoney(order.cogsAmount, cogs.cogsAmount), cogsComplete: order.cogsComplete && cogs.complete, readyForBilling: false }).where(and(eq(posOrders.id, orderId), eq(posOrders.revision, order.revision))).returning({ id: posOrders.id });
   if (!updated) throw new HttpError(409, "Order changed concurrently; reload and retry");
   const result = { order: { id: orderId, orderNumber: order.orderNumber, status: "OPEN", subtotal, taxAmount, totalAmount }, tickets, inventoryDeducted: deductions.inventoryDeducted.map(row => ({ ...row, qtyDeducted: Number(row.qtyDeducted) })), semiFgDeducted: deductions.semiFgDeducted.map(row => ({ ...row, qtyDeducted: Number(row.qtyDeducted) })) };
   await saveAttempt(tx, order.branchId, orderId, actor.id, "ADD_LINES", key, input, result);

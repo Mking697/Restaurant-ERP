@@ -37,6 +37,14 @@ export async function replaceRecipe(tx: Executor, actor: Identity, branchId: str
       throw new HttpError(400, "Semi-FG ingredient must be active and belong to the same branch");
     if (!existing.some((row) => row.menuItemId === id)) throw new HttpError(409, `Save a recipe for ${item.name} before using it as an ingredient`);
   }
+  // Dec 2026: deliberately NOT honoring parsed.lockedByHq for brand-new rows
+  // here — the Recipe Builder UI (the only real caller of this bulk-replace
+  // path) never sends lockedByHq at all, so parseBomRow's own default
+  // (locked=true) would otherwise lock every ingredient a branch user adds,
+  // making their own just-added rows instantly uneditable. Keep the
+  // actor-role default: Owner's own saves lock (HQ control), branch saves
+  // stay unlocked. The single-row POST /api/bom-recipes path is a separate,
+  // deliberately explicit admin/API surface where the caller must say so.
   const replacement = parsed.map((row) => ({ ...row, id: preservedIds.get(key(row))?.id ?? randomUUID(), lockedByHq: preservedIds.get(key(row))?.lockedByHq ?? actor.role === "SUPER_ADMIN" }));
   const graph = buildRecipeIndex([...existing.filter((row) => row.menuItemId !== menuItemId), ...replacement] as BomRow[]);
   for (const row of replacement) if (row.componentMenuItemId) assertAcyclicInsert(menuItemId, row.componentMenuItemId, graph);

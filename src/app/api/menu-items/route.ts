@@ -24,6 +24,8 @@ const columns = {
   isSellable: menuItems.isSellable,
   outputUnit: menuItems.outputUnit,
   imageUrl: menuItems.imageUrl,
+  vatRatePercent: menuItems.vatRatePercent,
+  productCode: menuItems.productCode,
   createdAt: menuItems.createdAt,
 };
 
@@ -67,9 +69,16 @@ export async function POST(request: Request) {
       const isSellable = input.isSellable === undefined ? !isSemiFg : Boolean(input.isSellable);
       const outputUnit = input.outputUnit === undefined ? "portion" : string(input.outputUnit, "outputUnit", 20);
       if (!(OUTPUT_UNITS as readonly string[]).includes(outputUnit)) throw new HttpError(400, "Invalid output unit");
+      let vatRatePercent: string | undefined;
+      if (input.vatRatePercent !== undefined) {
+        const value = typeof input.vatRatePercent === "number" ? input.vatRatePercent.toFixed(2) : String(input.vatRatePercent);
+        if (!/^\d{1,3}(\.\d{1,2})?$/.test(value) || Number(value) < 0 || Number(value) > 100) throw new HttpError(400, "Invalid VAT rate");
+        vatRatePercent = Number(value).toFixed(2);
+      }
+      const productCode = input.productCode === undefined || input.productCode === "" ? undefined : string(input.productCode, "productCode", 60);
       await lockRecipeBranch(tx, branchId);
       const id = randomUUID();
-      await tx.insert(menuItems).values({ id, branchId, name, category, price, productionStation: station, isSemiFg, isSellable, outputUnit });
+      await tx.insert(menuItems).values({ id, branchId, name, category, price, productionStation: station, isSemiFg, isSellable, outputUnit, ...(vatRatePercent !== undefined ? { vatRatePercent } : {}), ...(productCode !== undefined ? { productCode } : {}) });
       if (input.components !== undefined) await replaceRecipe(tx, actor, branchId, id, input.components);
       else await fanOutMenuItemToFastFoodSiblings(tx, branchId, id);
       const [row] = await tx.select(columns).from(menuItems).where(eq(menuItems.id, id));

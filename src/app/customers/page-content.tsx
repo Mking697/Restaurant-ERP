@@ -86,7 +86,7 @@ function ScopedCustomers() {
       setRegisterName(""); setRegisterPhone("");
       await openCustomer(data.customer);
     } catch (err) {
-      if (!(err instanceof RequestJsonError)) notifyError(err instanceof Error ? err.message : uiText("Could not register member"));
+      notifyError(err instanceof RequestJsonError || err instanceof Error ? err.message : uiText("Could not register member"));
     } finally { setBusy(false); }
   }
 
@@ -101,8 +101,7 @@ function ScopedCustomers() {
       setRedeemPoints("");
       await openCustomer(selectedCustomer);
     } catch (err) {
-      if (!(err instanceof RequestJsonError)) notifyError(err instanceof Error ? err.message : uiText("Could not redeem points"));
-      else notifyError(err.message);
+      notifyError(err instanceof RequestJsonError || err instanceof Error ? err.message : uiText("Could not redeem points"));
     } finally { setBusy(false); }
   }
 

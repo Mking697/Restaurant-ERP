@@ -8,7 +8,7 @@ const { GUIDE_MODULES } = require('../src/lib/guide-content.ts');
 const { GUIDE_EXAMPLES, getGuideExample } = require('../src/lib/guide-examples.ts');
 
 test('every module has a practical scenario, four steps and expected result in both languages', () => {
-  assert.equal(GUIDE_MODULES.length, 18);
+  assert.equal(GUIDE_MODULES.length, 19);
   assert.deepEqual(Object.keys(GUIDE_EXAMPLES).sort(), GUIDE_MODULES.map(m => m.exampleKey ?? m.route).sort());
   for (const module of GUIDE_MODULES) {
     const key = module.exampleKey ?? module.route;
@@ -59,7 +59,7 @@ test('examples distinguish persisted writes from deferred quality/upload behavio
     assert.match(GUIDE_EXAMPLES[route].en.result, /real|persist|database|Postgres/i, route);
   }
   const cash = GUIDE_EXAMPLES['/cash-drop'].en;
-  assert.equal(500 * 10 + 200 * 5 + 100 * 5 + 50, 6550);
+  assert.equal(1000 * 6 + 500 * 1 + 50, 6550);
   assert.match(cash.result, /6,550/);
   assert.match(GUIDE_EXAMPLES['/admin/users'].en.steps.join(' '), /private password/);
   assert.match(GUIDE_EXAMPLES['/admin/settings/whatsapp'].en.steps.join(' '), /Never paste it into chat/);
@@ -112,7 +112,7 @@ test('visibility guidance separates operational confidentiality from actual reco
   const vat = GUIDE_MODULES.find(module => module.exampleKey === '/accounts-vat');
   const cash = GUIDE_MODULES.find(module => module.module === 'CASH_DROP');
   assert.equal(vat.module, 'OFFICIAL_SALES_REPORTS');
-  assert.equal(GUIDE_MODULES.length, 18);
+  assert.equal(GUIDE_MODULES.length, 19);
   for (const language of ['en', 'hinglish']) {
     const chapterText = module => {
       const chapter = language === 'en' ? module : module.hinglish;

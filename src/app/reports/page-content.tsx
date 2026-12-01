@@ -15,7 +15,7 @@ export default function ReportsPage() {
     <AppShell activeHref="/reports">
       <PageHeader
         title={uiText("Reports")}
-        description={uiText("Har report ke apne charts hain — click karke kholo. Excel export button Phase 3 mein wire hoga.")}
+        description={uiText("Har report ke apne charts hain — click karke kholo. Har report mein Export CSV button se data download kar sakte ho.")}
       />
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {REPORT_DEFS.map((r) => (

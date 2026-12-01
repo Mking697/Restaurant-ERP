@@ -445,7 +445,7 @@ export default function WarehousePage() {
               </div>
             )
           )}
-          <DialogFooter><Button type="button" variant="outline" onClick={() => setDispatchOpen(false)}>{uiText("Cancel")}</Button><Button type="submit" disabled={!toWarehouseId || !rawMaterialId || (!indentLineId && !usableAdHocRequests.length)}>{dispatchBusy ? uiText("Dispatching…") : uiText("Dispatch")}</Button></DialogFooter>
+          <DialogFooter><Button type="button" variant="outline" onClick={() => setDispatchOpen(false)}>{uiText("Cancel")}</Button><Button type="submit" disabled={!toWarehouseId || !rawMaterialId || (!indentLineId && !requisitionLineId && !usableAdHocRequests.length)}>{dispatchBusy ? uiText("Dispatching…") : uiText("Dispatch")}</Button></DialogFooter>
         </fieldset></form>}
       </DialogContent>
     </Dialog>}

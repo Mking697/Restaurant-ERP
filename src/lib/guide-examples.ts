@@ -7,24 +7,24 @@ export interface GuideExample {
 export const GUIDE_EXAMPLES: Record<string, { en: GuideExample; hinglish: GuideExample }> = {
   "/kitchen": {
   "en": {
-    "scenario": "Practice immutable Kitchen/Bar ticket preparation only on a disposable QA branch.",
+    "scenario": "Practice the Kitchen/Bar ticket flow only on a disposable QA branch.",
     "steps": [
       "Owner grants POS_KITCHEN to kitchen staff; keep POS_CASHIER separate.",
-      "Dispatch a QA order on POS with the existing concept payment sequence, then open Kitchen / Bar Queue.",
-      "Filter station, Start the SENT ticket, then mark Ready. As cashier, mark Served.",
-      "View / reprint the original no-price snapshot, then settle any unpaid Conventional order and Close on POS once every ticket is served."
+      "Send a QA order from POS/Waiter, then open Kitchen / Bar Queue.",
+      "Filter your station, click Start preparation on the new ticket, then Mark ready. The Cashier/Waiter then clicks Serve.",
+      "Open Snapshot / history / print to see the original item list, then settle any unpaid Conventional order and Close on POS once every ticket is served."
     ],
-    "result": "Preparation and financial status remain separate. View/reprint/serve/close do not post stock again; missing historical snapshots remain unavailable. No production release, automatic refunds or printer-device integration is implied."
+    "result": "Preparation status (Sent to kitchen/Preparing/Ready to serve/Served) and payment status stay separate. Viewing/printing/serving/closing never post stock again. No automatic refunds or physical printer/device integration is implied."
   },
   "hinglish": {
-    "scenario": "Sirf disposable QA branch par saved Kitchen/Bar ticket preparation practice karo.",
+    "scenario": "Sirf disposable QA branch par Kitchen/Bar ticket flow practice karo.",
     "steps": [
       "Owner se kitchen staff ko POS_KITCHEN grant dilwao; POS_CASHIER alag rakho.",
-      "POS se QA order approved concept payment flow par dispatch karo, phir Kitchen / Bar Queue kholo.",
-      "Station filter karke SENT ticket Start aur phir Ready karo. Cashier se Served mark karo.",
-      "Original no-price snapshot View / reprint karo; unpaid Conventional order settle karke saare tickets Served hone par POS par Close karo."
+      "POS/Waiter se QA order bhejo, phir Kitchen / Bar Queue kholo.",
+      "Apna station filter karo, naye ticket par Start preparation click karo, phir Mark ready. Cashier/Waiter phir Serve click karta hai.",
+      "Snapshot / history / print kholo original item list dekhne ke liye; unpaid Conventional order settle karke saare tickets Served hone par POS par Close karo."
     ],
-    "result": "Preparation aur payment status alag hain. View/reprint/serve/close se stock dobara nahi katta; missing old snapshot unavailable hai. Production release, automatic refund ya printer-device integration ka claim nahi."
+    "result": "Preparation status (Sent to kitchen/Preparing/Ready to serve/Served) aur payment status alag rehte hain. Dekhna/print/serve/close se stock dobara nahi katta. Automatic refund ya physical printer/device integration ka claim nahi."
   }
 },
   "/dashboard": {
@@ -132,9 +132,9 @@ export const GUIDE_EXAMPLES: Record<string, { en: GuideExample; hinglish: GuideE
     "scenario": "In QA only, create a general-purchase PO, fail its GRN and inspect the real expected vendor claim; no money is received.",
     "steps": [
       "Click New Purchase and select General purchase in a QA branch.",
-      "Select an existing vendor; enter Practice replacement part and Amount INR 500, then Create (Step 1: Buy). The vendor must already exist.",
+      "Select an existing vendor; enter Practice replacement part and Amount TSh500, then Create (Step 1: Buy). The vendor must already exist.",
       "In Purchase Orders, Upload Bill (optional) only marks the step, not an upload. Click Mark Material Received once and inspect the saved GRN.",
-      "Open Quality Check, choose FAIL, add a failure note and Save quality. Open Vendor returns and reload: the failed quantity 1.000 and expected claim INR 500.00 persist. An Accounts user with VENDOR_REFUNDS can read the same Vendor refunds record."
+      "Open Quality Check, choose FAIL, add a failure note and Save quality. Open Vendor returns and reload: the failed quantity 1.000 and expected claim TSh500.00 persist. An Accounts user with VENDOR_REFUNDS can read the same Vendor refunds record."
     ],
     "result": "PO, failed GRN and vendor claim persist. New FAIL/PARTIAL auto-creates claims; trusted older failed GRNs can be registered explicitly once from Vendor returns without another stock deduction. Unknown registration outcome permits only saved-record checking or exact replay. Legacy/unverifiable records require reconciliation. The expected refund/credit is not physical return proof, vendor acceptance or money received; no cash or journal is posted. File references remain text, not uploads."
   },
@@ -142,9 +142,9 @@ export const GUIDE_EXAMPLES: Record<string, { en: GuideExample; hinglish: GuideE
     "scenario": "Sirf QA mein general-purchase PO aur failed GRN banao aur real expected vendor claim dekho; paisa receive nahi hota.",
     "steps": [
       "New Purchase dabao aur QA branch mein General purchase chuno.",
-      "Existing vendor chuno; Practice replacement part aur Amount INR 500 bharo, phir Create (Step 1: Buy). Vendor pehle se hona chahiye.",
+      "Existing vendor chuno; Practice replacement part aur Amount TSh500 bharo, phir Create (Step 1: Buy). Vendor pehle se hona chahiye.",
       "Purchase Orders mein Upload Bill (optional) sirf step mark hai, upload nahi. Mark Material Received ek baar dabao aur saved GRN dekho.",
-      "Quality Check mein FAIL chuno, failure note likho aur Save quality karo. Vendor returns kholo aur reload: failed qty 1.000 aur expected claim INR 500.00 save hain. VENDOR_REFUNDS wala Accounts user wahi Vendor refunds record dekh sakta hai."
+      "Quality Check mein FAIL chuno, failure note likho aur Save quality karo. Vendor returns kholo aur reload: failed qty 1.000 aur expected claim TSh500.00 save hain. VENDOR_REFUNDS wala Accounts user wahi Vendor refunds record dekh sakta hai."
     ],
     "result": "PO, failed GRN aur vendor claim persist hain. Naye FAIL/PARTIAL par auto claims bante hain; trusted purane failed GRN ko Vendor returns se explicitly ek baar register kar sakte ho, stock dobara deduct nahi. Unknown registration outcome par saved-record check ya exact replay hi karo. Legacy/unverifiable record par reconciliation required. Expected refund/credit physical return proof, vendor acceptance ya paisa received nahi; cash/journal post nahi hota. File reference text hai, upload nahi."
   }
@@ -163,69 +163,69 @@ export const GUIDE_EXAMPLES: Record<string, { en: GuideExample; hinglish: GuideE
   },
   "/cash-drop": {
     en: {
-      scenario: "Blind-close a configured QA test branch using a QA account with CASH_DROP. Real-write warning: End Shift & Handover persists the count and advances the run, not a disposable demo. Use an accepted incoming physical cash balance of ₹6,000 and only ₹550 completed CASH sales in this run; no float or safe withdrawal is modeled.",
-      steps: ["Open Cash Drop for the QA branch. Configure windows first via an authorized Owner/Branch Admin; Start Shift if needed and accept any PENDING incoming handover before counting. Expected cash stays hidden until submission.", "For actual physical cash ₹6,550, enter 10 notes of ₹500, 5 of ₹200, 5 of ₹100, and Coins (₹) 50; all other note counts zero. Coins means total rupee value, not coin count.", "Click End Shift & Handover once. Check the submitted result: expected ₹6,550 equals accepted incoming ₹6,000 plus this run's CASH sales ₹550; counted ₹6,550 gives zero shortage/excess. Card/UPI/Other show only this run's completed receipts, never incoming electronic amounts.", "Reload saved shift status. The next run is open but PENDING acceptance: its cashier reviews the physical cash and receipt summary on POS or Cash Drop, then clicks Accept Handover before sale or closing. If the write outcome is unknown, ask an administrator to verify saved records instead of resubmitting."],
-      result: "A real database cash-drop and handover preserve counted ₹6,550, expected ₹6,550 and zero variance; the ended run remains saved after reload. Accepted counted physical cash carries forward, including any actual shortage/excess. Card/UPI/Other are per-run receipts only, not money transfers. This is locally implemented, not a production-live claim. Owner-only orders remain in actual CASH sales and all tender receipts: reconciliation is unaffected. Closing/handover indirect totals can disclose true cash custody; this is intentional, not a guarantee that private sales cannot be inferred."
+      scenario: "Blind-close a configured QA test branch using a QA account with CASH_DROP. Real-write warning: End Shift & Handover persists the count and advances the run, not a disposable demo. Use an accepted incoming physical cash balance of TSh6,000 and only TSh550 completed CASH sales in this run; no float or safe withdrawal is modeled.",
+      steps: ["Open Cash Drop for the QA branch. Configure windows first via an authorized Owner/Branch Admin; Start Shift if needed and accept any PENDING incoming handover before counting. Expected cash stays hidden until submission.", "For actual physical cash TSh6,550, enter 6 notes of TSh1,000, 1 of TSh500, and Coins (TSh) 50; all other note counts zero. Coins means total shilling value, not coin count.", "Click End Shift & Handover once. Check the submitted result: expected TSh6,550 equals accepted incoming TSh6,000 plus this run's CASH sales TSh550; counted TSh6,550 gives zero shortage/excess. Card/UPI/Other show only this run's completed receipts, never incoming electronic amounts.", "Reload saved shift status. The next run is open but PENDING acceptance: its cashier reviews the physical cash and receipt summary on POS or Cash Drop, then clicks Accept Handover before sale or closing. If the write outcome is unknown, ask an administrator to verify saved records instead of resubmitting."],
+      result: "A real database cash-drop and handover preserve counted TSh6,550, expected TSh6,550 and zero variance; the ended run remains saved after reload. Accepted counted physical cash carries forward, including any actual shortage/excess. Card/UPI/Other are per-run receipts only, not money transfers. This is locally implemented, not a production-live claim. Owner-only orders remain in actual CASH sales and all tender receipts: reconciliation is unaffected. Closing/handover indirect totals can disclose true cash custody; this is intentional, not a guarantee that private sales cannot be inferred."
     },
     hinglish: {
-      scenario: "CASH_DROP wale QA account se configured QA test branch blind-close karo. Real-write warning: End Shift & Handover count save karke run aage badhata hai, disposable demo nahi. Accepted incoming physical cash ₹6,000 aur is run mein sirf ₹550 completed CASH sales rakho; float ya safe withdrawal modeled nahi.",
-      steps: ["QA branch ka Cash Drop kholo. Authorized Owner/Branch Admin se windows configure karwao; zarurat par Start Shift aur counting se pehle PENDING incoming handover accept karo. Submit tak expected cash hidden hai.", "Actual physical cash ₹6,550 ke liye ₹500 ke 10, ₹200 ke 5, ₹100 ke 5 notes aur Coins (₹) 50 bharo; baaki note counts zero. Coins ka matlab total rupee value hai, coin count nahi.", "End Shift & Handover ek baar dabao. Submitted result mein expected ₹6,550 = accepted incoming ₹6,000 + is run ki CASH sales ₹550; counted ₹6,550 par zero shortage/excess. Card/UPI/Other sirf is run ki completed receipts hain, incoming electronic amounts nahi.", "Saved shift status reload karo. Next run open hai par PENDING acceptance: cashier POS ya Cash Drop par physical cash aur receipt summary check karke Accept Handover kare, phir sale/close chalega. Write outcome unknown ho to admin se saved records verify karwao, resubmit mat karo."],
-      result: "Real database cash-drop aur handover mein counted ₹6,550, expected ₹6,550 aur zero variance save rehte hain; ended run reload ke baad bhi rehta hai. Accepted counted physical cash, actual shortage/excess samet, aage carry hota hai. Card/UPI/Other per-run receipts hain, money transfer nahi. Yeh locally implemented hai, production-live claim nahi. Owner-only orders actual CASH sales aur har tender receipt mein rehte hain; reconciliation nahi badalti. Closing/handover ke indirect totals true cash custody disclose kar sakte hain; yeh intentional hai, private sale infer na hone ki guarantee nahi."
+      scenario: "CASH_DROP wale QA account se configured QA test branch blind-close karo. Real-write warning: End Shift & Handover count save karke run aage badhata hai, disposable demo nahi. Accepted incoming physical cash TSh6,000 aur is run mein sirf TSh550 completed CASH sales rakho; float ya safe withdrawal modeled nahi.",
+      steps: ["QA branch ka Cash Drop kholo. Authorized Owner/Branch Admin se windows configure karwao; zarurat par Start Shift aur counting se pehle PENDING incoming handover accept karo. Submit tak expected cash hidden hai.", "Actual physical cash TSh6,550 ke liye TSh1,000 ke 6, TSh500 ka 1 note aur Coins (TSh) 50 bharo; baaki note counts zero. Coins ka matlab total shilling value hai, coin count nahi.", "End Shift & Handover ek baar dabao. Submitted result mein expected TSh6,550 = accepted incoming TSh6,000 + is run ki CASH sales TSh550; counted TSh6,550 par zero shortage/excess. Card/UPI/Other sirf is run ki completed receipts hain, incoming electronic amounts nahi.", "Saved shift status reload karo. Next run open hai par PENDING acceptance: cashier POS ya Cash Drop par physical cash aur receipt summary check karke Accept Handover kare, phir sale/close chalega. Write outcome unknown ho to admin se saved records verify karwao, resubmit mat karo."],
+      result: "Real database cash-drop aur handover mein counted TSh6,550, expected TSh6,550 aur zero variance save rehte hain; ended run reload ke baad bhi rehta hai. Accepted counted physical cash, actual shortage/excess samet, aage carry hota hai. Card/UPI/Other per-run receipts hain, money transfer nahi. Yeh locally implemented hai, production-live claim nahi. Owner-only orders actual CASH sales aur har tender receipt mein rehte hain; reconciliation nahi badalti. Closing/handover ke indirect totals true cash custody disclose kar sakte hain; yeh intentional hai, private sale infer na hone ki guarantee nahi."
     }
   },
   "/accounts": {
   "en": {
-    "scenario": "Enter a real ₹5,000 branch rent expense and inspect its month total. Practice only in a test branch.",
+    "scenario": "Enter a real TSh5,000 branch rent expense and inspect its month total. Practice only in a test branch.",
     "steps": [
       "Open Accounts, select a test branch and the intended month, then choose Expenses.",
-      "Add expense: category RENT, date within that month, amount ₹5,000, description Test branch rent, and your bill/reference.",
+      "Add expense: category RENT, date within that month, amount TSh5,000, description Test branch rent, and your bill/reference.",
       "Save, reload and find the posted record. Open P&L for the same branch/month and check Rent.",
       "If this was a practice mistake, Void the expense with a reason; retain its history rather than entering an offsetting duplicate."
     ],
-    "result": "A real database expense increases Rent by ₹5,000 and a void excludes it from totals. Finalized payroll contributes Labor Cost separately. P&L Revenue/COGS and gross/net profit remain disconnected despite Reports current-recipe/rate cost estimates; no sample profit is mixed in. Petty Cash and manual Aggregator settlements now persist with server-computed balances/payouts; they do not auto-post journals. Balance Sheet reads shared HQ accounts plus branch journals; chart seeding is Owner-only, not automatic on read. Separately, VENDOR_REFUNDS opens read-only Vendor refunds with expected claims, not received money or settlement. It does not grant expenses, purchase or journal writes."
+    "result": "A real database expense increases Rent by TSh5,000 and a void excludes it from totals. Finalized payroll contributes Labor Cost separately. P&L Revenue/COGS and gross/net profit remain disconnected despite Reports current-recipe/rate cost estimates; no sample profit is mixed in. Petty Cash and manual Aggregator settlements now persist with server-computed balances/payouts; they do not auto-post journals. Balance Sheet reads shared HQ accounts plus branch journals; chart seeding is Owner-only, not automatic on read. Separately, VENDOR_REFUNDS opens read-only Vendor refunds with expected claims, not received money or settlement. It does not grant expenses, purchase or journal writes."
   },
   "hinglish": {
-    "scenario": "Real ₹5,000 branch rent daalo aur month total dekho. Practice sirf test branch mein karo.",
+    "scenario": "Real TSh5,000 branch rent daalo aur month total dekho. Practice sirf test branch mein karo.",
     "steps": [
       "Accounts kholo, test branch aur sahi month chuno, phir Expenses kholo.",
-      "Expense add karo: category RENT, us month ki date, amount ₹5,000, description Test branch rent aur bill/reference.",
+      "Expense add karo: category RENT, us month ki date, amount TSh5,000, description Test branch rent aur bill/reference.",
       "Save, reload aur posted record dekho. Same branch/month ka P&L kholkar Rent check karo.",
       "Practice mein galti hui ho to reason dekar Void karo; duplicate offset entry mat daalo, history rakho."
     ],
-    "result": "Real DB expense se Rent ₹5,000 badhta hai; Void par total se exclude hota hai. Finalized payroll ki Labor Cost alag aati hai. Reports ke current recipe/rate estimates ke bawajood P&L Revenue/COGS aur gross/net profit disconnected hain; sample profit mix nahi hota. Petty Cash aur manual Aggregator settlements ab server-computed balance/payout ke saath persist hain, auto-journal nahi. Balance Sheet shared HQ accounts aur branch journals padhta hai; chart seeding Owner-only hai, read par auto nahi. Alag VENDOR_REFUNDS se read-only Vendor refunds mein expected claims dikhte hain, received paisa ya settlement nahi. Expense, purchase ya journal writes ki grant nahi milti."
+    "result": "Real DB expense se Rent TSh5,000 badhta hai; Void par total se exclude hota hai. Finalized payroll ki Labor Cost alag aati hai. Reports ke current recipe/rate estimates ke bawajood P&L Revenue/COGS aur gross/net profit disconnected hain; sample profit mix nahi hota. Petty Cash aur manual Aggregator settlements ab server-computed balance/payout ke saath persist hain, auto-journal nahi. Balance Sheet shared HQ accounts aur branch journals padhta hai; chart seeding Owner-only hai, read par auto nahi. Alag VENDOR_REFUNDS se read-only Vendor refunds mein expected claims dikhte hain, received paisa ya settlement nahi. Expense, purchase ya journal writes ki grant nahi milti."
   }
 },
   "/workforce": {
   "en": {
     "scenario": "Calculate September salary for one monthly employee and one daily-wage employee in a test branch. Prerequisites: link employee A to a same-branch login with LEAVE_SELF; the attendance marker needs ATTENDANCE, and a DIFFERENT reviewer needs LEAVE_APPROVAL. Neither the linked employee nor the request submitter may review, including Owner.",
     "steps": [
-      "With PAYROLL access, create ON_ROLL employee A at ₹30,000 per month and OFF_ROLL employee B at ₹800 per day, joined on September 1. Use a completed September, not a future month.",
+      "With PAYROLL access, create ON_ROLL employee A at TSh300,000 per month and OFF_ROLL employee B at TSh8,000 per day, joined on September 1. Use a completed September, not a future month.",
       "Mark A Present for 29 days; A applies one day leave and a different authorized manager approves it as PAID. No Weekly Off is assumed.",
       "For B, mark 20 full Present days and one Half Day; mark the other eligible days Absent or cover them with approved unpaid leave. Resolve every missing date.",
-      "Preview September: A ₹30,000 and B ₹16,400. Finalize the test branch only after checking amounts; repeated finalization must not duplicate salary."
+      "Preview September: A TSh300,000 and B TSh164,000. Finalize the test branch only after checking amounts; repeated finalization must not duplicate salary."
     ],
-    "result": "The finalized database snapshots total ₹46,400 and supply P&L Labor Cost once. They do not send bank payments. Final attendance/leave cannot be rewritten; rate changes require a future month effective date. Pending/rejected leave gives no pay credit."
+    "result": "The finalized database snapshots total TSh464,000 and supply P&L Labor Cost once. They do not send bank payments. Final attendance/leave cannot be rewritten; rate changes require a future month effective date. Pending/rejected leave gives no pay credit."
   },
   "hinglish": {
     "scenario": "Test branch mein ek monthly aur ek daily-wage employee ki September salary nikalo. Pehle A ko same-branch login se link karo aur LEAVE_SELF do; attendance mark karne wale ke paas ATTENDANCE aur ALAG reviewer ke paas LEAVE_APPROVAL ho. Linked employee ya request submitter khud review nahi kar sakte, Owner bhi nahi.",
     "steps": [
-      "PAYROLL access se A ko ON_ROLL ₹30,000 monthly aur B ko OFF_ROLL ₹800 daily par September 1 se banao. Completed September use karo, future month nahi.",
+      "PAYROLL access se A ko ON_ROLL TSh300,000 monthly aur B ko OFF_ROLL TSh8,000 daily par September 1 se banao. Completed September use karo, future month nahi.",
       "A ke 29 Present mark karo; A ek din leave apply kare aur doosra authorized manager PAID approve kare. Weekly Off assume nahi hoga.",
       "B ke 20 full Present aur ek Half Day mark karo; baaki eligible din Absent ya approved unpaid leave se cover karo. Har missing date resolve karo.",
-      "September preview mein A ₹30,000 aur B ₹16,400 check karo. Amounts dekhkar sirf test branch finalize karo; repeat finalization salary duplicate nahi karegi."
+      "September preview mein A TSh300,000 aur B TSh164,000 check karo. Amounts dekhkar sirf test branch finalize karo; repeat finalization salary duplicate nahi karegi."
     ],
-    "result": "Real finalized snapshots ka total ₹46,400 hai aur P&L Labor Cost mein ek baar aata hai. Bank payment send nahi hoti. Final attendance/leave rewrite nahi hoti; rate change future month se hota hai. Pending/rejected leave se pay credit nahi milta."
+    "result": "Real finalized snapshots ka total TSh464,000 hai aur P&L Labor Cost mein ek baar aata hai. Bank payment send nahi hoti. Final attendance/leave rewrite nahi hoti; rate change future month se hota hai. Pending/rejected leave se pay credit nahi milta."
   }
 },
   "/admin/users": {
     en: {
       scenario: "Give a new cashier access only to POS and Cash Drop in a test branch.",
-      steps: ["As Owner or an authorized Branch Admin, click New User. Use a test employee's name and an unused 10-digit mobile number you control.", "Set a new private password of at least 12 characters, Role: CASHIER, and the intended branch. Never copy a password from a guide or chat.", "Select only POS_CASHIER and CASH_DROP, then save. A Branch Admin can grant only permissions they already hold.", "Sign in separately as the test user. The sidebar and Guide Book should show only permitted modules; direct forbidden URLs remain denied."],
+      steps: ["As Owner or an authorized Branch Admin, click New User. Use a test employee's name and an unused 9-digit mobile number you control (starting 6 or 7, without +255).", "Set a new private password of at least 12 characters, Role: CASHIER, and the intended branch. Never copy a password from a guide or chat.", "Select only POS_CASHIER and CASH_DROP, then save. A Branch Admin can grant only permissions they already hold.", "Sign in separately as the test user. The sidebar and Guide Book should show only permitted modules; direct forbidden URLs remain denied."],
       result: "A real account is saved with branch/module restrictions. This is not a page-only demo; remove or disable the practice account after testing."
     },
     hinglish: {
       scenario: "Test branch ke naye cashier ko sirf POS aur Cash Drop access do.",
-      steps: ["Owner ya authorized Branch Admin se New User dabao. Test employee ka naam aur apne control wala unused 10-digit mobile number do.", "Kam se kam 12-character ka naya private password set karo, Role: CASHIER aur sahi branch chuno. Guide/chat se password copy mat karo.", "Sirf POS_CASHIER aur CASH_DROP tick karke save karo. Branch Admin wahi grants de sakta hai jo khud uske paas hain.", "Alag session mein test user login karo. Sidebar aur Guide Book mein sirf permitted modules dikhne chahiye; forbidden direct URLs denied rahengi."],
+      steps: ["Owner ya authorized Branch Admin se New User dabao. Test employee ka naam aur apne control wala unused 9-digit mobile number do (6 ya 7 se shuru, +255 ke bina).", "Kam se kam 12-character ka naya private password set karo, Role: CASHIER aur sahi branch chuno. Guide/chat se password copy mat karo.", "Sirf POS_CASHIER aur CASH_DROP tick karke save karo. Branch Admin wahi grants de sakta hai jo khud uske paas hain.", "Alag session mein test user login karo. Sidebar aur Guide Book mein sirf permitted modules dikhne chahiye; forbidden direct URLs denied rahengi."],
       result: "Branch/module restrictions wala real account save hota hai. Yeh page-only demo nahi; testing ke baad practice account disable/remove karo."
     }
   },
@@ -263,6 +263,18 @@ export const GUIDE_EXAMPLES: Record<string, { en: GuideExample; hinglish: GuideE
       scenario: "Owner apne control wale WhatsApp number ki provider settings connect kare.",
       steps: ["Apne ChatXFlow account mein QR flow se WhatsApp number connect karo.", "Owner se WhatsApp Settings kholo aur actual Developer API Token privately token field mein paste karo. Chat ya guide mein kabhi paste mat karo.", "Apna WhatsApp phone set karo, approved Base URL https://chatxflow.online hi rakho aur Save Settings dabao.", "Reload karke saved configuration confirm karo. Baad mein token blank chhodne par existing token retain hota hai."],
       result: "Provider settings real DB mein save hoti hain aur token masked dikhta hai. Sirf Save se message send, reminders, approvals, webhooks ya 8AM summary enable nahi hote."
+    }
+  },
+  "/waiter": {
+    en: {
+      scenario: "Take a dine-in order as a Waiter, then flag it for billing — only Cashier can actually collect payment.",
+      steps: ["As POS_WAITER in a Conventional (dine-in) branch, open Waiter — Take Order. Pick — New table —, enter Table no. T-12, and optionally a customer name/mobile.", "Add 2x any sellable dish as touch tiles and click Send to Kitchen. Check the Table status board below: T-12 shows the ticket Sent to kitchen.", "Once the kitchen marks it Ready to serve, click Mark served on the board after delivering it to the table.", "Click Send for Billing. Confirm (with a POS_CASHIER session) that Table T-12 now shows a Ready for billing badge on POS Tables & Service — the Waiter cannot settle it themselves."],
+      result: "A real order/ticket is created and tracked through Sent to kitchen → Preparing → Ready to serve → Served, with no payment ever taken by the Waiter. Send for Billing only raises a flag the Cashier sees; it clears automatically if more items are added to the same table afterward."
+    },
+    hinglish: {
+      scenario: "Waiter ki tarah dine-in order lo, phir billing ke liye flag karo — payment sirf Cashier le sakta hai.",
+      steps: ["Conventional (dine-in) branch mein POS_WAITER se Waiter — Take Order kholo. — New table — chuno, Table no. T-12 bharo, aur optional customer naam/mobile.", "Koi 2 sellable dish touch tiles se add karo aur Send to Kitchen click karo. Neeche Table status board check karo: T-12 par ticket Sent to kitchen dikhega.", "Kitchen Ready to serve mark kare to table tak deliver karne ke baad board par Mark served click karo.", "Send for Billing click karo. Ek POS_CASHIER session se confirm karo ki Table T-12 ab POS Tables & Service par Ready for billing badge dikhata hai — Waiter khud settle nahi kar sakta."],
+      result: "Ek real order/ticket banta hai aur Sent to kitchen → Preparing → Ready to serve → Served se track hota hai, Waiter kabhi payment nahi leta. Send for Billing sirf ek flag uthata hai jo Cashier ko dikhta hai; baad mein usi table mein aur items add hone par flag automatically clear ho jaata hai."
     }
   },
   "/menu": {

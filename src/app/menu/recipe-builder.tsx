@@ -16,7 +16,7 @@ export function RecipeBuilder({ item, recipe, items, materials, branches, branch
   item: MenuItemRow | null; recipe: BomRow[]; items: MenuItemRow[]; materials: RawMaterialRow[]; branches: { id: string; name: string; operatingConcept?: "FAST_FOOD" | "CONVENTIONAL" }[]; branchId: string; owner: boolean; onClose: () => void; onSaved: (syncedToBranches?: string[]) => Promise<void>;
 }) {
   const uiText = useUiCopy();
-  const [metadata, setMetadata] = React.useState({ name: item?.name ?? "", branchId: item?.branchId ?? branchId, category: item?.category ?? "", price: item?.price ?? "0", outputUnit: item?.outputUnit ?? "portion", productionStation: item?.productionStation ?? "KITCHEN", isSemiFg: item?.isSemiFg ?? false });
+  const [metadata, setMetadata] = React.useState({ name: item?.name ?? "", branchId: item?.branchId ?? branchId, category: item?.category ?? "", price: item?.price ?? "0", outputUnit: item?.outputUnit ?? "portion", productionStation: item?.productionStation ?? "KITCHEN", isSemiFg: item?.isSemiFg ?? false, vatRatePercent: item?.vatRatePercent ?? "18.00", productCode: item?.productCode ?? "", isActive: item?.isActive ?? true, isSellable: item?.isSellable ?? true });
   // Nov 2026 (real-use audit — Fast Food sync disclosure): saving a recipe
   // on a FAST_FOOD branch silently rewrites every sibling FAST_FOOD
   // branch's own copy of this item (see fast-food-sync.ts). This was
@@ -81,6 +81,15 @@ export function RecipeBuilder({ item, recipe, items, materials, branches, branch
     if (fastFoodSiblings.length > 0 && !fastFoodConfirmed) { setFastFoodConfirmed(true); return; }
     submitting.current = true; setBusy(true);
     try {
+      if (item) {
+        // Dec 2026: metadata (price/category/output unit/VAT/product code/
+        // Active/Sellable) is a separate PATCH from the recipe PUT below —
+        // this dialog used to let you set these ONLY at creation; now
+        // editing an existing dish can correct them too.
+        const patch: Record<string, unknown> = { category: metadata.category, outputUnit: metadata.outputUnit, price: metadata.price, vatRatePercent: metadata.vatRatePercent, productCode: metadata.productCode };
+        if (owner) { patch.isActive = metadata.isActive; patch.isSellable = metadata.isSellable; }
+        await requestJson(`/api/menu-items/${encodeURIComponent(item.id)}`, { method: "PATCH", body: JSON.stringify(patch) });
+      }
       await requestJson(item ? "/api/bom-recipes" : "/api/menu-items", { method: item ? "PUT" : "POST", body: JSON.stringify(item ? { menuItemId: item.id, branchId: item.branchId, productionStation: metadata.productionStation, components } : { ...metadata, components }) });
       if (!alive.current) return;
       await onSaved(fastFoodSiblings.map(sibling => sibling.name));
@@ -101,11 +110,17 @@ export function RecipeBuilder({ item, recipe, items, materials, branches, branch
       <Field label={uiText("Branch")}><Select required disabled={!!item || !owner} value={metadata.branchId} onChange={e => { setMetadata({ ...metadata, branchId: e.target.value }); setRows([newRow()]); setFastFoodConfirmed(false); }}><option value="">{uiText("Select branch")}</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</Select></Field>
       <Field label={uiText("Item type", "Item ka type")}><Select disabled={!!item} value={metadata.isSemiFg ? "SEMI_FG" : "DISH"} onChange={e => setMetadata({ ...metadata, isSemiFg: e.target.value === "SEMI_FG", outputUnit: e.target.value === "SEMI_FG" ? "kg" : "portion" })}><option value="DISH">{uiText("Sellable dish", "Bechne wali dish")}</option><option value="SEMI_FG">{uiText("Semi-FG base", "Semi-FG base")}</option></Select></Field>
       <Field label={uiText("Production station")}><Select value={metadata.productionStation} onChange={e => setMetadata({ ...metadata, productionStation: e.target.value as "KITCHEN" | "BAR" })}><option value="KITCHEN">{uiText("Kitchen (KOT)")}</option><option value="BAR">{uiText("Bar (BOT)")}</option></Select></Field>
-      <Field label={uiText("Category", "Category")}><Input disabled={!!item} value={metadata.category} onChange={e => setMetadata({ ...metadata, category: e.target.value })} /></Field>
-      <Field label={uiText("Selling price (TSh)", "Bechne ki keemat (TSh)")}><Input required disabled={!!item} type="number" min="0" step="0.01" value={metadata.price} onChange={e => setMetadata({ ...metadata, price: e.target.value })} /></Field>
-      <Field label={uiText("Output unit", "Taiyar item ki unit")}><Input required disabled={!!item} maxLength={20} list="recipe-output-units" value={metadata.outputUnit} onChange={e => setMetadata({ ...metadata, outputUnit: e.target.value })} /><datalist id="recipe-output-units">{["portion", "kg", "ltr", "pcs"].map(unit => <option key={unit} value={unit} />)}</datalist></Field>
+      <Field label={uiText("Category", "Category")}><Input value={metadata.category} onChange={e => setMetadata({ ...metadata, category: e.target.value })} /></Field>
+      <Field label={uiText("Selling price (TSh)", "Bechne ki keemat (TSh)")}><Input required type="number" min="0" step="0.01" value={metadata.price} onChange={e => setMetadata({ ...metadata, price: e.target.value })} /></Field>
+      <Field label={uiText("Output unit", "Taiyar item ki unit")}><Input required disabled={!!item && rows.some(row => row.locked)} maxLength={20} list="recipe-output-units" value={metadata.outputUnit} onChange={e => setMetadata({ ...metadata, outputUnit: e.target.value })} /><datalist id="recipe-output-units">{["portion", "kg", "g", "ltr", "ml", "pcs"].map(unit => <option key={unit} value={unit} />)}</datalist></Field>
+      <Field label={uiText("VAT rate %", "VAT rate %")}><Input required type="number" min="0" max="100" step="0.01" value={metadata.vatRatePercent} onChange={e => setMetadata({ ...metadata, vatRatePercent: e.target.value })} /></Field>
+      <Field label={uiText("Product code (optional)", "Product code (optional)")}><Input maxLength={60} value={metadata.productCode} onChange={e => setMetadata({ ...metadata, productCode: e.target.value })} /></Field>
       <Field label={uiText("Recipe yield (batch output)", "Recipe yield (batch mein taiyar quantity)")}><Input required type="number" min="0.001" step="any" disabled={rows.some(row => row.locked)} value={recipeYield} onChange={e => setRecipeYield(e.target.value)} /></Field>
-      {item && <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">{uiText("Only the ingredient recipe is updated here; existing item details stay unchanged.", "Yahan sirf ingredient recipe badlegi; item details wahi rahengi.")}<br />{uiText("HQ-locked ingredients cannot be changed by branch users.", "Branch users HQ-locked ingredients nahi badal sakte.")}</p>}
+      {item && owner && <div className="flex flex-wrap items-center gap-4 sm:col-span-2 lg:col-span-4">
+        <label className="flex items-center gap-2 text-xs font-medium"><input type="checkbox" checked={metadata.isActive} onChange={e => setMetadata({ ...metadata, isActive: e.target.checked })} />{uiText("Active (shown on menu)", "Active (menu par dikhegi)")}</label>
+        <label className="flex items-center gap-2 text-xs font-medium"><input type="checkbox" checked={metadata.isSellable} onChange={e => setMetadata({ ...metadata, isSellable: e.target.checked })} />{uiText("Sellable (shown in POS/Waiter picker)", "Sellable (POS/Waiter mein dikhegi)")}</label>
+      </div>}
+      {item && <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">{uiText("Name, branch and item type cannot be changed — delete and recreate if those are wrong.", "Naam, branch aur item type badle nahi ja sakte — galat hone par delete karke dobara banayein.")}<br />{uiText("HQ-locked ingredients cannot be changed by branch users.", "Branch users HQ-locked ingredients nahi badal sakte.")}</p>}
       {fastFoodSiblings.length > 0 && <div className="rounded-md border border-amber-500 bg-amber-500/10 p-3 text-xs sm:col-span-2 lg:col-span-4">
         <p className="font-semibold">{uiText(`This is a Fast Food item — saving will immediately update the SAME recipe on ${fastFoodSiblings.length} other branch(es):`, `Yeh Fast Food item hai — save karne se ${fastFoodSiblings.length} aur branch(es) ki recipe bhi turant badal jaayegi:`)} {fastFoodSiblings.map(b => b.name).join(", ")}</p>
         <p className="mt-1">{uiText("Shared: ingredients, category, VAT rate, production station and photo. Stays branch-own: selling price and Active/Inactive status.", "Shared: ingredients, category, VAT rate, production station aur photo. Branch-own rehta hai: selling price aur Active/Inactive status.")}</p>
