@@ -8,7 +8,7 @@
   /* Restaurant-chain brand palette — warm amber/charcoal, distinct from
      Pro ERP's neutral palette so the two apps are visually distinguishable
      at a glance even though they share the same component system. */
-  --background: oklch(0.99 0.002 90);
+  --background: oklch(0.98 0.004 90);
   --foreground: oklch(0.2 0.01 60);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.2 0.01 60);
@@ -16,6 +16,7 @@
   --popover-foreground: oklch(0.2 0.01 60);
   --primary: oklch(0.6 0.19 45); /* amber-600-ish */
   --primary-foreground: oklch(0.99 0.01 90);
+  --primary-glow: oklch(0.72 0.18 55); /* lighter gradient stop for the same hue */
   --secondary: oklch(0.96 0.01 80);
   --secondary-foreground: oklch(0.25 0.01 60);
   --muted: oklch(0.96 0.01 80);
@@ -28,6 +29,8 @@
   --success-foreground: oklch(0.99 0.01 90);
   --warning: oklch(0.72 0.17 70);
   --warning-foreground: oklch(0.2 0.01 60);
+  --info: oklch(0.58 0.16 240);
+  --info-foreground: oklch(0.99 0.01 90);
   --border: oklch(0.9 0.01 70);
   --input: oklch(0.9 0.01 70);
   --ring: oklch(0.6 0.19 45);
@@ -36,6 +39,16 @@
   --chart-3: oklch(0.55 0.18 260);
   --chart-4: oklch(0.72 0.17 95);
   --chart-5: oklch(0.6 0.2 10);
+  /* Dec 2026 (Owner-requested: "colorful, attractive, basic nahi lagna
+     chahiye") — a deliberately distinct sidebar surface (a soft tint of
+     the brand hue, not a bare copy of --card) so the nav reads as its own
+     panel instead of blending into the page, plus a header-accent stripe
+     used once at the very top of the sidebar/header. */
+  --sidebar: oklch(0.97 0.015 70);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-active: oklch(0.93 0.05 60);
+  --header-accent-from: var(--primary);
+  --header-accent-to: var(--primary-glow);
 }
 
 .dark,
@@ -48,6 +61,7 @@
   --popover-foreground: oklch(0.96 0.005 90);
   --primary: oklch(0.68 0.19 45);
   --primary-foreground: oklch(0.15 0.01 60);
+  --primary-glow: oklch(0.78 0.17 55);
   --secondary: oklch(0.27 0.01 60);
   --secondary-foreground: oklch(0.96 0.005 90);
   --muted: oklch(0.27 0.01 60);
@@ -60,6 +74,8 @@
   --success-foreground: oklch(0.15 0.01 60);
   --warning: oklch(0.75 0.17 70);
   --warning-foreground: oklch(0.15 0.01 60);
+  --info: oklch(0.68 0.15 240);
+  --info-foreground: oklch(0.15 0.01 60);
   --border: oklch(0.32 0.01 60);
   --input: oklch(0.32 0.01 60);
   --ring: oklch(0.68 0.19 45);
@@ -68,6 +84,11 @@
   --chart-3: oklch(0.73 0.14 260);
   --chart-4: oklch(0.84 0.14 100);
   --chart-5: oklch(0.74 0.16 15);
+  --sidebar: oklch(0.14 0.01 60);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-active: oklch(0.3 0.06 55);
+  --header-accent-from: var(--primary);
+  --header-accent-to: var(--primary-glow);
 }
 
 /* Light palettes override semantic tokens, not utility classes. Existing cards,
@@ -81,12 +102,15 @@
   --popover-foreground: #17243c;
   --primary: #1d4ed8;
   --primary-foreground: #ffffff;
+  --primary-glow: #60a5fa;
   --secondary: #e7eefb;
   --secondary-foreground: #1e3a5f;
   --muted: #eaf0f8;
   --muted-foreground: #475569;
   --accent: #dbeafe;
   --accent-foreground: #1e3a8a;
+  --info: #0369a1;
+  --info-foreground: #ffffff;
   --border: #c7d3e5;
   --input: #c7d3e5;
   --ring: #1d4ed8;
@@ -95,6 +119,11 @@
   --chart-3: #7c3aed;
   --chart-4: #b45309;
   --chart-5: #be123c;
+  --sidebar: #eaf1fc;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-active: #d6e4fa;
+  --header-accent-from: var(--primary);
+  --header-accent-to: var(--primary-glow);
 }
 
 :root[data-theme="emerald"] {
@@ -106,12 +135,15 @@
   --popover-foreground: #153b2f;
   --primary: #047857;
   --primary-foreground: #ffffff;
+  --primary-glow: #34d399;
   --secondary: #e1f2ea;
   --secondary-foreground: #174d3a;
   --muted: #e9f4ee;
   --muted-foreground: #456054;
   --accent: #d1fae5;
   --accent-foreground: #064e3b;
+  --info: #0369a1;
+  --info-foreground: #ffffff;
   --border: #bed9cb;
   --input: #bed9cb;
   --ring: #047857;
@@ -120,6 +152,11 @@
   --chart-3: #7c3aed;
   --chart-4: #b45309;
   --chart-5: #be123c;
+  --sidebar: #e6f5ee;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-active: #c9ecdc;
+  --header-accent-from: var(--primary);
+  --header-accent-to: var(--primary-glow);
 }
 
 @theme inline {
@@ -131,6 +168,7 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-glow: var(--primary-glow);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -143,9 +181,14 @@
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-active: var(--sidebar-active);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);

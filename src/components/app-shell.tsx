@@ -41,9 +41,13 @@ const NAV_HINGLISH: Record<string, string> = {
 function NavList({ user, activeHref, onNavigate }: { user: CurrentUser; activeHref?: string; onNavigate?: () => void }) {
   const { t } = useTranslation();
   const items = [...NAV_ITEMS.filter(item => canNavigate(user, item.href, item.module)), { href: "/app-downloads", label: "App Downloads", icon: "Download" }, { href: "/guide", label: "Guide Book", icon: "BookOpenCheck" }];
-  return <nav className="flex-1 overflow-y-auto p-2">{items.map(item => {
+  return <nav className="flex-1 space-y-0.5 overflow-y-auto p-2">{items.map(item => {
     const Icon = ICONS[item.icon];
-    return <Link key={item.href} href={item.href} prefetch={false} onClick={onNavigate} className={cn("mb-1 flex items-center gap-2 rounded-md px-3 py-2.5 text-sm font-medium", activeHref === item.href ? "bg-primary text-primary-foreground" : "hover:bg-accent")}><Icon className="size-4 shrink-0" />{t(item.label, NAV_HINGLISH[item.href])}</Link>;
+    const active = activeHref === item.href;
+    return <Link key={item.href} href={item.href} prefetch={false} onClick={onNavigate} className={cn(
+      "flex items-center gap-2 rounded-md border-l-[3px] px-3 py-2.5 text-sm font-medium transition-colors",
+      active ? "border-l-primary bg-sidebar-active text-foreground shadow-sm" : "border-l-transparent text-sidebar-foreground/80 hover:border-l-primary/40 hover:bg-sidebar-active/60 hover:text-foreground"
+    )}><Icon className={cn("size-4 shrink-0", active ? "text-primary" : "text-muted-foreground")} />{t(item.label, NAV_HINGLISH[item.href])}</Link>;
   })}</nav>;
 }
 export function AppShell({ children, activeHref }: { children: React.ReactNode; activeHref?: string }) {
@@ -74,18 +78,22 @@ export function AppShell({ children, activeHref }: { children: React.ReactNode; 
   </main>;
   const owner = user.role === "SUPER_ADMIN";
   return <div className="flex min-h-screen">
-    <aside className="hidden w-64 flex-col border-r bg-card md:flex"><div className="flex h-14 items-center border-b px-4"><Logo /></div><NavList user={user} activeHref={activeHref} /></aside>
+    <aside className="hidden w-64 flex-col border-r bg-sidebar text-sidebar-foreground md:flex">
+      <div className="flex h-14 items-center border-b px-4" style={{ background: "linear-gradient(135deg, color-mix(in oklch, var(--header-accent-from), transparent 88%), color-mix(in oklch, var(--header-accent-to), transparent 92%))" }}><Logo /></div>
+      <NavList user={user} activeHref={activeHref} />
+    </aside>
     <Sheet open={mobileOpen} onOpenChange={setMobileOpen}><SheetContent><div className="flex h-14 items-center justify-between border-b px-4"><Logo /><SheetCloseButton /></div><NavList user={user} activeHref={activeHref} onNavigate={() => setMobileOpen(false)} /></SheetContent></Sheet>
     <div className="flex min-w-0 flex-1 flex-col">
-      <header className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-b bg-card px-3 py-2 sm:px-6">
+      <div className="h-1 w-full shrink-0" style={{ background: "linear-gradient(90deg, var(--header-accent-from), var(--header-accent-to))" }} />
+      <header className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-b bg-card px-3 py-2 shadow-sm sm:px-6">
         <div className="flex min-w-0 items-center gap-2"><button type="button" aria-label={t("Open menu", "Menu kholein")} onClick={() => setMobileOpen(true)} className="p-2 md:hidden"><Menu className="size-5" /></button>
-          <select aria-label={t("Branch", "Branch")} value={selected} disabled={!owner || loading || !!branchError} onChange={event => setSelectedBranchId(event.target.value)} className="max-w-52 rounded-md border bg-card p-2 text-sm disabled:opacity-70">
+          <select aria-label={t("Branch", "Branch")} value={selected} disabled={!owner || loading || !!branchError} onChange={event => setSelectedBranchId(event.target.value)} className="max-w-52 rounded-full border bg-card px-3 py-2 text-sm shadow-sm disabled:opacity-70">
             {owner && <option value="all">{t("All branches (compiled)", "Saari branches (compiled)")}</option>}
             {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.code} — {branch.name}</option>)}
             {!owner && !branches.length && <option value={selected}>{loading ? t("Loading branch…", "Branch load ho rahi hai…") : user.branchId ? t("Own branch", "Apni branch") : t("No branch assigned", "Branch assign nahi hai")}</option>}
           </select>
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-sm"><PreferencesControls /><span className="hidden sm:inline">{user.name}</span><Link href="/account/change-password" className="flex items-center gap-1"><KeyRound className="size-4" />{t("Change password", "Password badlein")}</Link><Link href="/guide" className="flex items-center gap-1"><BookOpenCheck className="size-4" />{t("Guide", "Guide")}</Link><Button variant="outline" size="sm" disabled={loggingOut} onClick={logout}>{t("Log out", "Logout karein")}</Button></div>
+        <div className="flex flex-wrap items-center gap-3 text-sm"><PreferencesControls /><span className="hidden items-center gap-1.5 rounded-full bg-secondary px-3 py-1 font-medium text-secondary-foreground sm:inline-flex">{user.name}</span><Link href="/account/change-password" className="flex items-center gap-1 text-muted-foreground transition-colors hover:text-primary"><KeyRound className="size-4" />{t("Change password", "Password badlein")}</Link><Link href="/guide" className="flex items-center gap-1 text-muted-foreground transition-colors hover:text-primary"><BookOpenCheck className="size-4" />{t("Guide", "Guide")}</Link><Button variant="outline" size="sm" disabled={loggingOut} onClick={logout}>{t("Log out", "Logout karein")}</Button></div>
       </header>
       {(error || branchError) && <p role="alert" className="p-3 text-sm text-destructive">{error || branchError}</p>}
       <main className="flex-1 overflow-x-hidden bg-background p-3 sm:p-4 md:p-6">{children}</main>
