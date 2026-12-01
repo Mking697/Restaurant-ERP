@@ -33,13 +33,17 @@ export async function writePublicFile(pathname: string, buffer: Buffer): Promise
   const full = path.join(PUBLIC_ROOT, safe);
   await mkdir(path.dirname(full), { recursive: true });
   await writeFile(full, buffer);
-  return `/uploads/${safe.split(path.sep).join("/")}`;
+  // Served via /api/uploads/... (see src/app/api/uploads/[...path]/route.ts),
+  // NOT a bare /uploads/... path: this Next.js build's own public/ static
+  // file server only serves files present at BUILD time, so anything
+  // written here at runtime (every real upload) needs its own route.
+  return `/api/uploads/${safe.split(path.sep).join("/")}`;
 }
 
-/** Accepts either a bare pathname or the "/uploads/..." URL writePublicFile returned — best-effort, never throws. */
+/** Accepts either a bare pathname or the "/api/uploads/..." URL writePublicFile returned — best-effort, never throws. */
 export async function deletePublicFile(target: string): Promise<void> {
   try {
-    const pathname = target.startsWith("/uploads/") ? target.slice("/uploads/".length) : target;
+    const pathname = target.startsWith("/api/uploads/") ? target.slice("/api/uploads/".length) : target.startsWith("/uploads/") ? target.slice("/uploads/".length) : target;
     await unlink(path.join(PUBLIC_ROOT, safePathname(pathname)));
   } catch { /* best-effort cleanup only */ }
 }
