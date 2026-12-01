@@ -9,7 +9,7 @@ function harness() {
   const tables=Object.fromEntries(names.map(name=>[name,new Proxy({name},{get:(t,k)=>k==='_table'?name:{table:name,key:k}})]));
   const state=Object.fromEntries(names.map(n=>[n,[]]));
   Object.assign(state,{branches:[{id:'b',name:'Branch',code:'B1',address:'Street',operatingConcept:'CONVENTIONAL',vatRatePercent:'0.00'}],menuItems:[{id:'dish',branchId:'b',name:'Saved dish',price:'10.00',isActive:true,isSellable:true,vatRatePercent:'0.00',productCode:'D',productionStation:'KITCHEN'}],deductions:[]});
-  const op={sql:(parts,...values)=>({parts,values}),isNull:c=>r=>r[c.key]==null,eq:(c,v)=>r=>r[c.key]===v,ne:(c,v)=>r=>r[c.key]!==v,and:(...p)=>r=>p.filter(Boolean).every(f=>f(r)),or:(...p)=>r=>p.filter(Boolean).some(f=>f(r)),inArray:(c,v)=>r=>(Array.isArray(v)?v:v._rows().map(row=>Object.values(row)[0])).includes(r[c.key]),asc:c=>({c,d:1}),desc:c=>({c,d:-1})};
+  const op={sql:(parts,...values)=>({parts,values}),isNull:c=>r=>r[c.key]==null,eq:(c,v)=>r=>r[c.key]===v,ne:(c,v)=>r=>r[c.key]!==v,gte:(c,v)=>r=>new Date(r[c.key]).getTime()>=new Date(v).getTime(),lt:(c,v)=>r=>new Date(r[c.key]).getTime()<new Date(v).getTime(),and:(...p)=>r=>p.filter(Boolean).every(f=>f(r)),or:(...p)=>r=>p.filter(Boolean).some(f=>f(r)),inArray:(c,v)=>r=>(Array.isArray(v)?v:v._rows().map(row=>Object.values(row)[0])).includes(r[c.key]),asc:c=>({c,d:1}),desc:c=>({c,d:-1})};
   const mocks={'drizzle-orm':op,'./cogs':{computeOrderCogs:async()=>({cogsAmount:'2.10',complete:true})},'./production':{lockRecipeStock:async()=>{},readStockRecipe:async()=>[],deductStock:async(_t,b,r,s)=>{state.deductions.push(s);return {inventoryDeducted:[],semiFgDeducted:[]};}},'./production-quantity':{directRequirements:(_b,_r,l)=>l},'./shifts':{requireOperableShift:async()=>({shiftRunId:'shift'})},'./accounts-ledger':{postPosSaleJournal:async()=>null},'./whatsapp-triggers':{validOptionalPhone:v=>v??''}};
   const cache={};
   function load(name) {
@@ -117,7 +117,7 @@ test('installed Drizzle emits one bounded newest-first SQL query with live draft
 test('history database query is bounded after privacy and returns newest documents rather than hiding them after 200',async()=>{
  const h=harness();const draft=(await h.service.createPosDraft(h.tx,h.actor,'b',{payload,requestKey:'d'})).draft;await issue(h,draft.id);const t=h.state.posDocuments[0];
  h.state.posDocuments.length=0;for(let i=0;i<205;i++){const issuedAt=new Date(Date.UTC(2026,0,1,0,i));h.state.posDocuments.push({...t,id:`d-${i}`,issuedAt,snapshot:{...t.snapshot,id:`d-${i}`,issuedAt:issuedAt.toISOString()}});}
- h.queries.length=0;const list=await h.documents.listPosDocuments(h.tx,h.actor);assert.equal(list.documents[0].id,'d-204');assert.equal(list.documents.at(-1).id,'d-5');assert.equal(list.truncated,true);assert.equal(list.documents.length,200);
+ h.queries.length=0;const list=await h.documents.listPosDocuments(h.tx,h.actor,{from:'2026-01-01',to:'2026-01-01'});assert.equal(list.documents[0].id,'d-204');assert.equal(list.documents.at(-1).id,'d-5');assert.equal(list.truncated,true);assert.equal(list.documents.length,200);
  const headers=h.queries.filter(q=>q.table==='posDocuments');assert.equal(headers.length,1);assert.equal(headers[0].max,201);assert.equal(headers[0].sort[0].d,-1);
 });
 test('history privacy is applied before bound, source pairing is validated and reads have zero effects',async()=>{

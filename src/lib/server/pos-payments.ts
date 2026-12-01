@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, or } from "drizzle-orm";
 import { posOrders, posReceipts } from "../../db/schema/pos";
 import { posDocuments } from "../../db/schema/pos-documents";
 import { posPayments, posPaymentAllocations } from "../../db/schema/pos-payments";
 import type { Payment } from "../pos-payments";
 import type { Executor } from "./auth";
 import { assertModule, branchScope, HttpError, type Identity } from "./permissions";
+import { businessDayRange, businessDateRange } from "./business-calendar";
 
 type Order = typeof posOrders.$inferSelect;
 type Evidence = { payments: (typeof posPayments.$inferSelect)[]; allocations: (typeof posPaymentAllocations.$inferSelect)[]; receipts: (typeof posReceipts.$inferSelect)[]; finals: (typeof posDocuments.$inferSelect)[] };
@@ -74,12 +75,23 @@ export function verifiedPosPayments(order: Order, evidence: Evidence): Payment[]
   if (f && (f.branchId !== order.branchId || f.sourceType !== 'ORDER' || f.sourceId !== order.id || f.snapshot.orderId !== order.id || f.snapshot.receiptNumber !== r.receiptNumber || money(f.snapshot.totalAmount) !== money(order.totalAmount))) throw unavailable();
   return results;
 }
-export async function listPosPayments(tx: Executor, actor: Identity, options: {branchId?: unknown; orderId?: unknown} = {}): Promise<import('../pos-payments').PaymentList> {
+export async function listPosPayments(tx: Executor, actor: Identity, options: {branchId?: unknown; orderId?: unknown; from?: unknown; to?: unknown} = {}): Promise<import('../pos-payments').PaymentList> {
   assertModule(actor, 'POS_CASHIER');
   function identifier(v: unknown): string { if (typeof v !== 'string' || !v.trim() || v.length > 128) throw new HttpError(400,'Invalid identifier'); return v; }
   const scope = branchScope(actor, options.branchId === undefined ? undefined : identifier(options.branchId));
   const id = options.orderId === undefined ? undefined : identifier(options.orderId);
-  const rows = await tx.select().from(posOrders).where(and(scope ? eq(posOrders.branchId,scope) : undefined, id ? eq(posOrders.id,id) : undefined, actor.role === 'SUPER_ADMIN' ? undefined : eq(posOrders.ownerOnly,false), inArray(posOrders.status,['OPEN','PAID','COMPLETED']))).orderBy(desc(posOrders.createdAt),desc(posOrders.id)).limit(201);
+  // Dec 2026 (Owner-requested: "sirf current date dikhna chahiye, date
+  // range filter daalo" — history was unbounded and this list was used for
+  // both the Payments page AND Void eligibility): PAID/COMPLETED default to
+  // TODAY only; an explicit from/to opens a historical lookup. A still-OPEN
+  // order is always included regardless of the date filter — Void and the
+  // settle flow both need to see it, same reasoning as the orders list.
+  if ((options.from === undefined) !== (options.to === undefined)) throw new HttpError(400, 'Both from and to are required together');
+  const { start, end } = options.from !== undefined && options.to !== undefined
+    ? { start: businessDateRange(identifier(options.from)).start, end: businessDateRange(identifier(options.to)).end }
+    : businessDayRange();
+  const dated = or(eq(posOrders.status, 'OPEN'), and(inArray(posOrders.status, ['PAID', 'COMPLETED']), gte(posOrders.createdAt, start), lt(posOrders.createdAt, end)));
+  const rows = await tx.select().from(posOrders).where(and(scope ? eq(posOrders.branchId,scope) : undefined, id ? eq(posOrders.id,id) : undefined, actor.role === 'SUPER_ADMIN' ? undefined : eq(posOrders.ownerOnly,false), inArray(posOrders.status,['OPEN','PAID','COMPLETED']), dated)).orderBy(desc(posOrders.createdAt),desc(posOrders.id)).limit(201);
   if (id && !rows.length) throw new HttpError(404,'Order not found');
   const orders = rows.slice(0,200), evidence = await readPosPaymentEvidence(tx,orders.map(o=>o.id));
   const summaries = orders.map(o => {

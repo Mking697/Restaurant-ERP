@@ -3,6 +3,7 @@ import * as React from "react";
 import { hasCurrentModule, requestJson, useCurrentUser } from "@/lib/current-user";
 import type { PaymentOrderSummary } from "@/lib/pos-payments";
 import { PosDocumentPreview } from "@/components/pos-document-preview";
+import { DateRangeFilter } from "@/components/date-range-filter";
 
 type Listing = { orders: PaymentOrderSummary[]; visibilityScope: "actual" | "access-filtered"; limit: number; truncated: boolean; legacyNotice: string };
 type Props = { branchId: string; branchName: string; identity: string; allowed: boolean; refreshToken?: number };
@@ -35,6 +36,7 @@ export function PosPaymentsPanel(props: Props) {
   const [loaded, setLoaded] = React.useState<{ context: string; data: Listing } | null>(null);
   const [loading, setLoading] = React.useState(true), [error, setError] = React.useState("");
   const [documentId, setDocumentId] = React.useState<string | null>(null);
+  const [range, setRange] = React.useState<{ from: string; to: string } | null>(null);
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; generation.current++; }; }, []);
   const current = () => mounted.current && live.current === context;
   const data = loaded?.context === context && allowed ? loaded.data : null;
@@ -44,14 +46,15 @@ export function PosPaymentsPanel(props: Props) {
     setLoaded(null); setDocumentId(null); setLoading(true); setError("");
     if (!allowed) { setLoading(false); return false; }
     try {
-      const result = await requestJson<Listing>(`/api/pos/payments${props.branchId ? `?branchId=${encodeURIComponent(props.branchId)}` : ""}`);
+      const parts: string[] = []; if (props.branchId) parts.push(`branchId=${encodeURIComponent(props.branchId)}`); if (range) parts.push(`from=${encodeURIComponent(range.from)}`, `to=${encodeURIComponent(range.to)}`);
+      const result = await requestJson<Listing>(`/api/pos/payments${parts.length ? `?${parts.join("&")}` : ""}`);
       if (!current() || version !== generation.current) return false;
       const branchId = actor.role === "SUPER_ADMIN" ? props.branchId : actor.branchId;
       if ((!branchId && actor.role !== "SUPER_ADMIN") || (actor.role !== "SUPER_ADMIN" && props.branchId && props.branchId !== actor.branchId) || !result || !Array.isArray(result.orders) || result.limit !== 200 || result.orders.length > 200 || result.visibilityScope !== (actor.role === "SUPER_ADMIN" ? "actual" : "access-filtered") || typeof result.truncated !== "boolean" || typeof result.legacyNotice !== "string" || result.orders.some(order => !validOrder(order, branchId ?? "")) || new Set(result.orders.map(order => order.id)).size !== result.orders.length) throw new Error("Unverified payment history response. Reload safely.");
       setLoaded({ context, data: result }); return true;
     } catch (err) { if (current() && version === generation.current) setError(err instanceof Error ? err.message : "Payment history unavailable."); return false; }
     finally { if (current() && version === generation.current) setLoading(false); }
-  }, [context, allowed, props.branchId]);
+  }, [context, allowed, props.branchId, range]);
   React.useEffect(() => { void reload(); return () => { generation.current++; }; }, [reload]);
   if (!allowed) return <p role="alert">POS / Cashier permission is required for payment history.</p>;
   return <section aria-label="Payment and order history" className="my-4 space-y-3 rounded-md border p-4">
@@ -61,6 +64,7 @@ export function PosPaymentsPanel(props: Props) {
     {loading && <p role="status">Loading payment history…</p>}
     {error && <p role="alert">{error}</p>}
     {data && <><p>{data.visibilityScope === "actual" ? "Actual scope" : "Access-filtered scope — not actual branch totals"}. History bound: {data.limit}. {data.truncated ? "Results truncated; narrow branch scope. These rows are not complete totals." : "No history truncation reported."}</p><p>{data.legacyNotice}</p></>}
+    <DateRangeFilter from={range?.from ?? null} to={range?.to ?? null} disabled={loading} onApply={setRange} />
     {data?.orders.map(order => <article key={order.id} className="space-y-1 rounded border p-3">
       <h3>{order.orderNumber} — {order.status} / {order.coverage}</h3>
       <p>Branch {order.branchId}; order {order.id}</p>

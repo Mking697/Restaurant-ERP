@@ -9,7 +9,7 @@ function harness() {
   const tables=Object.fromEntries(names.map(name=>[name,new Proxy({name},{get:(t,k)=>k==='_table'?name:{table:name,key:k}})]));
   const state=Object.fromEntries(names.map(n=>[n,[]]));
   Object.assign(state,{branches:[{id:'b',name:'Branch',code:'B1',address:'Street',operatingConcept:'CONVENTIONAL',vatRatePercent:'0.00'}],menuItems:[{id:'dish',branchId:'b',name:'Saved dish',price:'10.00',isActive:true,isSellable:true,vatRatePercent:'0.00',productCode:'D',productionStation:'KITCHEN'}],deductions:[]});
-  const op={sql:(parts,...values)=>({parts,values}),isNull:c=>r=>r[c.key]==null,eq:(c,v)=>r=>r[c.key]===v,ne:(c,v)=>r=>r[c.key]!==v,and:(...p)=>r=>p.filter(Boolean).every(f=>f(r)),or:(...p)=>r=>p.filter(Boolean).some(f=>f(r)),inArray:(c,v)=>r=>(Array.isArray(v)?v:v._rows().map(row=>Object.values(row)[0])).includes(r[c.key]),asc:c=>({c,d:1}),desc:c=>({c,d:-1})};
+  const op={sql:(parts,...values)=>({parts,values}),isNull:c=>r=>r[c.key]==null,eq:(c,v)=>r=>r[c.key]===v,ne:(c,v)=>r=>r[c.key]!==v,gte:(c,v)=>r=>new Date(r[c.key]).getTime()>=new Date(v).getTime(),lt:(c,v)=>r=>new Date(r[c.key]).getTime()<new Date(v).getTime(),and:(...p)=>r=>p.filter(Boolean).every(f=>f(r)),or:(...p)=>r=>p.filter(Boolean).some(f=>f(r)),inArray:(c,v)=>r=>(Array.isArray(v)?v:v._rows().map(row=>Object.values(row)[0])).includes(r[c.key]),asc:c=>({c,d:1}),desc:c=>({c,d:-1})};
   const mocks={'drizzle-orm':op,'./cogs':{computeOrderCogs:async()=>({cogsAmount:'2.10',complete:true})},'./production':{lockRecipeStock:async()=>{},readStockRecipe:async()=>[],deductStock:async(_t,b,r,s)=>{state.deductions.push(s);return {inventoryDeducted:[],semiFgDeducted:[]};}},'./production-quantity':{directRequirements:(_b,_r,l)=>l},'./shifts':{requireOperableShift:async()=>({shiftRunId:'shift'})},'./accounts-ledger':{postPosSaleJournal:async()=>null},'./whatsapp-triggers':{validOptionalPhone:v=>v??''}};
   const cache={};
   function load(name) {
@@ -48,10 +48,10 @@ test('bounded authorized history returns truthful coverage without private custo
  const h=harness();const paid=await h.orders.createPosOrder(h.tx,h.actor,'b',input);
  const open=await h.orders.createPosOrder(h.tx,h.actor,'b',{...input,channel:'DINE_IN',tableNo:'1',idempotencyKey:'open'});
  h.state.posOrders.push({...h.state.posOrders[0],id:'legacy',paymentCaptured:false,customerName:'Secret customer'});
- let list=await h.payments.listPosPayments(h.tx,h.actor,{});
+ let list=await h.payments.listPosPayments(h.tx,h.actor,{from:'2026-11-03',to:'2026-11-03'});
  assert.equal(list.orders.find(o=>o.id===paid.order.id).coverage,'CAPTURED');assert.equal(list.orders.find(o=>o.id===open.order.id).outstandingAmount,'20.00');assert.equal(list.orders.find(o=>o.id==='legacy').legacyRecordedAmount,'20.00');assert.equal(list.limit,200);assert.equal(list.visibilityScope,'access-filtered');assert.ok(!JSON.stringify(list).includes('Secret customer'));
- h.state.posPaymentAllocations.length=0;list=await h.payments.listPosPayments(h.tx,h.actor,{});const broken=list.orders.find(o=>o.id===paid.order.id);assert.equal(broken.coverage,'UNAVAILABLE');assert.equal(broken.collectedAmount,null);assert.ok(broken.unavailableReason);
- h.state.posOrders[0].ownerOnly=true;await assert.rejects(h.payments.listPosPayments(h.tx,h.actor,{orderId:paid.order.id}),e=>e.status===404);assert.equal((await h.payments.listPosPayments(h.tx,h.actor,{})).orders.length,2);
+ h.state.posPaymentAllocations.length=0;list=await h.payments.listPosPayments(h.tx,h.actor,{from:'2026-11-03',to:'2026-11-03'});const broken=list.orders.find(o=>o.id===paid.order.id);assert.equal(broken.coverage,'UNAVAILABLE');assert.equal(broken.collectedAmount,null);assert.ok(broken.unavailableReason);
+ h.state.posOrders[0].ownerOnly=true;await assert.rejects(h.payments.listPosPayments(h.tx,h.actor,{orderId:paid.order.id}),e=>e.status===404);assert.equal((await h.payments.listPosPayments(h.tx,h.actor,{from:'2026-11-03',to:'2026-11-03'})).orders.length,2);
  await assert.rejects(h.payments.listPosPayments(h.tx,h.kitchen,{}),e=>e.status===403);await assert.rejects(h.payments.listPosPayments(h.tx,h.actor,{branchId:'other'}),e=>e.status===403);
 });
 const input={channel:'TAKEAWAY',tenderType:'CASH',lines:[{menuItemId:'dish',qty:2}],idempotencyKey:'paid'};

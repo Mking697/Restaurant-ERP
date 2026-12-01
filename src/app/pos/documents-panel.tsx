@@ -3,6 +3,8 @@ import * as React from "react";
 import { requestJson, RequestJsonError, useCurrentUser } from "@/lib/current-user";
 import type { Document } from "@/lib/pos-documents";
 import { PosDocumentPreview } from "@/components/pos-document-preview";
+import { DateRangeFilter } from "@/components/date-range-filter";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 export type DocumentPending = { identity: string; branchId: string; sourceType: "DRAFT" | "ORDER"; sourceId: string; expectedRevision: number; body: string; hadUnknown?: boolean };
 type Summary = Pick<Document, "id" | "branchId" | "kind" | "number" | "issuedAt" | "sourceType" | "sourceId" | "sourceRevision" | "orderId" | "proformaId" | "receiptNumber" | "totalAmount" | "currency">;
@@ -27,6 +29,7 @@ export function PosDocumentsPanel(props: Props) {
   const [selection, setSelection] = React.useState("");
   const [message, setMessage] = React.useState("");
   const [busy, setBusy] = React.useState(false), [documentId, setDocumentId] = React.useState<string | null>(null);
+  const [range, setRange] = React.useState<{ from: string; to: string } | null>(null);
   const livePending = React.useRef(pendingIntent); livePending.current = pendingIntent;
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; generation.current++; if (livePending.current.current) livePending.current.current.hadUnknown = true; }; }, []);
   const current = () => mounted.current && live.current === context;
@@ -39,16 +42,18 @@ export function PosDocumentsPanel(props: Props) {
     const version = ++generation.current;
     setLoading(true); setError(""); setListing(null); setSources(null); setDocumentId(null);
     if (!props.allowed) { setLoading(false); return false; }
-    const query = branchId ? `branchId=${encodeURIComponent(branchId)}` : "";
+    const parts: string[] = []; if (branchId) parts.push(`branchId=${encodeURIComponent(branchId)}`); if (range) parts.push(`from=${encodeURIComponent(range.from)}`, `to=${encodeURIComponent(range.to)}`);
+    const query = parts.join("&");
     try {
       const documents = await requestJson<Listing>(`/api/pos/documents?${query}`);
-      const candidates = await requestJson<Sources>(`/api/pos/lifecycle?${query}${query ? "&" : ""}includeClosed=false`);
+      const candidateParams = branchId ? `branchId=${encodeURIComponent(branchId)}&` : "";
+      const candidates = await requestJson<Sources>(`/api/pos/lifecycle?${candidateParams}includeClosed=false`);
       if (!current() || version !== generation.current) return false;
       if (!Array.isArray(documents.documents) || documents.documents.some(d => !validSummary(d) || (!!branchId && d.branchId !== branchId)) || documents.visibilityScope !== scope || documents.limit !== 200 || documents.documents.length > documents.limit || typeof documents.truncated !== "boolean" || typeof documents.legacyNotice !== "string" || !Array.isArray(candidates.drafts) || !Array.isArray(candidates.orders) || candidates.visibilityScope !== scope || !Number.isInteger(candidates.limit) || candidates.limit < 1 || typeof candidates.truncated !== "boolean" || typeof candidates.capabilities?.canCashier !== "boolean") throw new Error("Unverified document/source response. Reload safely.");
       loaded.current = context; setListing(documents); setSources(candidates); return true;
     } catch (err) { if (current() && version === generation.current) setError(err instanceof Error ? err.message : "Could not load documents."); return false; }
     finally { if (current() && version === generation.current) setLoading(false); }
-  }, [context, branchId, props.allowed, scope]);
+  }, [context, branchId, props.allowed, scope, range]);
   React.useEffect(() => { setSelection(""); setMessage(""); void reload(); return () => { generation.current++; }; }, [reload, props.refreshToken]);
   const candidates = sourceData ? [...sourceData.drafts.filter(s => s.status === "DRAFT").map(s => ({ ...s, type: "DRAFT" as const })), ...sourceData.orders.filter(s => s.status === "OPEN" && s.serviceStatus === "ACTIVE").map(s => ({ ...s, type: "ORDER" as const }))].filter(s => !!s.id && s.branchId === branchId && positiveRevision(s.revision)) : [];
   const target = candidates.find(s => `${s.type}:${s.id}` === selection);
@@ -104,8 +109,21 @@ export function PosDocumentsPanel(props: Props) {
     <label>Persisted source / expected revision<select className="ml-2 rounded border p-2" disabled={!ready || busy || !!pending} value={selection} onChange={event => setSelection(event.target.value)}><option value="">Select a saved source</option>{candidates.map(s => <option key={`${s.type}:${s.id}`} value={`${s.type}:${s.id}`}>{s.type} {s.orderNumber || s.id} — revision {s.revision}{s.payload?.tableNo ? ` / table ${s.payload.tableNo}` : ""}</option>)}</select></label>
     <button className={buttonClass} disabled={!ready || !target || busy || !!pending} onClick={issue}>Issue proforma</button>
     {data && !candidates.length && <p>No eligible persisted DRAFT or unpaid ACTIVE/OPEN source in this explicit branch.</p>}
-    {data?.documents.map(d => <article key={d.id} className="space-y-1 rounded border p-3"><h3>{d.number} — {d.kind}</h3><p>{d.issuedAt}; branch {d.branchId}; {d.sourceType} {d.sourceId} / revision {d.sourceRevision}. TZS {d.totalAmount}</p><p>Order: {d.orderId || "not linked"}; receipt: {d.receiptNumber || "none"}; applicable proforma: {d.proformaId || "none"}.</p><button className={buttonClass} onClick={() => { if (current()) setDocumentId(d.id); }}>View / print document</button></article>)}
-    {data && !data.documents.length && <p>No saved documents in this scope. Legacy receipts may lack immutable snapshots; no historical document is invented.</p>}
+    <DateRangeFilter from={range?.from ?? null} to={range?.to ?? null} disabled={loading} onApply={setRange} />
+    {data && !data.documents.length && <p>No saved documents in this scope{range ? " for this date range" : " today"}. Legacy receipts may lack immutable snapshots; no historical document is invented.</p>}
+    {data && !!data.documents.length && <Table>
+      <TableHeader><TableRow><TableHead>Number</TableHead><TableHead>Kind</TableHead><TableHead>Issued at</TableHead><TableHead>Source</TableHead><TableHead>Total (TZS)</TableHead><TableHead>Actions</TableHead></TableRow></TableHeader>
+      <TableBody>
+        {data.documents.map(d => <TableRow key={d.id}>
+          <TableCell className="font-medium">{d.number}</TableCell>
+          <TableCell>{d.kind}</TableCell>
+          <TableCell className="text-sm text-muted-foreground">{new Date(d.issuedAt).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</TableCell>
+          <TableCell className="text-sm">{d.sourceType} {d.sourceId.slice(0, 8)}… / rev {d.sourceRevision}</TableCell>
+          <TableCell>{d.totalAmount}</TableCell>
+          <TableCell><button className={buttonClass} onClick={() => { if (current()) setDocumentId(d.id); }}>View more</button></TableCell>
+        </TableRow>)}
+      </TableBody>
+    </Table>}
     <PosDocumentPreview documentId={data ? documentId : null} onClose={() => setDocumentId(null)} />
   </section>;
 }

@@ -7,6 +7,7 @@ import { PendingWorkWidget } from "@/components/pending-work-widget";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DateRangeFilter } from "@/components/date-range-filter";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -178,7 +179,13 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
   const [offerBusy, setOfferBusy] = React.useState(false);
   const [offerResult, setOfferResult] = React.useState<{ targeted: number; sent: number; failed: number } | null>(null);
 
-  const ordersUrl = "/api/pos/orders" + (selected !== "all" ? `?branchId=${encodeURIComponent(selected)}` : "");
+  const [salesRange, setSalesRange] = React.useState<{ from: string; to: string } | null>(null);
+  const ordersUrl = "/api/pos/orders" + (() => {
+    const parts: string[] = [];
+    if (selected !== "all") parts.push(`branchId=${encodeURIComponent(selected)}`);
+    if (salesRange) parts.push(`from=${encodeURIComponent(salesRange.from)}`, `to=${encodeURIComponent(salesRange.to)}`);
+    return parts.length ? `?${parts.join("&")}` : "";
+  })();
   const scopeKey = `${actor.id}:${selected}`;
   const [salesSummary, setSalesSummary] = React.useState<OrdersResponse["salesSummary"] | null>(null);
   const [visibilityTarget, setVisibilityTarget] = React.useState<OrderRow | null>(null);
@@ -559,6 +566,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
               <p className="text-sm text-muted-foreground">{uiText(isOwner ? "Today's actual orders, including Owner-only orders." : "Visible sales — access-filtered. Not actual branch sales.")}</p>
               <Button variant="outline" size="sm" disabled={loading || visibilityBusy || busy} onClick={() => reloadOrders()}>{uiText("Reload orders")}</Button>
             </div>
+            <DateRangeFilter from={salesRange?.from ?? null} to={salesRange?.to ?? null} disabled={loading} onApply={setSalesRange} />
             {!loading && !ordersError && !visibilityUnknown && salesSummary && <div className="mb-4 grid gap-3 sm:grid-cols-3">
               {isOwner && <Card><CardContent className="pt-4"><p className="text-sm">{uiText("Actual sales")}</p><strong>{formatInr(Number(salesSummary.actualTotal))}</strong></CardContent></Card>}
               <Card><CardContent className="pt-4"><p className="text-sm">{uiText(isOwner ? "Staff-visible sales" : "Visible sales — access-filtered")}</p><strong>{formatInr(Number(salesSummary.visibleTotal))}</strong></CardContent></Card>

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { branches } from "../../db/schema/platform";
 import { settings } from "../../db/schema/settings";
 import { menuItems } from "../../db/schema/menu";
@@ -14,6 +14,7 @@ import { assertAllowedFields, parsePolicyLines, sameReplayPayload } from "./pos-
 import { revisionGuard } from "./pos-lifecycle-policy";
 import { vatInvoiceSummary } from "./vat";
 import { documentNumber, sameDocumentEvidence } from "./pos-document-policy";
+import { businessDayRange, businessDateRange } from "./business-calendar";
 
 type SourceType = Document["sourceType"];
 function sourceType(value: unknown): SourceType {
@@ -156,12 +157,21 @@ export async function issueFinalPosDocument(tx: Executor, actor: Identity, order
 
 export const POS_DOCUMENT_LIMIT = 200;
 export const POS_DOCUMENT_LEGACY_NOTICE = "Legacy receipts without original snapshots are read-only; no verified internal document is available.";
-export async function listPosDocuments(tx: Executor, actor: Identity, options: { branchId?: unknown; sourceType?: unknown; sourceId?: unknown } = {}) {
+// Dec 2026 (Owner-requested: "sirf current date dikhna chahiye, date range
+// filter daalo" — this page was getting huge with every document ever
+// issued): defaults to TODAY only (unchanged default behavior for every
+// existing caller that doesn't pass from/to); an explicit from/to opens a
+// historical lookup.
+export async function listPosDocuments(tx: Executor, actor: Identity, options: { branchId?: unknown; sourceType?: unknown; sourceId?: unknown; from?: unknown; to?: unknown } = {}) {
   assertModule(actor, "POS_CASHIER");
   const scope = branchScope(actor, options.branchId === undefined ? undefined : identifier(options.branchId, "branchId"));
   const paired = options.sourceType !== undefined || options.sourceId !== undefined;
   const type = paired ? sourceType(options.sourceType) : undefined, id = paired ? identifier(options.sourceId, "sourceId") : undefined;
   if (type && id) { const live = await source(tx, actor, type, id); if (scope && live.branchId !== scope) throw new HttpError(404, "Source not found"); }
+  if ((options.from === undefined) !== (options.to === undefined)) throw new HttpError(400, "Both from and to are required together");
+  const { start, end } = options.from !== undefined && options.to !== undefined
+    ? { start: businessDateRange(identifier(options.from, "from")).start, end: businessDateRange(identifier(options.to, "to")).end }
+    : businessDayRange();
   // Subqueries stay in PostgreSQL: no unbounded IDs/documents or N+1 reads.
   // Both source authority and a draft's CURRENT linked-order privacy precede LIMIT.
   const visibleOrders = tx.select({ id: posOrders.id }).from(posOrders).where(and(scope ? eq(posOrders.branchId, scope) : undefined, actor.role === "SUPER_ADMIN" ? undefined : eq(posOrders.ownerOnly, false)));
@@ -170,6 +180,7 @@ export async function listPosDocuments(tx: Executor, actor: Identity, options: {
     scope ? eq(posDocuments.branchId, scope) : undefined,
     type ? eq(posDocuments.sourceType, type) : undefined,
     id ? eq(posDocuments.sourceId, id) : undefined,
+    gte(posDocuments.issuedAt, start), lt(posDocuments.issuedAt, end),
     or(and(eq(posDocuments.sourceType, "ORDER"), inArray(posDocuments.sourceId, visibleOrders)), and(eq(posDocuments.sourceType, "DRAFT"), inArray(posDocuments.sourceId, visibleDrafts))),
     or(isNull(posDocuments.orderId), inArray(posDocuments.orderId, visibleOrders)),
   )).orderBy(desc(posDocuments.issuedAt), desc(posDocuments.id)).limit(POS_DOCUMENT_LIMIT + 1);

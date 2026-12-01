@@ -6,7 +6,7 @@ import { operationalOrderVisibility, salesSummaryFor } from "@/lib/server/order-
 import { api, body, json } from "@/lib/server/http";
 import { assertAnyModule, branchScope, HttpError } from "@/lib/server/permissions";
 import { createPosOrder } from "@/lib/server/pos-orders";
-import { businessDayRange } from "@/lib/server/business-calendar";
+import { businessDayRange, businessDateRange } from "@/lib/server/business-calendar";
 import { posSaleTime } from "@/lib/server/pos-reporting";
 import { thankYouMessage, WA_TRIGGER_KEYS } from "@/lib/server/whatsapp-triggers";
 import { buildOptOutUrl, isOptedOut } from "@/lib/server/whatsapp-preferences";
@@ -21,7 +21,16 @@ export async function GET(request: Request) {
     const actor = await requireIdentity(request, tx);
     assertAnyModule(actor, ["POS_CASHIER", "POS_WAITER"]);
     const scope = branchScope(actor, new URL(request.url).searchParams.get("branchId"));
-    const { start, end } = businessDayRange();
+    const fromParam = new URL(request.url).searchParams.get("from");
+    const toParam = new URL(request.url).searchParams.get("to");
+    // Dec 2026 (Owner-requested: "sirf current date dikhna chahiye, date
+    // range filter daalo"): default stays TODAY only (unchanged); an
+    // explicit from/to overrides it for a historical lookup. A still-OPEN
+    // table is never excluded by this filter — current work, not history
+    // — same reasoning already documented below for why it crosses
+    // midnight unconditionally.
+    if ((fromParam && !toParam) || (!fromParam && toParam)) throw new HttpError(400, "Both from and to are required together");
+    const { start, end } = fromParam && toParam ? { start: businessDateRange(fromParam).start, end: businessDateRange(toParam).end } : businessDayRange();
     const branch = scope ? eq(posOrders.branchId, scope) : undefined;
     const paidToday = and(inArray(posOrders.status, ["PAID", "COMPLETED"]), gte(posSaleTime, start), lt(posSaleTime, end));
     // Keep every still-open table eligible across midnight. Today's voids remain

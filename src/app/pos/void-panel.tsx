@@ -3,6 +3,7 @@ import * as React from "react";
 import { hasCurrentModule, requestJson, RequestJsonError, useCurrentUser } from "@/lib/current-user";
 import type { PaymentOrderSummary } from "@/lib/pos-payments";
 import type { OrderReversal } from "@/lib/pos-order-reversals";
+import { DateRangeFilter } from "@/components/date-range-filter";
 
 type Listing = { orders: PaymentOrderSummary[]; visibilityScope: "actual" | "access-filtered"; limit: number; truncated: boolean; legacyNotice: string };
 type VoidAck = { order: { id: string; status: "VOIDED" }; reversal: OrderReversal; replayed?: boolean };
@@ -30,6 +31,7 @@ export function PosVoidPanel(props: Props) {
   const voidAttempt = React.useRef<{ orderId: string; reason: string; hadUnknown?: boolean } | null>(null);
   const [voidBusy, setVoidBusy] = React.useState(false), [voidMessage, setVoidMessage] = React.useState("");
   const [recentReversals, setRecentReversals] = React.useState<OrderReversal[]>([]);
+  const [range, setRange] = React.useState<{ from: string; to: string } | null>(null);
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; generation.current++; }; }, []);
   const current = () => mounted.current && live.current === context;
   const data = loaded?.context === context && allowed ? loaded.data : null;
@@ -39,13 +41,14 @@ export function PosVoidPanel(props: Props) {
     setLoaded(null); setLoading(true); setError("");
     if (!allowed) { setLoading(false); return false; }
     try {
-      const result = await requestJson<Listing>(`/api/pos/payments${props.branchId ? `?branchId=${encodeURIComponent(props.branchId)}` : ""}`);
+      const parts: string[] = []; if (props.branchId) parts.push(`branchId=${encodeURIComponent(props.branchId)}`); if (range) parts.push(`from=${encodeURIComponent(range.from)}`, `to=${encodeURIComponent(range.to)}`);
+      const result = await requestJson<Listing>(`/api/pos/payments${parts.length ? `?${parts.join("&")}` : ""}`);
       if (!current() || version !== generation.current) return false;
       if (!result || !Array.isArray(result.orders) || result.limit !== 200 || result.orders.length > 200) throw new Error("Unverified order list. Reload safely.");
       setLoaded({ context, data: result }); return true;
     } catch (err) { if (current() && version === generation.current) setError(err instanceof Error ? err.message : "Order list unavailable."); return false; }
     finally { if (current() && version === generation.current) setLoading(false); }
-  }, [context, allowed, props.branchId]);
+  }, [context, allowed, props.branchId, range]);
   React.useEffect(() => { setRecentReversals([]); setVoidTargetId(null); setVoidReasonText(""); voidAttempt.current = null; void reload(); return () => { generation.current++; }; }, [reload, props.refreshToken]);
 
   const eligible = data?.orders.filter(order => ["PAID", "COMPLETED"].includes(order.status)) ?? [];
@@ -82,6 +85,7 @@ export function PosVoidPanel(props: Props) {
     {error && <p role="alert">{error}</p>}
     {!canVoid && <p role="alert">You are not authorized to void orders in this scope; read-only.</p>}
     {voidMessage && <p role="status">{voidMessage}</p>}
+    <DateRangeFilter from={range?.from ?? null} to={range?.to ?? null} disabled={loading} onApply={setRange} />
     {data && !eligible.length && <p>No PAID or COMPLETED order in this scope to void.</p>}
     {eligible.map(order => <article key={order.id} className="space-y-1 rounded border p-3">
       <h3>{order.orderNumber} — {order.status}</h3>
