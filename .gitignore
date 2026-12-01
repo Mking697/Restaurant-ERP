@@ -23,3 +23,9 @@ workforce_data.js
 roles_data.js
 erp_guide_data.json
 purchase_warehouse_dump.txt
+
+# Dec 2026: runtime-uploaded files (dish photos, task evidence, purchase
+# documents) now live on local disk (see src/lib/server/local-storage.ts)
+# instead of Vercel Blob — never commit real uploaded content.
+/public/uploads/
+/private-uploads/

@@ -1,15 +1,20 @@
 import { randomUUID } from "node:crypto";
-import { del, put, issueSignedToken, presignUrl } from "@vercel/blob";
+import { deletePrivateFile, writePrivateFile } from "./local-storage";
 import sharp from "sharp";
 import { HttpError } from "./permissions";
 
 // ---------------------------------------------------------------------------
-// Real file upload for Purchase documents (PO bill, vendor invoice) to the
-// private Vercel Blob store (`restaurant-erp-purchase-docs`) — same
-// validation rigor and private-store/signed-URL convention as
-// task-evidence.ts's EVIDENCE-1 work, extended to also accept PDF (a bill or
-// vendor invoice is very commonly a PDF, unlike task evidence which is
-// always a camera photo).
+// Real file upload for Purchase documents (PO bill, vendor invoice), stored
+// on this app's own VPS disk under private-uploads/ (see local-storage.ts)
+// — never served directly by Next.js's static file handling. Same
+// validation rigor and private-store convention as task-evidence.ts's
+// EVIDENCE-1 work, extended to also accept PDF (a bill or vendor invoice is
+// very commonly a PDF, unlike task evidence which is always a camera
+// photo). Read access is gated by each caller's own existing module/branch
+// check via a dedicated "/file" sub-route per document (see the 4 routes
+// under src/app/api/{purchase,central-purchase}/orders/[id]/{bill,invoice}/
+// file/route.ts) — replacing Vercel's short-lived signed-URL step with this
+// app's existing cookie-session + assertModule gate.
 // ---------------------------------------------------------------------------
 
 export const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024; // 8 MB cap, same ceiling as evidence photos
@@ -75,18 +80,24 @@ export function invoiceDocumentPathname(branchId: string, poId: string, ext: str
   return `purchase-docs/invoices/${branchId}/${poId}/${Date.now()}-${randomUUID().slice(0, 8)}.${ext}`;
 }
 
-export async function uploadPurchaseDocument(pathname: string, buffer: Buffer, contentType: string): Promise<string> {
-  const blob = await put(pathname, buffer, { access: "private", contentType, addRandomSuffix: false });
-  return blob.pathname;
+export async function uploadPurchaseDocument(pathname: string, buffer: Buffer, _contentType: string): Promise<string> {
+  return writePrivateFile(pathname, buffer);
 }
 
 export async function deletePurchaseDocument(pathname: string): Promise<void> {
-  try { await del(pathname); } catch { /* best-effort cleanup only */ }
+  await deletePrivateFile(pathname);
 }
 
-/** Short-lived (5 minute) signed GET URL — never a permanent public URL for this private store. */
-export async function signedPurchaseDocumentUrl(pathname: string): Promise<string> {
-  const token = await issueSignedToken({ pathname, operations: ["get"], validUntil: Date.now() + 5 * 60 * 1000 });
-  const { presignedUrl } = await presignUrl(token, { operation: "get", pathname, access: "private", validUntil: Date.now() + 5 * 60 * 1000 });
-  return presignedUrl;
+/** Stable, session-authenticated URL — each document's own "/file" sub-route re-checks read access before streaming bytes. */
+export function purchaseBillFileUrl(poId: string): string {
+  return `/api/purchase/orders/${encodeURIComponent(poId)}/bill/file`;
+}
+export function purchaseInvoiceFileUrl(poId: string): string {
+  return `/api/purchase/orders/${encodeURIComponent(poId)}/invoice/file`;
+}
+export function centralBillFileUrl(poId: string): string {
+  return `/api/central-purchase/orders/${encodeURIComponent(poId)}/bill/file`;
+}
+export function centralInvoiceFileUrl(poId: string): string {
+  return `/api/central-purchase/orders/${encodeURIComponent(poId)}/invoice/file`;
 }

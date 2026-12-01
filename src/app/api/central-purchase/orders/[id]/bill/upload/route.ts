@@ -7,7 +7,7 @@ import { assertModule, assertAnyWarehouseManagerRole, HttpError } from "@/lib/se
 import { assertCentralPoNotBilled } from "@/lib/server/central-purchase";
 import {
   billDocumentPathname, deletePurchaseDocument, MAX_DOCUMENT_BYTES,
-  signedPurchaseDocumentUrl, uploadPurchaseDocument, validatePurchaseDocument,
+  centralBillFileUrl, uploadPurchaseDocument, validatePurchaseDocument,
 } from "@/lib/server/purchase-documents";
 
 export const runtime = "nodejs";
@@ -73,7 +73,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     assertModule(actor, "PURCHASE_ORDER");
     const po = await loadCentralPo(id);
     if (!po.billBlobPathname) throw new HttpError(404, "No bill file uploaded for this purchase order");
-    const url = await signedPurchaseDocumentUrl(po.billBlobPathname);
-    return json({ url, contentType: po.billContentType, uploadedAt: po.billUploadedAt, expiresInSeconds: 300 });
+    const url = centralBillFileUrl(id);
+    return json({ url, contentType: po.billContentType, uploadedAt: po.billUploadedAt });
   });
 }

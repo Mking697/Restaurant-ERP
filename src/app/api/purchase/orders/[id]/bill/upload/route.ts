@@ -3,7 +3,7 @@ import { requireIdentity } from "@/lib/server/auth";
 import { api, json } from "@/lib/server/http";
 import { assertBranchPurchaseRetired, assertModule, branchScope, HttpError } from "@/lib/server/permissions";
 import { loadPo } from "../../../../_shared";
-import { signedPurchaseDocumentUrl } from "@/lib/server/purchase-documents";
+import { purchaseBillFileUrl } from "@/lib/server/purchase-documents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +27,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const po = await loadPo(db, id);
     branchScope(actor, po.branchId);
     if (!po.billBlobPathname) throw new HttpError(404, "No bill file uploaded for this purchase order");
-    const url = await signedPurchaseDocumentUrl(po.billBlobPathname);
-    return json({ url, contentType: po.billContentType, uploadedAt: po.billUploadedAt, expiresInSeconds: 300 });
+    const url = purchaseBillFileUrl(id);
+    return json({ url, contentType: po.billContentType, uploadedAt: po.billUploadedAt });
   });
 }

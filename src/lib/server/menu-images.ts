@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { del, put } from "@vercel/blob";
+import { deletePublicFile, writePublicFile } from "./local-storage";
 import sharp from "sharp";
 import { HttpError } from "./permissions";
 
 // ---------------------------------------------------------------------------
-// GAP-028: real dish-photo upload for the POS touch-tile picker, to a PUBLIC
-// Vercel Blob store (`restaurant-erp-menu-images`) — unlike purchase/task
-// evidence, a dish photo is a decorative customer-visible asset, not private
-// evidence, so a plain public URL (no signed-URL machinery) is correct here.
+// GAP-028: real dish-photo upload for the POS touch-tile picker, stored on
+// this app's own VPS disk under public/uploads/menu-images/ (see
+// local-storage.ts) — unlike purchase/task evidence, a dish photo is a
+// decorative customer-visible asset, not private evidence, so a plain public
+// URL (Next.js's own static file serving, no auth) is correct here.
 // Same signature+decode validation rigor as branding-input.ts's
 // normalizeLogo() / task-evidence.ts's validateEvidenceImage(), plus the
 // same resize-and-recompress-to-JPEG step as normalizeLogo() so every tile
@@ -54,11 +55,10 @@ export function menuImagePathname(branchId: string, menuItemId: string): string 
 }
 
 export async function uploadMenuImage(pathname: string, buffer: Buffer): Promise<string> {
-  const blob = await put(pathname, buffer, { access: "public", contentType: "image/jpeg", addRandomSuffix: false });
-  return blob.url;
+  return writePublicFile(pathname, buffer);
 }
 
-/** Best-effort cleanup only — accepts either a pathname or a full public URL. */
+/** Best-effort cleanup only — accepts either a pathname or the "/uploads/..." URL. */
 export async function deleteMenuImage(target: string): Promise<void> {
-  try { await del(target); } catch { /* best-effort cleanup only */ }
+  await deletePublicFile(target);
 }

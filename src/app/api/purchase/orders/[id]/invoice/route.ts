@@ -3,7 +3,7 @@ import { requireIdentity } from "@/lib/server/auth";
 import { api, json } from "@/lib/server/http";
 import { assertBranchPurchaseRetired, assertModule } from "@/lib/server/permissions";
 import { readPoInvoice } from "@/lib/server/vendor-invoices";
-import { signedPurchaseDocumentUrl } from "@/lib/server/purchase-documents";
+import { purchaseInvoiceFileUrl } from "@/lib/server/purchase-documents";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,7 +25,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     assertModule(actor, "PURCHASE_ORDER");
     const result = await readPoInvoice(db, actor, id);
     if (!result.invoice) return json(result);
-    const url = result.invoice.blobPathname ? await signedPurchaseDocumentUrl(result.invoice.blobPathname) : null;
+    const url = result.invoice.blobPathname ? purchaseInvoiceFileUrl(id) : null;
     return json({ ...result, documentUrl: url });
   });
 }

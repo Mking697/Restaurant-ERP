@@ -11,9 +11,9 @@ import {
 import {
   computeGeofence,
   deleteEvidencePhoto,
+  evidenceFileUrl,
   evidencePathname,
   parseOptionalCoordinate,
-  signedEvidenceUrl,
   uploadEvidencePhoto,
   validateEvidenceImage,
   MAX_EVIDENCE_BYTES,
@@ -80,8 +80,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   });
 }
 
-// GET: short-lived signed URL to actually view the evidence photo. Never a
-// permanently public URL — the store is private, matching the brief.
+// GET: a stable, session-authenticated URL to view the evidence photo (see
+// the "/file" sub-route, which re-runs this same read check before
+// streaming bytes). Never a permanently public URL — this app's own
+// session cookie is the access gate, not a token/signature scheme.
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   return api(async () => {
     const { id } = await context.params;
@@ -89,13 +91,11 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     await loadInstanceForEvidence(db, actor, id, "read");
     const proof = await getTaskProof(db, id);
     if (!proof) throw new HttpError(404, "No evidence uploaded for this task");
-    const url = await signedEvidenceUrl(proof.photoUrl);
     return json({
-      url,
+      url: evidenceFileUrl(id),
       withinGeofence: proof.withinGeofence,
       distanceFromBranchM: proof.distanceFromBranchM,
       createdAt: proof.createdAt,
-      expiresInSeconds: 300,
     });
   });
 }

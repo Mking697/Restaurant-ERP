@@ -6,7 +6,7 @@ import { createCentralVendorInvoice, readCentralPoInvoice } from "@/lib/server/c
 import { db } from "@/db/client";
 import {
   deletePurchaseDocument, invoiceDocumentPathname, MAX_DOCUMENT_BYTES,
-  signedPurchaseDocumentUrl, uploadPurchaseDocument, validatePurchaseDocument,
+  centralInvoiceFileUrl, uploadPurchaseDocument, validatePurchaseDocument,
 } from "@/lib/server/purchase-documents";
 
 export const runtime = "nodejs";
@@ -66,7 +66,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     assertModule(actor, "PURCHASE_ORDER");
     const result = await readCentralPoInvoice(db, id);
     if (!result.invoice) return json(result);
-    const url = result.invoice.blobPathname ? await signedPurchaseDocumentUrl(result.invoice.blobPathname) : null;
+    const url = result.invoice.blobPathname ? centralInvoiceFileUrl(id) : null;
     return json({ ...result, documentUrl: url });
   });
 }

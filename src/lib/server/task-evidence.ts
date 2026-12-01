@@ -1,17 +1,24 @@
 import { randomUUID } from "node:crypto";
-import { del, put, issueSignedToken, presignUrl } from "@vercel/blob";
+import { deletePrivateFile, writePrivateFile } from "./local-storage";
 import sharp from "sharp";
 import { HttpError } from "./permissions";
 
 // ---------------------------------------------------------------------------
-// EVIDENCE-1: real camera-photo upload to the private Vercel Blob store
-// (`restaurant-erp-evidence`), real GPS geofence computation, and real
-// short-lived signed-URL read access. Same validation-rigor convention as
-// `branding-input.ts`'s `normalizeLogo()` (declared MIME must match the
-// actual magic-byte signature, decode with `sharp` to reject corrupt/
-// decompression-bomb files, bounded size) but WITHOUT recompressing the
-// photo — unlike a branding logo, an evidence photo is the actual record,
-// not a decorative asset, so the original bytes are stored byte-for-byte.
+// EVIDENCE-1: real camera-photo upload, stored on this app's own VPS disk
+// under private-uploads/ (see local-storage.ts) — never served directly by
+// Next.js's static file handling (that only covers public/). Real GPS
+// geofence computation. Read access is gated by this app's own session
+// auth via a dedicated "/file" sub-route on the evidence endpoint (see
+// src/app/api/tasks/instances/[id]/evidence/file/route.ts), which re-runs
+// the SAME loadInstanceForEvidence(...,"read") check the metadata endpoint
+// already does before streaming bytes — replacing Vercel's short-lived
+// signed-URL step with this app's existing cookie-session gate. Same
+// validation-rigor convention as `branding-input.ts`'s `normalizeLogo()`
+// (declared MIME must match the actual magic-byte signature, decode with
+// `sharp` to reject corrupt/decompression-bomb files, bounded size) but
+// WITHOUT recompressing the photo — unlike a branding logo, an evidence
+// photo is the actual record, not a decorative asset, so the original bytes
+// are stored byte-for-byte.
 // ---------------------------------------------------------------------------
 
 export const MAX_EVIDENCE_BYTES = 8 * 1024 * 1024; // 8 MB cap per the brief
@@ -98,18 +105,15 @@ export function evidencePathname(branchId: string, taskInstanceId: string, ext: 
   return `evidence/${branchId}/${taskInstanceId}/${Date.now()}-${randomUUID().slice(0, 8)}.${ext}`;
 }
 
-export async function uploadEvidencePhoto(pathname: string, buffer: Buffer, contentType: string): Promise<string> {
-  const blob = await put(pathname, buffer, { access: "private", contentType, addRandomSuffix: false });
-  return blob.pathname;
+export async function uploadEvidencePhoto(pathname: string, buffer: Buffer, _contentType: string): Promise<string> {
+  return writePrivateFile(pathname, buffer);
 }
 
 export async function deleteEvidencePhoto(pathname: string): Promise<void> {
-  try { await del(pathname); } catch { /* best-effort cleanup only */ }
+  await deletePrivateFile(pathname);
 }
 
-/** Short-lived (5 minute) signed GET URL — never a permanent public URL for this private store. */
-export async function signedEvidenceUrl(pathname: string): Promise<string> {
-  const token = await issueSignedToken({ pathname, operations: ["get"], validUntil: Date.now() + 5 * 60 * 1000 });
-  const { presignedUrl } = await presignUrl(token, { operation: "get", pathname, access: "private", validUntil: Date.now() + 5 * 60 * 1000 });
-  return presignedUrl;
+/** Stable, session-authenticated URL — the evidence "/file" sub-route re-checks read access itself before streaming bytes. */
+export function evidenceFileUrl(taskInstanceId: string): string {
+  return `/api/tasks/instances/${encodeURIComponent(taskInstanceId)}/evidence/file`;
 }
