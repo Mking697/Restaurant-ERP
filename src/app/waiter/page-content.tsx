@@ -48,6 +48,8 @@ function WaiterScreen() {
   const [ordersError, setOrdersError] = React.useState("");
   const [targetOrderId, setTargetOrderId] = React.useState<string>(""); // "" = new table
   const [tableNo, setTableNo] = React.useState("");
+  const [customerName, setCustomerName] = React.useState("");
+  const [customerPhone, setCustomerPhone] = React.useState("");
   const [lines, setLines] = React.useState<{ menuItemId: string; qty: number }[]>([]);
   const [view, setView] = React.useState<"tiles" | "list">("tiles");
   const [busy, setBusy] = React.useState(false);
@@ -92,13 +94,13 @@ function WaiterScreen() {
     setBusy(true); setError("");
     try {
       const isAdd = !!targetOrderId;
-      const payload = attempt.current?.payload ?? (isAdd ? { lines, idempotencyKey: newKey() } : { branchId, channel: "DINE_IN", tableNo: tableNo.trim(), lines, idempotencyKey: newKey() });
+      const payload = attempt.current?.payload ?? (isAdd ? { lines, idempotencyKey: newKey() } : { branchId, channel: "DINE_IN", tableNo: tableNo.trim(), customerName: customerName.trim(), customerPhone: customerPhone.trim(), lines, idempotencyKey: newKey() });
       attempt.current ??= { key: String(payload.idempotencyKey), payload, targetOrderId };
       const url = isAdd ? `/api/pos/orders/${encodeURIComponent(targetOrderId)}/lines` : "/api/pos/orders";
       const data = await requestJson<SendResult>(url, { method: "POST", body: JSON.stringify(payload) });
       attempt.current = null;
       setResult({ order: { orderNumber: data.order.orderNumber, tableNo: isAdd ? openOrders.find(o => o.id === targetOrderId)?.tableNo : tableNo.trim(), status: data.order.status }, tickets: data.tickets, kot: data.kot });
-      setLines([]); setTableNo(""); setTargetOrderId("");
+      setLines([]); setTableNo(""); setTargetOrderId(""); setCustomerName(""); setCustomerPhone("");
       await reloadOpenOrders();
       setBoardRefresh(n => n + 1);
       notify(uiText("Sent to kitchen.", "Kitchen ko bhej diya."));
@@ -139,6 +141,14 @@ function WaiterScreen() {
             <Input value={tableNo} disabled={busy || !!attempt.current} onChange={e => setTableNo(e.target.value)} placeholder="T-12" />
           </label>}
         </div>
+        {!targetOrderId && <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Customer name (optional)", "Customer ka naam (optional)")}</span>
+            <Input value={customerName} disabled={busy || !!attempt.current} onChange={e => setCustomerName(e.target.value)} placeholder={uiText("Rahul")} />
+          </label>
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Customer mobile (optional)", "Customer ka mobile (optional)")}</span>
+            <Input value={customerPhone} disabled={busy || !!attempt.current} onChange={e => setCustomerPhone(e.target.value)} placeholder="712 345 678" />
+          </label>
+        </div>}
         <MenuTilePicker items={menuOptions} lines={lines} setLines={setLines} disabled={busy || !!attempt.current || !menuOptions.length} view={view} onViewChange={setView} />
         {!menuOptions.length && !menuLoading && <p className="text-xs text-muted-foreground">{uiText("No sellable menu items in this branch.", "Is branch mein koi sellable menu item nahi hai.")}</p>}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
