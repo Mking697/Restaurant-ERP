@@ -2,7 +2,12 @@ import { HttpError, type Identity } from "./permissions";
 
 export function lifecycleCapabilities(actor: Pick<Identity, "role" | "moduleAccess">) {
   const owner = actor.role === "SUPER_ADMIN";
-  const canCashier = owner || actor.moduleAccess.includes("POS_CASHIER");
+  // Dec 2026 (Owner-requested Waiter workflow): serving food at the table
+  // is floor work, not a billing action — a Waiter can mark a ticket SERVED
+  // without gaining any payment/settle/close capability (those stay gated
+  // directly to POS_CASHIER in pos-orders.ts/pos-lifecycle.ts, independent
+  // of this flag).
+  const canCashier = owner || actor.moduleAccess.includes("POS_CASHIER") || actor.moduleAccess.includes("POS_WAITER");
   return { canCashier, canPrepare: owner || actor.moduleAccess.includes("POS_KITCHEN"), canCancel: owner || (actor.role === "BRANCH_MANAGER" && canCashier) };
 }
 export function revisionGuard(current: number, expected: unknown) {

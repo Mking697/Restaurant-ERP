@@ -1,0 +1,1 @@
+ALTER TABLE "pos_orders" ADD COLUMN "ready_for_billing" boolean DEFAULT false NOT NULL;

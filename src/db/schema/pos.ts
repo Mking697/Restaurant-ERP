@@ -89,6 +89,13 @@ export const posOrders = pgTable(
     // Fail closed for writers that omit cost capture. Only the POS capture
     // path may explicitly mark a cost complete, including a genuine zero.
     cogsComplete: boolean("cogs_complete").notNull().default(false),
+    // Dec 2026 (Owner-requested Waiter workflow): purely a non-financial
+    // signal from the floor ("this table wants the bill") surfaced to the
+    // Cashier's Tables & Service tab — never read by settlePosOrder/
+    // actPosOrder, so it can never affect billing, payment or stock. Reset
+    // to false the moment the order is actually settled or the service is
+    // closed/cancelled, so a stale flag never lingers on a finished table.
+    readyForBilling: boolean("ready_for_billing").notNull().default(false),
     // GAP-029: the customer-facing takeaway pickup number — distinct from
     // `id` (internal identity) and from any statutory invoice number
     // (pos_documents.number). Empty string means "no pickup token applies

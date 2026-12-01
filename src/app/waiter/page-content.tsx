@@ -14,6 +14,7 @@ import { PwaInstall } from "@/components/pwa-install";
 import { useToast } from "@/components/toast";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { WaiterTableStatusBoard } from "./table-status-board";
 
 interface MenuItemRow { id: string; branchId: string; name: string; price: string; category?: string; isActive: boolean; isSellable: boolean; imageUrl?: string | null; }
 interface OrderRow { id: string; branchId: string; orderNumber: string; channel: string; operatingConcept: "FAST_FOOD" | "CONVENTIONAL"; tableNo: string; status: string; totalAmount: string; createdAt: string; }
@@ -52,6 +53,7 @@ function WaiterScreen() {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [result, setResult] = React.useState<SendResult | null>(null);
+  const [boardRefresh, setBoardRefresh] = React.useState(0);
   const attempt = React.useRef<{ key: string; payload: Record<string, unknown>; targetOrderId: string; hadUnknown?: boolean } | null>(null);
   const mounted = React.useRef(true);
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -98,6 +100,7 @@ function WaiterScreen() {
       setResult({ order: { orderNumber: data.order.orderNumber, tableNo: isAdd ? openOrders.find(o => o.id === targetOrderId)?.tableNo : tableNo.trim(), status: data.order.status }, tickets: data.tickets, kot: data.kot });
       setLines([]); setTableNo(""); setTargetOrderId("");
       await reloadOpenOrders();
+      setBoardRefresh(n => n + 1);
       notify(uiText("Sent to kitchen.", "Kitchen ko bhej diya."));
     } catch (err) {
       if (err instanceof RequestJsonError && err.outcome === "rejected" && !attempt.current?.hadUnknown) attempt.current = null;
@@ -145,6 +148,7 @@ function WaiterScreen() {
       </CardContent></Card>
 
       <p className="text-xs text-muted-foreground">{uiText("Open tables: ", "Khule tables: ")}{ordersLoading ? uiText("loading…", "load ho raha hai…") : openOrders.length}</p>
+      <WaiterTableStatusBoard branchId={branchId} allowed={allowed} refreshToken={boardRefresh} />
     </></ShiftHandoverGate>}
   </AppShell>;
 }

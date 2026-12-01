@@ -5,7 +5,7 @@ import { branches } from "../../db/schema/platform";
 import { posOrders, posOrderAttempts, posProductionTickets } from "../../db/schema/pos";
 import { posDrafts, posLifecycleActions, posLifecycleEvents } from "../../db/schema/pos-lifecycle";
 import type { Executor } from "./auth";
-import { assertModule, branchScope, HttpError, type Identity } from "./permissions";
+import { assertAnyModule, assertModule, branchScope, HttpError, type Identity } from "./permissions";
 import { assertAllowedFields, orderFlow, parsePolicyLines, sameReplayPayload, tableNumber } from "./pos-order-policy";
 import { lifecycleCapabilities, revisionGuard, ticketTransition } from "./pos-lifecycle-policy";
 import { createPosOrder } from "./pos-orders";
@@ -208,7 +208,7 @@ async function orderDTO(tx: Executor, actor: Identity, row: typeof posOrders.$in
   const events = await tx.select().from(posLifecycleEvents).where(and(eq(posLifecycleEvents.targetType, "ORDER"), eq(posLifecycleEvents.targetId, row.id))).orderBy(asc(posLifecycleEvents.revision));
   const attempts = await tx.select().from(posOrderAttempts).where(eq(posOrderAttempts.orderId, row.id)).orderBy(asc(posOrderAttempts.createdAt), asc(posOrderAttempts.id));
   const history = [...attempts.map((attempt, index) => ({ id: attempt.id, action: attempt.action, actorId: attempt.actorId, createdAt: dateString(attempt.createdAt), revision: index + 1 })), ...events.map(safeEvent)];
-  return { id: row.id, branchId: row.branchId, orderNumber: row.orderNumber, tableNo: row.tableNo, channel: row.channel, operatingConcept: row.operatingConcept, status: row.status, totalAmount: row.totalAmount, serviceStatus: row.serviceStatus, revision: row.revision, closedAt: row.closedAt ? dateString(row.closedAt) : null, tickets: await Promise.all(ticketRows.map(ticket => ticketDTO(tx, actor, ticket, row))), history };
+  return { id: row.id, branchId: row.branchId, orderNumber: row.orderNumber, tableNo: row.tableNo, channel: row.channel, operatingConcept: row.operatingConcept, status: row.status, totalAmount: row.totalAmount, serviceStatus: row.serviceStatus, revision: row.revision, closedAt: row.closedAt ? dateString(row.closedAt) : null, readyForBilling: row.readyForBilling, tickets: await Promise.all(ticketRows.map(ticket => ticketDTO(tx, actor, ticket, row))), history };
 }
 export async function actPosOrder(tx: Executor, actor: Identity, id: string, input: Record<string, unknown>) {
   assertModule(actor, "POS_CASHIER");
@@ -230,7 +230,7 @@ export async function actPosOrder(tx: Executor, actor: Identity, id: string, inp
     reason = cancellationReason(input.reason);
   }
   const serviceStatus = action === "CLOSE" ? "CLOSED" : "CANCELLED";
-  const [updated] = await tx.update(posOrders).set({ serviceStatus, revision: row.revision + 1, ...(action === "CLOSE" ? { closedAt: new Date() } : { status: "VOIDED" as const, voidReason: reason!, voidedAt: new Date() }) }).where(and(eq(posOrders.id, id), eq(posOrders.revision, row.revision), eq(posOrders.serviceStatus, "ACTIVE"), eq(posOrders.status, row.status))).returning();
+  const [updated] = await tx.update(posOrders).set({ serviceStatus, revision: row.revision + 1, readyForBilling: false, ...(action === "CLOSE" ? { closedAt: new Date() } : { status: "VOIDED" as const, voidReason: reason!, voidedAt: new Date() }) }).where(and(eq(posOrders.id, id), eq(posOrders.revision, row.revision), eq(posOrders.serviceStatus, "ACTIVE"), eq(posOrders.status, row.status))).returning();
   if (!updated) throw new HttpError(409, "Order changed concurrently");
   if (action === "CANCEL") {
     for (const ticket of tickets.filter(ticket => ticket.status !== "CANCELLED")) {
@@ -245,6 +245,22 @@ export async function actPosOrder(tx: Executor, actor: Identity, id: string, inp
   return result;
 }
 
+// Dec 2026 (Owner-requested Waiter workflow): a lightweight, non-financial
+// "this table wants the bill" flag a Waiter (or Cashier) can raise from
+// their own screen. Deliberately NOT routed through actPosOrder/assertModule
+// POS_CASHIER-only — it never touches revision-guarded billing state, stock,
+// or payment, so POS_WAITER is allowed to call it directly. Naturally
+// idempotent (setting true twice is a no-op), so no replay-key bookkeeping
+// is needed the way money-moving actions require.
+export async function requestPosOrderBilling(tx: Executor, actor: Identity, id: string) {
+  assertAnyModule(actor, ["POS_CASHIER", "POS_WAITER"]);
+  const row = await visibleOrder(tx, actor, id);
+  if (row.serviceStatus !== "ACTIVE") throw new HttpError(409, "Only an active table can be flagged for billing");
+  const [updated] = await tx.update(posOrders).set({ readyForBilling: true }).where(eq(posOrders.id, id)).returning();
+  if (!updated) throw new HttpError(404, "Order not found");
+  return { order: await orderDTO(tx, actor, updated) };
+}
+
 export const POS_LIFECYCLE_LIMIT = 200;
 type ListOptions = { branchId?: unknown; includeClosed?: unknown; includeServed?: unknown; station?: unknown };
 function listScope(actor: Identity, value: unknown) {
@@ -257,7 +273,13 @@ function includeFlag(value: unknown) {
   throw new HttpError(400, "Invalid include flag; use true or false");
 }
 export async function listPosLifecycle(tx: Executor, actor: Identity, options: ListOptions = {}) {
-  assertModule(actor, "POS_CASHIER");
+  // Dec 2026 (Owner-requested Waiter workflow): a Waiter's own dashboard
+  // needs to show real-time table/ticket status and let them mark tickets
+  // served — both read-only visibility and the SERVE action are safe to
+  // extend to POS_WAITER because every actual money-moving mutation
+  // (settlePosOrder, actPosOrder CLOSE/CANCEL) still asserts POS_CASHIER
+  // directly, independent of this list's own access gate.
+  assertAnyModule(actor, ["POS_CASHIER", "POS_WAITER"]);
   const scope = listScope(actor, options.branchId);
   const includeClosed = includeFlag(options.includeClosed);
   const visibility = and(scope ? eq(posOrders.branchId, scope) : undefined, actor.role === "SUPER_ADMIN" ? undefined : eq(posOrders.ownerOnly, false));

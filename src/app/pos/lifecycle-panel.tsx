@@ -9,7 +9,7 @@ type DraftPayload = { channel: string; tableNo?: string; counterNo?: string; cus
 type Draft = { id: string; branchId: string; status: string; revision: number; payload: DraftPayload; orderId: string | null };
 type Event = { id: string; action: string; actorId: string; createdAt: string; revision: number; reason?: string };
 type Ticket = { id: string; branchId: string; status: string; revision: number; ticketNumber: string; allowedActions: string[] };
-type LifecycleOrder = { id: string; branchId: string; orderNumber: string; tableNo: string; channel: string; operatingConcept: string; status: string; serviceStatus: string; revision: number; tickets: Ticket[]; history: Event[] };
+type LifecycleOrder = { id: string; branchId: string; orderNumber: string; tableNo: string; channel: string; operatingConcept: string; status: string; serviceStatus: string; revision: number; readyForBilling?: boolean; tickets: Ticket[]; history: Event[] };
 type LifecycleData = { drafts: Draft[]; orders: LifecycleOrder[]; visibilityScope: "actual" | "access-filtered"; limit: number; truncated: boolean; capabilities: { canCashier: boolean; canCancel: boolean; canPrepare: boolean } };
 export type LifecyclePending = { identity: string; branchId: string; entityId: string; action: string; url: string; method: string; body: string; hadUnknown?: boolean };
 type MenuOption = { id: string; branchId: string; name: string; isActive: boolean; isSellable: boolean };
@@ -189,6 +189,7 @@ export function PosLifecyclePanel(props: Props) {
             <p title={order.operatingConcept} className="text-sm text-muted-foreground">Order {order.orderNumber}{order.channel === "DINE_IN" ? ` · ${channelLabel(order.channel)}` : order.tableNo ? ` · Table ${order.tableNo}` : ""}</p>
           </div>
           <div className="flex gap-2">
+            {order.readyForBilling && <span className="rounded-full bg-primary/15 px-3 py-1 text-xs font-semibold text-primary animate-pulse">Ready for billing</span>}
             <span title={order.status} className={`rounded-full px-3 py-1 text-xs font-semibold ${paidLabel === "Paid" ? "bg-emerald-100 text-emerald-800" : paidLabel === "Cancelled" ? "bg-destructive/10 text-destructive" : "bg-amber-100 text-amber-800"}`}>{paidLabel}</span>
             <span title={order.serviceStatus} className={`rounded-full px-3 py-1 text-xs font-semibold ${serviceLabel === "In service" ? "bg-sky-100 text-sky-800" : "bg-muted text-muted-foreground"}`}>{serviceLabel}</span>
           </div>
