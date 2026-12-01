@@ -18,7 +18,7 @@ const PIPELINE_STEPS = [
   { label: "Receive" }, { label: "Quality" }, { label: "Invoice" }, { label: "Payment" },
 ];
 
-interface Vendor { id: string; name: string }
+interface Vendor { id: string; name: string; phoneE164: string; status: "DRAFT" | "APPROVED" | "SUSPENDED"; scope: "CENTRAL" | "STORE" }
 interface Material { id: string; name: string; unit: string }
 interface LineInput { rawMaterialId: string; qty: string; rate: string }
 interface RequestRow { id: string; warehouseId: string; requestedBy: string; vendor: string; vendorId: string; linesJson: LineInput[]; valueTsh: string; status: string; createdAt: string }
@@ -53,6 +53,18 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
   const [vendorId, setVendorId] = React.useState("");
   const [lines, setLines] = React.useState<LineInput[]>([{ rawMaterialId: "", qty: "", rate: "" }]);
 
+  // Dec 2026 UI-audit follow-up: vendor onboarding had NO frontend at all
+  // after the Branch's old vendor-management UI was retired — the backend
+  // (POST /api/purchase/vendors, restricted to Central/Base Kitchen/Owner)
+  // was reachable only via a raw API call. A new vendor still starts as
+  // DRAFT and needs a separate Owner approval before it's usable for
+  // purchasing (see assertCentralVendorEligible) — both actions live here.
+  const [vendorFormOpen, setVendorFormOpen] = React.useState(false);
+  const [newVendorName, setNewVendorName] = React.useState("");
+  const [newVendorPhone, setNewVendorPhone] = React.useState("");
+  const [vendorBusy, setVendorBusy] = React.useState(false);
+  const [approveBusyId, setApproveBusyId] = React.useState("");
+
   React.useEffect(() => { if (!warehouseId && warehouses[0]) setWarehouseId(warehouses[0].id); }, [warehouses, warehouseId]);
 
   const load = React.useCallback(async () => {
@@ -76,6 +88,29 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
   const addLine = () => setLines((prev) => [...prev, { rawMaterialId: "", qty: "", rate: "" }]);
   const updateLine = (i: number, patch: Partial<LineInput>) => setLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
   const removeLine = (i: number) => setLines((prev) => prev.filter((_, idx) => idx !== i));
+
+  async function createVendor(e: React.FormEvent) {
+    e.preventDefault(); if (vendorBusy || !newVendorName.trim() || !newVendorPhone.trim()) return;
+    setVendorBusy(true); setError("");
+    try {
+      await requestJson("/api/purchase/vendors", { method: "POST", body: JSON.stringify({ name: newVendorName.trim(), phoneE164: newVendorPhone.trim(), scope: "CENTRAL" }) });
+      notify(isOwner ? uiText("Vendor added — approve it below before using it.", "Vendor add ho gaya — use karne se pehle neeche approve karein.") : uiText("Vendor added as DRAFT — ask the Owner to approve it before using it.", "Vendor DRAFT me add hua — use karne se pehle Owner se approve karwayein."));
+      setNewVendorName(""); setNewVendorPhone(""); setVendorFormOpen(false);
+      await load();
+    } catch (err) { const msg = err instanceof Error ? err.message : "Could not add vendor"; setError(msg); notifyError(msg); }
+    finally { setVendorBusy(false); }
+  }
+
+  async function approveVendor(id: string) {
+    if (approveBusyId) return;
+    setApproveBusyId(id); setError("");
+    try {
+      await requestJson(`/api/purchase/vendors/${id}/approve`, { method: "POST", body: JSON.stringify({}) });
+      notify(uiText("Vendor approved — usable for purchasing now.", "Vendor approve ho gaya — ab purchasing ke liye use ho sakta hai."));
+      await load();
+    } catch (err) { const msg = err instanceof Error ? err.message : "Could not approve vendor"; setError(msg); notifyError(msg); }
+    finally { setApproveBusyId(""); }
+  }
 
   async function submitRequest(e: React.FormEvent) {
     e.preventDefault(); if (busy || !warehouseId || !vendorId) return;
@@ -169,12 +204,32 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
 
     <Card>
+      <CardHeader><CardTitle>{uiText("0. Vendors")}</CardTitle></CardHeader>
+      <CardContent className="space-y-3">
+        <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Phone")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
+          {vendors.map((v) => <TableRow key={v.id}>
+            <TableCell>{v.name}</TableCell><TableCell>{v.phoneE164}</TableCell>
+            <TableCell><Badge variant={v.status === "APPROVED" ? "success" : v.status === "SUSPENDED" ? "destructive" : "warning"}>{v.status}</Badge></TableCell>
+            <TableCell>{v.status === "DRAFT" && isOwner && <Button size="sm" disabled={!!approveBusyId} onClick={() => approveVendor(v.id)}>{approveBusyId === v.id ? uiText("Approving…") : uiText("Approve")}</Button>}</TableCell>
+          </TableRow>)}
+        </TableBody></Table>
+        {!vendors.length && <p className="text-sm text-muted-foreground">{uiText("No vendors yet — add one below.", "Abhi koi vendor nahi — neeche ek add karein.")}</p>}
+        {vendorFormOpen ? <form onSubmit={createVendor}><fieldset disabled={vendorBusy} className="flex flex-wrap items-end gap-2 rounded-lg border p-3">
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Vendor name")}</span><Input required value={newVendorName} onChange={(e) => setNewVendorName(e.target.value)} /></label>
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Phone (e.g. +255XXXXXXXXX)")}</span><Input required value={newVendorPhone} onChange={(e) => setNewVendorPhone(e.target.value)} /></label>
+          <Button type="submit" disabled={vendorBusy}>{vendorBusy ? uiText("Adding…") : uiText("Add Vendor")}</Button>
+          <Button type="button" variant="outline" onClick={() => setVendorFormOpen(false)}>{uiText("Cancel")}</Button>
+        </fieldset></form> : <Button type="button" variant="outline" size="sm" onClick={() => setVendorFormOpen(true)}>{uiText("+ Add Vendor")}</Button>}
+      </CardContent>
+    </Card>
+
+    <Card>
       <CardHeader><CardTitle>{uiText(`1. Raise a ${warehouseTypeLabel ?? "Central"} Purchase Request`)}</CardTitle></CardHeader>
       <CardContent>
         <p className="mb-3 text-sm text-muted-foreground">{uiText("Above the Owner's indent value threshold, this needs Owner approval before a Purchase Order can be created. Below threshold, it auto-approves.")}</p>
         <form onSubmit={submitRequest}><fieldset disabled={busy} className="space-y-3">
           <label className="block max-w-sm space-y-1 text-xs font-medium"><span>{uiText("Vendor")}</span>
-            <Select required value={vendorId} onChange={(e) => setVendorId(e.target.value)}><option value="">{uiText("Select vendor")}</option>{vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</Select>
+            <Select required value={vendorId} onChange={(e) => setVendorId(e.target.value)}><option value="">{uiText("Select vendor")}</option>{vendors.filter((v) => v.status === "APPROVED").map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</Select>
           </label>
           {lines.map((line, i) => <div key={i} className="grid grid-cols-[2fr_1fr_1fr_auto] gap-2">
             <Select required value={line.rawMaterialId} onChange={(e) => updateLine(i, { rawMaterialId: e.target.value })}><option value="">{uiText("Material")}</option>{materials.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select>
