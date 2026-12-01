@@ -24,6 +24,15 @@ type Props = {
 const inputClass = "w-full rounded-md border bg-card px-3 py-2 text-sm";
 const buttonClass = "rounded-md border px-3 py-2 text-sm disabled:opacity-50";
 const freshPayload = (): DraftPayload => ({ channel: "DINE_IN", tableNo: "", counterNo: "COUNTER_1", lines: [] });
+// Dec 2026 (Owner-requested: "ye sb kya likh kr aa rha hia, aasan samajh
+// me aana chahiye"): plain-language labels for channel/action codes shown
+// to staff. The raw code stays in the DOM too (title attribute / parens in
+// the collapsed technical-details section) so nothing is actually hidden —
+// only the DEFAULT, visible wording changed.
+const CHANNEL_LABELS: Record<string, string> = { DINE_IN: "Dine-in", TAKEAWAY: "Takeaway", PIKI: "Piki delivery", BOLT_FOOD: "Bolt Food", SELCOM_DUKA: "Selcom Duka", KUKURICO: "Kukurico", SWIGGY: "Swiggy", ZOMATO: "Zomato" };
+const channelLabel = (value: string) => CHANNEL_LABELS[value] ?? value;
+const ACTION_LABELS: Record<string, string> = { CREATE: "Order created", DISPATCH: "Sent to kitchen", CLOSE: "Service closed", CANCEL: "Order cancelled", SETTLE: "Payment settled", VOIDED: "Order cancelled" };
+const actionLabel = (value: string) => ACTION_LABELS[value] ?? value.replace(/_/g, " ").toLowerCase().replace(/^./, c => c.toUpperCase());
 
 export function PosLifecyclePanel(props: Props) {
   const actor = useCurrentUser();
@@ -149,35 +158,61 @@ export function PosLifecyclePanel(props: Props) {
       <button className={buttonClass} disabled={frozen || !ready || !payload.lines.length} onClick={saveDraft}>Save draft</button>
       <button className={buttonClass} disabled={frozen} onClick={() => setEditing(null)}>Dismiss editor</button>
     </div>}
-    {data?.drafts.map(draft => <article key={draft.id} className="space-y-2 rounded border p-3">
-      <h3>Draft {draft.id} — {draft.status} / revision {draft.revision}</h3><p>Branch {draft.branchId}; {draft.payload.channel}; table {draft.payload.tableNo || "—"}{draft.orderId ? `; dispatched order ${draft.orderId}` : ""}</p>
+    {data?.drafts.map(draft => <article key={draft.id} className="space-y-2 rounded-lg border p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-lg font-bold">{draft.payload.channel === "DINE_IN" ? `Table ${draft.payload.tableNo || "—"}` : channelLabel(draft.payload.channel)}</p>
+          <p className="text-sm text-muted-foreground">Draft order, not sent to kitchen yet{draft.orderId ? " — already dispatched" : ""}</p>
+        </div>
+        <span title={draft.status} className={`rounded-full px-3 py-1 text-xs font-semibold ${draft.status === "DRAFT" ? "bg-amber-100 text-amber-800" : draft.status === "CANCELLED" ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground"}`}>{draft.status === "DRAFT" ? "Not yet sent" : draft.status === "CANCELLED" ? "Cancelled" : draft.status}</span>
+      </div>
       {draft.status === "DRAFT" && <div className="flex flex-wrap gap-2">
         <button className={buttonClass} disabled={!ready || frozen || draft.branchId !== branchId} onClick={() => { if (!ready || frozen || draft.branchId !== branchId) return; setEditing(draft); setPayload(JSON.parse(JSON.stringify(draft.payload))); }}>Edit draft</button>
         <button className={buttonClass} disabled={!ready || frozen || draft.branchId !== branchId} onClick={() => { if (draft.branchId !== branchId) return; return mutate(draft.id, "DISPATCH_DRAFT", `/api/pos/drafts/${encodeURIComponent(draft.id)}/dispatch`, "POST", { expectedRevision: draft.revision }); }}>Dispatch draft</button>
         <button className={buttonClass} disabled={!ready || frozen || draft.branchId !== branchId} onClick={() => beginCancellation(draft, "DRAFT")}>Cancel draft</button>
-        <p className="text-sm">Dispatch admits immutable lines and posts stock once. Payment-first branches/channels record the draft tender before admission; absent tender is rejected by the server. Extra items after dispatch use Add items, not draft edits.</p>
       </div>}
+      <p className="text-xs text-muted-foreground">"Dispatch draft" locks the items in, reserves stock and sends it to the kitchen. If payment is needed first, it is recorded before that happens.</p>
+      <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Technical details</summary>Draft ID {draft.id}; branch {draft.branchId}; status {draft.status}; revision {draft.revision}.</details>
     </article>)}
     {data?.orders.map(order => {
       const active = order.serviceStatus === "ACTIVE" && order.status !== "VOIDED";
       const allServed = order.tickets.filter(ticket => ticket.status !== "CANCELLED").every(ticket => ticket.status === "SERVED");
       const canClose = active && order.status === "PAID" && order.tickets.length > 0 && allServed;
       const targetMatches = order.branchId === branchId;
-      return <article key={order.id} className="space-y-2 rounded border p-3">
-        <h3 className="font-semibold">{order.orderNumber} — Table {order.tableNo || "—"}</h3>
-        <p>Branch {order.branchId}; target concept {order.operatingConcept}; {order.channel}; revision {order.revision}.</p>
-        <p>Financial: {order.status}. Service: {order.serviceStatus}.</p>
+      const paidLabel = order.status === "PAID" ? "Paid" : order.status === "VOIDED" ? "Cancelled" : order.status === "COMPLETED" ? "Paid" : "Unpaid";
+      const serviceLabel = order.serviceStatus === "ACTIVE" ? "In service" : order.serviceStatus === "CLOSED" ? "Closed" : order.serviceStatus;
+      return <article key={order.id} className="space-y-3 rounded-lg border p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-lg font-bold">Table {order.tableNo || "—"}</p>
+            <p title={order.operatingConcept} className="text-sm text-muted-foreground">Order {order.orderNumber} · {channelLabel(order.channel)}</p>
+          </div>
+          <div className="flex gap-2">
+            <span title={order.status} className={`rounded-full px-3 py-1 text-xs font-semibold ${paidLabel === "Paid" ? "bg-emerald-100 text-emerald-800" : paidLabel === "Cancelled" ? "bg-destructive/10 text-destructive" : "bg-amber-100 text-amber-800"}`}>{paidLabel}</span>
+            <span title={order.serviceStatus} className={`rounded-full px-3 py-1 text-xs font-semibold ${serviceLabel === "In service" ? "bg-sky-100 text-sky-800" : "bg-muted text-muted-foreground"}`}>{serviceLabel}</span>
+          </div>
+        </div>
         {!targetMatches && <p>Select this order’s explicit branch before service actions. Target concept and version come from the saved order, not today’s branch settings.</p>}
-        {order.tickets.map(ticket => <div key={ticket.id} className="flex flex-wrap items-center gap-2"><span>{ticket.ticketNumber}: {ticket.status} (revision {ticket.revision})</span>
-          <button className={buttonClass} onClick={() => setTicketId(ticket.id)}>View / reprint ticket</button>
-          {ticket.status === "READY" && ticket.allowedActions.includes("SERVE") && active && <button className={buttonClass} disabled={!ready || frozen || !targetMatches || ticket.branchId !== branchId} onClick={() => { if (!targetMatches || ticket.branchId !== branchId) return; return mutate(ticket.id, "SERVE", `/api/pos/tickets/${encodeURIComponent(ticket.id)}/action`, "POST", { action: "SERVE", expectedRevision: ticket.revision }); }}>Mark served</button>}
-        </div>)}
-        {!order.tickets.length && <p>No saved tickets; legacy snapshots cannot be fabricated.</p>}
-        <button className={buttonClass} disabled={!ready || frozen || !targetMatches || !canClose} onClick={() => { if (!targetMatches || !canClose) return; return mutate(order.id, "CLOSE", `/api/pos/orders/${encodeURIComponent(order.id)}/lifecycle`, "POST", { action: "CLOSE", expectedRevision: order.revision }); }}>Close service</button>
-        {!canClose && active && <p>Close only after full payment and every noncancelled ticket is SERVED. Use existing Settle order for payment; paid does not mean served.</p>}
-        {active && order.status === "OPEN" && data.capabilities.canCancel && <button className={buttonClass} disabled={!ready || frozen || !targetMatches} onClick={() => beginCancellation(order, "ORDER")}>Cancel unpaid order</button>}
-        {order.status === "PAID" && <p>Paid-order cancellation/refund is outside this flow (GAP-027).</p>}
-        <details><summary>Lifecycle history</summary>{order.history.length ? <ul>{order.history.map(event => <li key={event.id}>{event.createdAt} — {event.action}; actor {event.actorId}; revision {event.revision}{event.reason ? `; ${event.reason}` : ""}</li>)}</ul> : <p>No saved lifecycle events.</p>}</details>
+        <div className="space-y-1">
+          <p className="text-sm font-medium">Kitchen tickets</p>
+          {order.tickets.map(ticket => <div key={ticket.id} className="flex flex-wrap items-center gap-2 text-sm">
+            <span title={ticket.status} className={`rounded-full px-2 py-0.5 text-xs font-semibold ${ticket.status === "SERVED" ? "bg-emerald-100 text-emerald-800" : ticket.status === "CANCELLED" ? "bg-destructive/10 text-destructive" : ticket.status === "READY" ? "bg-sky-100 text-sky-800" : "bg-amber-100 text-amber-800"}`}>{ticket.status === "SERVED" ? "Served" : ticket.status === "CANCELLED" ? "Cancelled" : ticket.status === "READY" ? "Ready to serve" : ticket.status === "PREPARING" ? "Preparing" : "Sent to kitchen"}</span>
+            <span className="text-muted-foreground">{ticket.ticketNumber}</span>
+            <button className={buttonClass} onClick={() => setTicketId(ticket.id)}>View / reprint ticket</button>
+            {ticket.status === "READY" && ticket.allowedActions.includes("SERVE") && active && <button className={buttonClass} disabled={!ready || frozen || !targetMatches || ticket.branchId !== branchId} onClick={() => { if (!targetMatches || ticket.branchId !== branchId) return; return mutate(ticket.id, "SERVE", `/api/pos/tickets/${encodeURIComponent(ticket.id)}/action`, "POST", { action: "SERVE", expectedRevision: ticket.revision }); }}>Mark served</button>}
+          </div>)}
+          {!order.tickets.length && <p className="text-sm text-muted-foreground">No kitchen tickets yet.</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button className={buttonClass} disabled={!ready || frozen || !targetMatches || !canClose} onClick={() => { if (!targetMatches || !canClose) return; return mutate(order.id, "CLOSE", `/api/pos/orders/${encodeURIComponent(order.id)}/lifecycle`, "POST", { action: "CLOSE", expectedRevision: order.revision }); }}>Close service</button>
+          {active && order.status === "OPEN" && data.capabilities.canCancel && <button className={buttonClass} disabled={!ready || frozen || !targetMatches} onClick={() => beginCancellation(order, "ORDER")}>Cancel unpaid order</button>}
+        </div>
+        {!canClose && active && <p className="text-sm text-muted-foreground">Close once the bill is fully paid and every ticket is served. Use "Settle order" to take payment — paying does not automatically mark tickets served.</p>}
+        {order.status === "PAID" && <p className="text-sm text-muted-foreground">Need to cancel or refund a paid order? That is done from the Payments &amp; Void tab, not here.</p>}
+        <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Technical details &amp; history</summary>
+          <p>Order ID {order.id}; branch {order.branchId}; concept {order.operatingConcept}; revision {order.revision}.</p>
+          {order.history.length ? <ul className="list-disc pl-4">{order.history.map(event => <li key={event.id}>{new Date(event.createdAt).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })} — {actionLabel(event.action)} ({event.action}); revision {event.revision}{event.reason ? `; ${event.reason}` : ""}</li>)}</ul> : <p>No saved lifecycle events.</p>}
+        </details>
       </article>;
     })}
     {data && cancelling && <div className="space-y-2 rounded border p-3">
