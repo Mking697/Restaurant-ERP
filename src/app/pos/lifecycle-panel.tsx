@@ -158,7 +158,8 @@ export function PosLifecyclePanel(props: Props) {
       <button className={buttonClass} disabled={frozen || !ready || !payload.lines.length} onClick={saveDraft}>Save draft</button>
       <button className={buttonClass} disabled={frozen} onClick={() => setEditing(null)}>Dismiss editor</button>
     </div>}
-    {data?.drafts.map(draft => <article key={draft.id} className="space-y-2 rounded-lg border p-4">
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+    {data?.drafts.map(draft => <article key={draft.id} className="space-y-2 rounded-xl border bg-card p-4 shadow-sm shadow-black/5 transition-shadow hover:shadow-md hover:shadow-black/10">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-lg font-bold">{draft.payload.channel === "DINE_IN" ? `Table ${draft.payload.tableNo || "—"}` : channelLabel(draft.payload.channel)}</p>
@@ -181,11 +182,11 @@ export function PosLifecyclePanel(props: Props) {
       const targetMatches = order.branchId === branchId;
       const paidLabel = order.status === "PAID" ? "Paid" : order.status === "VOIDED" ? "Cancelled" : order.status === "COMPLETED" ? "Paid" : "Unpaid";
       const serviceLabel = order.serviceStatus === "ACTIVE" ? "In service" : order.serviceStatus === "CLOSED" ? "Closed" : order.serviceStatus;
-      return <article key={order.id} className="space-y-3 rounded-lg border p-4">
+      return <article key={order.id} className="space-y-3 rounded-xl border bg-card p-4 shadow-sm shadow-black/5 transition-shadow hover:shadow-md hover:shadow-black/10">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="text-lg font-bold">Table {order.tableNo || "—"}</p>
-            <p title={order.operatingConcept} className="text-sm text-muted-foreground">Order {order.orderNumber} · {channelLabel(order.channel)}</p>
+            <p className="text-lg font-bold">{order.channel === "DINE_IN" ? `Table ${order.tableNo || "—"}` : channelLabel(order.channel)}</p>
+            <p title={order.operatingConcept} className="text-sm text-muted-foreground">Order {order.orderNumber}{order.channel === "DINE_IN" ? ` · ${channelLabel(order.channel)}` : order.tableNo ? ` · Table ${order.tableNo}` : ""}</p>
           </div>
           <div className="flex gap-2">
             <span title={order.status} className={`rounded-full px-3 py-1 text-xs font-semibold ${paidLabel === "Paid" ? "bg-emerald-100 text-emerald-800" : paidLabel === "Cancelled" ? "bg-destructive/10 text-destructive" : "bg-amber-100 text-amber-800"}`}>{paidLabel}</span>
@@ -215,6 +216,7 @@ export function PosLifecyclePanel(props: Props) {
         </details>
       </article>;
     })}
+    </div>
     {data && cancelling && <div className="space-y-2 rounded border p-3">
       <h3>Cancel {cancelling.kind.toLowerCase()} {cancelling.id} / revision {cancelling.revision}</h3>
       <p role="alert">{cancelling.kind === "ORDER" ? "This preserves original lines, amounts, costs and history, cancels tickets and marks the unpaid order VOIDED/CANCELLED: no restock and no automatic refund." : "Cancel only this persisted draft. No stock, COGS, revenue, tickets or receipts were posted."}</p>
