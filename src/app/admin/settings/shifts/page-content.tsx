@@ -134,8 +134,10 @@ function ScopedShiftsSettings() {
             <CardContent className="space-y-3">
               {loading ? <p role="status">{t("Loading…", "Load ho raha hai…")}</p> : error ? null : run ? (
                 <>
-                  <p className="text-sm">{t("Open run:", "Open run:")} <strong>{run.label}</strong> <Badge variant="success">{run.status}</Badge></p>
-                  <p className="text-xs text-muted-foreground">{t("Started:", "Shuru hua:")} {new Date(run.startedAt).toLocaleString("en-GB", { timeZone: "Africa/Dar_es_Salaam" })}</p>
+                  <div className="rounded-lg border border-success/30 bg-success/5 p-3">
+                    <p className="text-sm">{t("Open run:", "Open run:")} <strong>{run.label}</strong> <Badge variant="success">{run.status}</Badge></p>
+                    <p className="text-xs text-muted-foreground">{t("Started:", "Shuru hua:")} {new Date(run.startedAt).toLocaleString("en-GB", { timeZone: "Africa/Dar_es_Salaam" })}</p>
+                  </div>
                   <ShiftReminder run={run} definition={shifts.find((shift) => shift.id === run.shiftDefinitionId)} />
                   {pendingHandover && <p className="text-sm text-destructive">{t("A handover into this run is still PENDING acceptance on the POS/Cash Drop page.", "Is run ka handover abhi PENDING hai — POS/Cash Drop page par accept karna hoga.")}</p>}
                 </>

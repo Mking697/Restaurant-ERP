@@ -137,7 +137,7 @@ export default function WhatsAppSettingsPage() {
         </CardHeader>
         <CardContent className="space-y-3">
           {TRIGGER_LABELS.map(({ key, label, help }) => (
-            <label key={key} className="flex items-start gap-2 rounded-md border border-input p-2">
+            <label key={key} className={`flex items-start gap-2 rounded-md border p-2 transition-colors ${triggers[key] !== false ? "border-success/30 bg-success/5" : "border-input"}`}>
               <input
                 type="checkbox"
                 className="mt-0.5"

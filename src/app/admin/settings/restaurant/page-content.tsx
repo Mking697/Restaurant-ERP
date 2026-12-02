@@ -21,6 +21,6 @@ export default function PageContent({initial}: {initial: Branding}) {
  }
  return <AppShell activeHref="/admin/settings/restaurant"><h1 className="text-2xl font-semibold">{t("Restaurant Settings", "Restaurant ki Settings")}</h1><p className="mt-2 text-sm text-muted-foreground">{t("Owner only. This name and logo appear for all branches, on sign-in and in the browser tab.", "Sirf Owner. Yeh naam aur logo saari branches, login aur browser tab par dikhenge.")}</p>
  <form onSubmit={submit} className="mt-6 max-w-lg space-y-4 rounded-xl border bg-card p-5"><BrandingFields name={name} onName={setName} logoUrl={saved.logoUrl} logo={logo} onLogo={setLogo} onBusy={setReading} disabled={busy}/>
- {error && <p role="alert" className="text-sm text-destructive">{translateError(error)}</p>}{success && <p role="status" className="text-sm">{t("Restaurant branding saved.", "Restaurant ka naam aur logo save ho gaye.")}</p>}
+ {error && <p role="alert" className="text-sm text-destructive">{translateError(error)}</p>}{success && <p role="status" className="rounded-md bg-success/10 px-3 py-2 text-sm text-success">{t("Restaurant branding saved.", "Restaurant ka naam aur logo save ho gaye.")}</p>}
  <button disabled={busy || reading} className="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">{busy ? t("Saving…", "Save ho raha hai…") : t("Save restaurant", "Restaurant save karein")}</button></form></AppShell>;
 }

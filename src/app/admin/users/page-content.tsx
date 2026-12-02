@@ -61,6 +61,9 @@ const MODULE_LABELS: Record<ModuleKey, string> = {
   SHIFT_MANAGEMENT: "Cash shift windows & handover",
 };
 const inputClass = "w-full rounded-md border border-input bg-card px-3 py-2 text-sm";
+function statusPill(label: string, active: boolean) {
+  return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${active ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"}`}>{label}</span>;
+}
 export default function UsersAdminPage() {
   const uiText = useUiCopy();
   const { t } = useTranslation();
@@ -115,7 +118,7 @@ export default function UsersAdminPage() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <Card className="min-w-0"><CardContent className="pt-5">
           {loading ? <TableSkeleton cols={7} /> : <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{t("Email", "Email")}</TableHead><TableHead>{uiText("Role")}</TableHead><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Grants")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead>{uiText("Action")}</TableHead></TableRow></TableHeader><TableBody>
-            {(loadedScope === scopeKey ? users : []).map(user => <TableRow key={user.id}><TableCell>{user.name}</TableCell><TableCell>{user.email}</TableCell><TableCell>{ROLE_LABELS[user.role] ?? user.role.replace(/_/g, " ")}</TableCell><TableCell>{branches.find(branch => branch.id === user.branchId)?.name ?? (user.branchId ? uiText("Own branch") : uiText("HQ"))}</TableCell><TableCell>{user.moduleAccess.length}</TableCell><TableCell>{user.status}</TableCell><TableCell><Button size="sm" variant="ghost" disabled={!canEdit(user) || busy} onClick={() => open(user)}>{uiText("Edit")}</Button></TableCell></TableRow>)}
+            {(loadedScope === scopeKey ? users : []).map(user => <TableRow key={user.id}><TableCell>{user.name}</TableCell><TableCell>{user.email}</TableCell><TableCell>{ROLE_LABELS[user.role] ?? user.role.replace(/_/g, " ")}</TableCell><TableCell>{branches.find(branch => branch.id === user.branchId)?.name ?? (user.branchId ? uiText("Own branch") : uiText("HQ"))}</TableCell><TableCell>{user.moduleAccess.length}</TableCell><TableCell>{statusPill(user.status, user.status === "Active")}</TableCell><TableCell><Button size="sm" variant="ghost" disabled={!canEdit(user) || busy} onClick={() => open(user)}>{uiText("Edit")}</Button></TableCell></TableRow>)}
           </TableBody></Table>}
           {!loading && !error && !users.length && <p>{uiText("No users in this scope.")}</p>}
         </CardContent></Card>

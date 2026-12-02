@@ -54,7 +54,7 @@ export default function BusinessPolicySettingsPage() {
       />
 
       {!allowed ? <p role="alert">{uiText("Owner access required.")}</p> : loadedScope !== scope ? <p role="status">{uiText(error || "Loading policy…")}</p> : <fieldset disabled={status === "loading"}>
-      <Card className="max-w-xl">
+      <Card className="max-w-xl border-l-4 border-l-primary/60">
         <CardHeader>
           <CardTitle>{uiText("Indent HO-approval value threshold", "Indent HO-approval value threshold")}</CardTitle>
           <CardDescription>
