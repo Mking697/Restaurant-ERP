@@ -325,7 +325,7 @@ export default function WarehousePage() {
       </div>
       <Card><CardContent className="pt-5">
         {loading ? <TableSkeleton cols={7} /> : <Table><TableHeader><TableRow><TableHead>{uiText("Material")}</TableHead><TableHead>{uiText("From")}</TableHead><TableHead>{uiText("To")}</TableHead><TableHead>{uiText("Dispatched")}</TableHead><TableHead>{uiText("Received")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
-          {list.map((t) => <TableRow key={t.id}>
+          {list.map((t) => <TableRow key={t.id} className={t.status === "DISPATCHED" ? "border-l-2 border-l-warning" : t.status === "CANCELLED" ? "border-l-2 border-l-destructive" : "border-l-2 border-l-success"}>
             <TableCell>{materialLabel(t.rawMaterialId)}</TableCell>
             <TableCell>{warehouseLabel(t.fromWarehouseId)}</TableCell>
             <TableCell>{warehouseLabel(t.toWarehouseId)}</TableCell>

@@ -176,7 +176,7 @@ export default function MenuWorkspace() {
           <Button size="sm" variant="outline" disabled={explodeBusy || !recipe.length} onClick={explode}>{explodeBusy ? uiText("Checking…", "Check ho raha hai…") : uiText("Preview stock & cost", "Stock & cost dekhein")}</Button>
         </div>
         {explodeResult && <div className="space-y-3">
-          <div className="rounded-md border p-3 text-sm space-y-2">
+          <div className="rounded-md border border-primary/20 bg-primary/5 p-3 text-sm space-y-2">
             <p className="font-medium">{uiText("Theoretical raw requirement (costing only):", "Theoretical raw requirement (sirf costing ke liye):")}</p>
             <ul className="list-disc pl-5">{explodeResult.requirements.map(req => <li key={req.rawMaterialId}>{req.name}: {req.qty} {req.unit}{!req.rateAvailable && <span className="text-destructive"> ({uiText("no vendor rate", "vendor rate nahi hai")})</span>}</li>)}</ul>
             <p>{uiText("Estimated cost:", "Andaazan cost:")} {explodeResult.estimatedCost !== null ? `TSh ${explodeResult.estimatedCost}` : uiText("unavailable", "available nahi")}

@@ -226,9 +226,9 @@ function ScopedCashDrop() {
                     <label htmlFor="coins-inr" className="text-sm font-medium">{uiText("Coins (TSh)")}</label>
                     <input id="coins-inr" type="number" min={0} step="0.01" value={coins} onChange={(e) => setCoins(Math.max(0, Number(e.target.value) || 0))} inputMode="decimal" disabled={!canWrite} className="w-28 min-w-0 rounded-md border border-input bg-card px-3 py-1.5 text-right text-base sm:text-sm" />
                   </div>
-                  <div className="flex items-center justify-between rounded-lg bg-muted p-3">
+                  <div className="flex items-center justify-between rounded-lg border border-primary/25 bg-primary/5 p-3">
                     <span className="text-sm font-medium">{uiText("Counted total")}</span>
-                    <span className="text-lg font-semibold">{formatInr(countedCashInr)}</span>
+                    <span className="font-mono text-lg font-bold text-primary">{formatInr(countedCashInr)}</span>
                   </div>
                   <Button className="w-full" disabled={!canWrite} onClick={endShift}>{busy ? uiText("Ending Shift…") : uiText(" End Shift & Handover ", " Shift End aur Handover Karo ")}</Button>
                   {canRecordOpeningFloat && <div className="space-y-2 rounded-md border p-3">

@@ -173,7 +173,7 @@ function VatSummaryPanel({ selectedBranchId }: { selectedBranchId: string }) {
             <TableCell>{formatCurrency(r.vatAmount)}</TableCell>
             <TableCell className="font-medium">{formatCurrency(r.totalValue)}</TableCell>
           </TableRow>)}
-          {data.rows.length > 0 && <TableRow className="font-semibold"><TableCell colSpan={3}>{t("Grand Total", "Grand Total")}</TableCell><TableCell>{formatCurrency(data.grandTaxableValue)}</TableCell><TableCell>{formatCurrency(data.grandTotalTax)}</TableCell><TableCell>{formatCurrency(data.grandTotalValue)}</TableCell></TableRow>}
+          {data.rows.length > 0 && <TableRow className="bg-primary/5 font-semibold"><TableCell colSpan={3}>{t("Grand Total", "Grand Total")}</TableCell><TableCell>{formatCurrency(data.grandTaxableValue)}</TableCell><TableCell>{formatCurrency(data.grandTotalTax)}</TableCell><TableCell>{formatCurrency(data.grandTotalValue)}</TableCell></TableRow>}
         </TableBody></Table>
         {!data.rows.length && <p>{t("No orders in this date range/scope.", "Is date range/scope mein koi orders nahi hain.")}</p>}
           </CardContent></Card>
@@ -224,7 +224,7 @@ function VatSummaryPanel({ selectedBranchId }: { selectedBranchId: string }) {
         {error && <p role="alert" className="text-destructive">{t(error)}</p>}
 
         {data && <>
-          <div className="grid gap-2 sm:grid-cols-3"><p>{t("Total income", "Total income")}: <strong>{formatCurrency(data.totals.incomeInr)}</strong></p><p>{t("Total expense", "Total expense")}: <strong>{formatCurrency(data.totals.expenseInr)}</strong></p><p>{t("Net", "Net")}: <strong>{formatCurrency(data.totals.netInr)}</strong></p></div>
+          <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-lg border border-success/25 bg-success/5 p-3"><p className="text-xs text-muted-foreground">{t("Total income", "Total income")}</p><strong className="font-mono text-lg text-success">{formatCurrency(data.totals.incomeInr)}</strong></div><div className="rounded-lg border border-destructive/25 bg-destructive/5 p-3"><p className="text-xs text-muted-foreground">{t("Total expense", "Total expense")}</p><strong className="font-mono text-lg text-destructive">{formatCurrency(data.totals.expenseInr)}</strong></div><div className="rounded-lg border border-primary/25 bg-primary/5 p-3"><p className="text-xs text-muted-foreground">{t("Net", "Net")}</p><strong className="font-mono text-lg">{formatCurrency(data.totals.netInr)}</strong></div></div>
           <Card><CardContent className="pt-5">
             <Table><TableHeader><TableRow><TableHead>{t("Date", "Tareekh")}</TableHead><TableHead>{t("Branch", "Branch")}</TableHead><TableHead>{t("Description", "Vivaran")}</TableHead><TableHead>{t("Income", "Income")}</TableHead><TableHead>{t("Expense", "Expense")}</TableHead></TableRow></TableHeader><TableBody>
               {data.entries.map((r) => <TableRow key={r.id}>
