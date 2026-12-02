@@ -317,7 +317,10 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
     "Choose a QA branch/month and add an expense with category, date, amount, description and reference; save and reload — it posts a real journal leg immediately.",
     "Void mistakes with a reason; never duplicate finalized payroll as operating expense. Open P&L: revenue and (when every order that month priced completely) COGS/gross/net profit are real, never fabricated.",
     "With the relevant grants, log Petty Cash IN/OUT or Aggregator settlement values — each posts its own journal leg — and inspect Balance Sheet; chart seeding creates accounts, not transactions or balances.",
-    "With VENDOR_REFUNDS, open Vendor refunds and compare PO/vendor/failed quantity/expected claim amount; reconciliation-required rows are not confirmed claims. ACCOUNTS_EXPENSES can separately Mark a claim as Settled once it's actually paid out."
+    "With VENDOR_REFUNDS, open Vendor refunds and compare PO/vendor/failed quantity/expected claim amount; reconciliation-required rows are not confirmed claims. ACCOUNTS_EXPENSES can separately Mark a claim as Settled once it's actually paid out.",
+    "Central/Base Kitchen vendor payments now post a real journal too: goods-received recognizes a real HQ-level liability the moment GRN quality is accepted, and Mark Paid (now asking for a payment method) clears it with a real Cash/Bank credit — so money leaving HQ for a central purchase always has a ledger trace, even before any branch requests that stock.",
+    "A real stock wastage write-off or a physical-count shortage now shows as its own 'Wastage/Shrinkage' line on the P&L (reclassified out of Purchases/COGS, not a new expense) — so an Owner can see how much of total cost was genuinely sold versus wasted/lost.",
+    "If a journal posting ever silently fails (e.g. a chart-of-accounts account is missing), the underlying sale/GRN/payment still completes — but the failure itself is now durably recorded (not just a server log) so it can be found and reconciled later."
   ],
   "example": "Example: TSh5,000 Rent raises real expense cost and posts its own journal leg. A TSh124 dish sale's real ingredient cost (captured at sale time) reduces that month's gross profit — not a current-recipe estimate.",
   "hinglish": {
@@ -328,7 +331,10 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
       "QA branch/month mein category, date, amount, description aur reference se expense save karke reload karo — real journal leg turant post hota hai.",
       "Galti reason se Void karo; finalized payroll ko operating expense dobara mat daalo. P&L kholo: revenue aur (agar us month ke saare orders complete priced the) COGS/gross/net profit real hain, kabhi fabricated nahi.",
       "Relevant grants se Petty Cash IN/OUT ya Aggregator settlement daalo — har ek apna journal leg post karta hai — aur Balance Sheet dekho; chart seeding accounts banati hai, transactions/balances nahi.",
-      "VENDOR_REFUNDS ke saath Vendor refunds kholo; PO/vendor/failed qty/expected claim dekho. Reconciliation-required row confirmed claim nahi. ACCOUNTS_EXPENSES claim ko alag se ek baar Settled mark kar sakta hai jab asal mein paisa diya ja chuka ho."
+      "VENDOR_REFUNDS ke saath Vendor refunds kholo; PO/vendor/failed qty/expected claim dekho. Reconciliation-required row confirmed claim nahi. ACCOUNTS_EXPENSES claim ko alag se ek baar Settled mark kar sakta hai jab asal mein paisa diya ja chuka ho.",
+      "Central/Base Kitchen vendor payment ab real journal post karta hai: GRN quality accept hote hi real HQ-level liability recognize hoti hai, aur Mark Paid (ab payment method bhi poochta hai) use real Cash/Bank credit se clear karta hai — isliye HQ se nikalne wala paisa kabhi bhi ledger mein trace ho jaata hai, branch ne stock mangwaya ho ya na ho.",
+      "Real stock wastage write-off ya physical-count shortage ab P&L mein apni alag 'Wastage/Shrinkage' line mein dikhta hai (Purchases/COGS se reclassify hota hai, naya expense nahi) — isse Owner ko pata chalta hai kitna cost genuinely becha gaya aur kitna waste/loss hua.",
+      "Agar koi journal posting silently fail ho jaaye (jaise chart-of-accounts ka account missing ho), to asli sale/GRN/payment phir bhi complete hota hai — lekin ab wo failure durably record hoti hai (sirf server log nahi), taaki baad mein dhoondh ke reconcile ki ja sake."
     ],
     "example": "Example: TSh5,000 Rent se real expense badhta hai aur apna journal leg post karta hai. TSh124 ki dish sale ka real ingredient cost (sale time pe capture hua) us month ka gross profit kam karta hai — current-recipe estimate nahi."
   }

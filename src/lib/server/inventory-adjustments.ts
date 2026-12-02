@@ -4,12 +4,14 @@ import { inventoryStock, nightVarianceEntries, wastageLogs } from "../../db/sche
 import { vendorRates } from "../../db/schema/vendors";
 import type { Executor } from "./auth";
 import { HttpError } from "./permissions";
+import type { Identity } from "./permissions";
 import { numeric, string } from "./http";
 import { allowedFields } from "./purchase";
 import { decimal, MAX_QUANTITY, quantity } from "./production-quantity";
 import { businessDateString } from "./business-calendar";
 import { postStockMovement } from "./stock-ledger";
 import { allocateConsume, allocateExpiredConsume, creditBatch } from "./stock-batches";
+import { postWastageReclassJournal } from "./accounts-ledger";
 
 // GAP-004 remaining-scope follow-up (October 31, 2026): wastage write-offs
 // and physical stock counts ("night variance") are the LAST two branch-level
@@ -68,6 +70,21 @@ export async function logWastage(tx: Executor, actor: { id: string }, branchId: 
     branchId, rawMaterialId: input.rawMaterialId, qtyDelta: -amount,
     movementType: "WASTAGE_WRITE_OFF", sourceType: "WASTAGE", sourceId: logId, actorId: actor.id,
   });
+  // Dec 2026 (real-use audit fix): reclassify the wasted value out of
+  // Purchases/COGS into its own visible Wastage/Shrinkage Expense line
+  // (see postWastageReclassJournal's own comment for why this is a
+  // reclassification, not a new expense). Deliberately best-effort/
+  // skipped (not a hard block on the write-off itself) when the material
+  // has no locked vendor rate yet — the physical write-off is real and
+  // must complete regardless of whether Accounts can price it.
+  const wastageRate = await latestLockedRate(tx, input.rawMaterialId);
+  if (wastageRate !== null) {
+    const wastedValuePaise = (amount * toPaise(wastageRate)) / 1000n;
+    if (wastedValuePaise > 0n) {
+      const wastedValueTsh = `${wastedValuePaise / 100n}.${(wastedValuePaise % 100n).toString().padStart(2, "0")}`;
+      await postWastageReclassJournal(tx, actor as Identity, { id: logId, branchId }, wastedValueTsh, "WASTAGE_WRITE_OFF");
+    }
+  }
   const [log] = await tx.select().from(wastageLogs).where(eq(wastageLogs.id, logId));
   return log;
 }
@@ -149,6 +166,19 @@ export async function submitNightVariance(tx: Executor, actor: { id: string }, b
       branchId, rawMaterialId: input.rawMaterialId, qtyDelta: variance,
       movementType: "PHYSICAL_COUNT_ADJUST", sourceType: "NIGHT_VARIANCE", sourceId: entryId, actorId: actor.id,
     });
+  }
+  // Dec 2026 (real-use audit fix): a SHORTAGE (variance < 0) is a real
+  // loss — reclassify it out of Purchases/COGS the same way logWastage
+  // does (see postWastageReclassJournal's comment). A SURPLUS is
+  // deliberately never posted: nothing was ever debited extra for
+  // untracked/found stock, so there is no matching COGS to reclassify
+  // out of. `rate` here was already required (non-null) above.
+  if (variance < 0n) {
+    const shortageValuePaise = -varianceValuePaise;
+    if (shortageValuePaise > 0n) {
+      const shortageValueTsh = `${shortageValuePaise / 100n}.${(shortageValuePaise % 100n).toString().padStart(2, "0")}`;
+      await postWastageReclassJournal(tx, actor as Identity, { id: entryId, branchId }, shortageValueTsh, "PHYSICAL_COUNT_SHORTAGE");
+    }
   }
   const [entry] = await tx.select().from(nightVarianceEntries).where(eq(nightVarianceEntries.id, entryId));
   return entry;

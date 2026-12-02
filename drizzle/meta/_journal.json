@@ -470,6 +470,20 @@
       "when": 1796132639056,
       "tag": "0066_add_pos_orders_ready_for_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1796188563786,
+      "tag": "0067_motionless_lifeguard",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1796190596780,
+      "tag": "0068_mean_nitro",
+      "breakpoints": true
     }
   ]
 }

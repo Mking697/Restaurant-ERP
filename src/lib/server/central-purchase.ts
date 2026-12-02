@@ -10,6 +10,7 @@ import { allowedFields, computeThreeWayMatch, generatePoNumber, parseInvoiceInpu
 import { assertCentralVendorEligible } from "./vendor-approval";
 import { numeric, string } from "./http";
 import { decimal, quantity } from "./production-quantity";
+import { postCentralGrnAcceptedJournal, postCentralVendorPaymentJournal } from "./accounts-ledger";
 
 // See src/db/schema/central-purchase.ts for the full design note — this is
 // the server-side business logic for the Central Warehouse purchase
@@ -180,6 +181,22 @@ export async function recordCentralGrnQuality(tx: Executor, actor: Identity, grn
     await tx.update(centralGrnLines).set({ qtyFailed }).where(eq(centralGrnLines.id, line.id));
   }
 
+  // Dec 2026 (real-use audit fix): exact accepted-value accumulation for
+  // postCentralGrnAcceptedJournal below — same bigint-scale discipline as
+  // grn-quality.ts's branch-level equivalent (qty scale 3 x rate scale 2,
+  // summed before rounding once at the end).
+  let acceptedValueNumerator = 0n;
+  for (const line of lines) {
+    const qtyFailed = failedByLine.get(line.id) ?? "0";
+    const accepted = quantity(line.qtyReceived, true) - quantity(qtyFailed, true);
+    if (accepted <= 0n) continue;
+    const [whole, fraction = ""] = line.rateOrdered.split(".");
+    const rateCenti = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0").slice(0, 2));
+    acceptedValueNumerator += accepted * rateCenti;
+  }
+  const acceptedValueCenti = (acceptedValueNumerator + 500n) / 1000n;
+  const acceptedValueTsh = `${acceptedValueCenti / 100n}.${(acceptedValueCenti % 100n).toString().padStart(2, "0")}`;
+
   for (const line of lines) {
     const qtyFailed = failedByLine.get(line.id) ?? "0";
     const accepted = quantity(line.qtyReceived, true) - quantity(qtyFailed, true);
@@ -190,6 +207,7 @@ export async function recordCentralGrnQuality(tx: Executor, actor: Identity, grn
   }
 
   await tx.update(centralGrns).set({ qualityResult: result, qualityNote: note }).where(eq(centralGrns.id, grnId));
+  await postCentralGrnAcceptedJournal(tx, actor, { id: grnId }, acceptedValueTsh);
   const [updated] = await tx.select().from(centralGrns).where(eq(centralGrns.id, grnId));
   const updatedLines = await tx.select().from(centralGrnLines).where(eq(centralGrnLines.grnId, grnId));
   return { grn: updated, lines: updatedLines };
@@ -256,14 +274,21 @@ export async function approveCentralThreeWayPayment(tx: Executor, actor: Identit
 // Single state-flip evidence (amount/date/method not separately captured in
 // v1 — see the schema file's comment on why this is simpler than GAP-017's
 // vendor-payments.ts). Owner/Accounts can extend to full evidence later.
-export async function markCentralThreeWayPaid(tx: Executor, actor: Identity, poId: string) {
+export async function markCentralThreeWayPaid(tx: Executor, actor: Identity, poId: string, rawInput: Record<string, unknown> = {}) {
   assertModule(actor, "ACCOUNTS_EXPENSES");
   const [row] = await tx.select().from(centralThreeWayMatch).where(eq(centralThreeWayMatch.poId, poId)).limit(1);
   if (!row) throw new HttpError(404, "No invoice/3-way match recorded for this purchase order");
   const warehouse = await assertCentralWarehouse(tx, row.warehouseId);
   assertWarehouseManagerAccess(actor, warehouse.type);
   if (row.paymentStatus !== "APPROVED") throw new HttpError(409, "Payment must be APPROVED before it can be marked paid");
-  await tx.update(centralThreeWayMatch).set({ paymentStatus: "PAID", paidById: actor.id, paidAt: new Date() }).where(eq(centralThreeWayMatch.id, row.id));
+  // Dec 2026 (real-use audit fix): paymentMethod now required so the real
+  // cash-out journal entry (postCentralVendorPaymentJournal) can debit the
+  // right Cash/Bank account — previously this was a bare status flip with
+  // no financial trace at all.
+  const paymentMethod = string(rawInput.paymentMethod, "paymentMethod", 20);
+  if (!["CASH", "BANK_TRANSFER", "CHEQUE", "MOBILE_MONEY"].includes(paymentMethod)) throw new HttpError(400, "Invalid paymentMethod");
+  await tx.update(centralThreeWayMatch).set({ paymentStatus: "PAID", paidById: actor.id, paidAt: new Date(), paymentMethod: paymentMethod as "CASH" | "BANK_TRANSFER" | "CHEQUE" | "MOBILE_MONEY" }).where(eq(centralThreeWayMatch.id, row.id));
+  await postCentralVendorPaymentJournal(tx, actor, { id: row.id, paymentMethod }, row.invoiceAdjustedTotalInr);
   const [updated] = await tx.select().from(centralThreeWayMatch).where(eq(centralThreeWayMatch.id, row.id));
   return { match: updated };
 }

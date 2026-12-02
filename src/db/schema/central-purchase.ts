@@ -3,6 +3,7 @@ import { warehouses } from "./warehouses";
 import { rawMaterials } from "./menu";
 import { users } from "./auth";
 import { vendors } from "./vendors";
+import { paymentMethodEnum } from "./purchase";
 
 // ---------------------------------------------------------------------------
 // Central Warehouse Purchase Pipeline (November 2026, Owner-requested).
@@ -162,6 +163,11 @@ export const centralThreeWayMatch = pgTable(
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     paidById: text("paid_by_id").references(() => users.id),
     paidAt: timestamp("paid_at", { withTimezone: true }),
+    // Dec 2026 (real-use audit fix): previously "amount/date/method not
+    // separately captured in v1" — now required to post a real journal
+    // entry at markCentralThreeWayPaid time (see postCentralVendorPaymentJournal).
+    // Nullable because every row created before this fix has none.
+    paymentMethod: paymentMethodEnum("payment_method"),
   },
   (table) => [index("central_three_way_match_warehouse_id_idx").on(table.warehouseId)]
 );

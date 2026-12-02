@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
-import { aggregatorOrders, ledgerAccounts, journalEntries, pettyCashEntries } from "@/db/schema/accounts";
+import { aggregatorOrders, ledgerAccounts, journalEntries, journalPostingFailures, pettyCashEntries } from "@/db/schema/accounts";
 import { branches } from "@/db/schema/platform";
 import type { Executor } from "./auth";
 import { assertModule, branchScope, HttpError, type Identity } from "./permissions";
@@ -108,9 +108,13 @@ function requireAccount(byCode: Map<string, string>, code: string): string {
  * source event, or silently returns the existing row if this exact
  * (referenceType, referenceId, leg) was already posted — the real replay
  * guard. Skips (returns null) for a zero amount leg rather than posting a
- * meaningless 0.00 double-entry row. */
+ * meaningless 0.00 double-entry row.
+ *
+ * branchId is nullable ONLY for the two genuinely branch-less HQ-level
+ * events (see journalEntries schema comment) — every other caller in this
+ * file still always passes a real branch id. */
 export async function postJournalLeg(tx: Executor, params: {
-  branchId: string; description: string; debitAccountId: string; creditAccountId: string;
+  branchId: string | null; description: string; debitAccountId: string; creditAccountId: string;
   amount: string; referenceType: string; referenceId: string; leg?: number; createdById: string | null;
 }) {
   const { branchId, description, debitAccountId, creditAccountId, amount, referenceType, referenceId, createdById } = params;
@@ -124,6 +128,23 @@ export async function postJournalLeg(tx: Executor, params: {
     referenceType, referenceId, leg, createdById,
   }).returning();
   return row;
+}
+/** Dec 2026 (real-use audit, GAP: a fail-safe posting function's swallowed
+ * error was only ever console.error'd — invisible to the Owner. Every
+ * catch block in this file's fail-safe postings now calls this instead of
+ * (or alongside) console.error, so Accounts has a durable, reviewable
+ * record of exactly which real-world events never got their journal leg
+ * posted, and why. Insert itself is best-effort: if even THIS insert
+ * fails (e.g. mid-outage), it falls back to console.error rather than
+ * throwing a second, unrelated exception on top of the original one. */
+async function recordJournalPostingFailure(tx: Executor, params: { branchId: string | null; referenceType: string; referenceId: string; description: string; error: unknown }) {
+  const errorMessage = params.error instanceof Error ? params.error.message : String(params.error);
+  try {
+    await tx.insert(journalPostingFailures).values({ id: randomUUID(), branchId: params.branchId, referenceType: params.referenceType, referenceId: params.referenceId, description: params.description, errorMessage });
+  } catch (err) {
+    console.error(`recordJournalPostingFailure itself failed for ${params.referenceType} ${params.referenceId}:`, err instanceof Error ? err.message : err);
+  }
+  console.error(`${params.referenceType} ${params.referenceId} journal posting skipped:`, errorMessage);
 }
 /** Petty cash IN (HQ top-up/refund credit): Debit Cash, Credit Owner's
  * Equity. Petty cash entries have no "source" field beyond IN/OUT, and the
@@ -212,7 +233,7 @@ export async function postPurchaseGrnJournal(tx: Executor, actor: Identity, grn:
     const cogs = requireAccount(byCode, "5000"), payable = requireAccount(byCode, "2000");
     return await postJournalLeg(tx, { branchId: grn.branchId, description: "Purchase GRN accepted (goods received)", debitAccountId: cogs, creditAccountId: payable, amount: acceptedValueTsh, referenceType: "PURCHASE_GRN", referenceId: grn.id, createdById: actor.id });
   } catch (err) {
-    console.error(`postPurchaseGrnJournal skipped for GRN ${grn.id}:`, err instanceof Error ? err.message : err);
+    await recordJournalPostingFailure(tx, { branchId: grn.branchId, referenceType: "PURCHASE_GRN", referenceId: grn.id, description: "Purchase GRN accepted (goods received)", error: err });
     return null;
   }
 }
@@ -239,52 +260,98 @@ export async function postVendorPaymentJournal(tx: Executor, actor: Identity, pa
     const payable = requireAccount(byCode, "2000"), cashOrBank = requireAccount(byCode, payment.paymentMethod === "CASH" ? "1000" : "1020");
     return await postJournalLeg(tx, { branchId: payment.branchId, description: "Vendor payment recorded", debitAccountId: payable, creditAccountId: cashOrBank, amount: amountTsh, referenceType: "VENDOR_PAYMENT", referenceId: payment.id, createdById: actor.id });
   } catch (err) {
-    console.error(`postVendorPaymentJournal skipped for payment ${payment.id}:`, err instanceof Error ? err.message : err);
+    await recordJournalPostingFailure(tx, { branchId: payment.branchId, referenceType: "VENDOR_PAYMENT", referenceId: payment.id, description: "Vendor payment recorded", error: err });
     return null;
   }
 }
-/** Nov 2026 (Owner-requested) — the real fix for Central/HQ purchase cost
- * having zero General Ledger presence, WITHOUT the schema change a
- * warehouse-scoped posting would need (journalEntries.branchId is a NOT
- * NULL FK to branches, and a central warehouse is not owned by any single
- * branch — see warehouses.ts's CENTRAL/BRANCH type).
+/** Dec 2026 (real-use audit fix, supersedes the Nov 2026 note below): the
+ * previous version of this function credited the receiving BRANCH's own
+ * Accounts Payable (2000) — but the branch never actually owes the vendor
+ * anything; HQ already recognized (postCentralGrnAcceptedJournal) and pays
+ * off (postCentralVendorPaymentJournal) that liability at the HQ level.
+ * Crediting branch AP a second time here would create a liability nobody
+ * will ever actually clear (the branch has no vendor relationship to pay).
  *
- * Central purchase cost is deliberately NOT posted at central-GRN-accepted
- * time (central-purchase.ts's recordCentralGrnQuality) — that stock just
- * sits in the CENTRAL warehouse's own inventory, owned by no branch yet,
- * so there is still no real branch-scoped event to post. The real
- * cost-incurred moment, matching this app's existing fully branch-scoped
- * GL architecture (see computeBalanceSheet's own note: "journal entries
- * are always branch-scoped"), is when a BRANCH actually RECEIVES that
- * stock via a stock transfer FROM a CENTRAL warehouse (stock-transfers/
- * [id]/receive route) — exactly the same real-world moment the branch's
- * own books should recognize the cost. A transfer between two BRANCH
- * warehouses is NOT posted here (that stock's cost was already posted to
- * the ORIGINATING branch when it was first purchased via a normal
- * branch-level GRN — posting again at the destination would double-count
- * the same physical goods).
+ * Now credits the shared "1200 HQ Inventory Asset" account instead: the
+ * branch's own Debit Purchases/COGS (5000) is unchanged (it genuinely
+ * consumed real HQ-owned stock), but the credit now correctly reduces the
+ * HQ-level asset that was debited when the goods were first GRN-accepted,
+ * rather than inventing a new branch debt. This row still carries the
+ * receiving branch's own branchId (a real branch event, unlike the two
+ * purely HQ-level postings below) — only the ACCOUNT on the credit side
+ * changed, not which branch's books this row belongs to.
  *
- * Debit Purchases/COGS (5000) for the accepted quantity's frozen
- * unitCostTsh (GAP-010 — frozen at dispatch time, never re-derived),
- * Credit Accounts Payable (2000) for the receiving branch. Accounts
- * Payable is a deliberate simplification: the branch does not owe the
- * vendor directly (HQ does), but the approved 14-account chart has no
- * separate "Due to HQ" account, and this still correctly recognizes the
- * branch's own expense — same approximation already accepted for every
- * other internally-allocated cost in this chart.
+ * Old note (kept for history): Central purchase cost previously had zero
+ * General Ledger presence anywhere — the real cost-incurred moment,
+ * matching this app's branch-scoped GL architecture, is still when a
+ * BRANCH actually RECEIVES stock via a transfer FROM a CENTRAL warehouse.
+ * A transfer between two BRANCH warehouses is NOT posted here (that
+ * stock's cost was already posted to the ORIGINATING branch via a normal
+ * branch-level GRN — posting again at the destination would double-count).
  *
  * A fully-zero-cost receipt (unitCostTsh never recorded on the dispatched
  * lot) posts nothing: postJournalLeg already skips a zero-amount leg.
- * Fail-safe by design, same as postPurchaseGrnJournal — stock receiving's
- * primary job is crediting real physical stock; it must never be blocked
- * by a General Ledger concern. */
+ * Fail-safe by design — stock receiving's primary job is crediting real
+ * physical stock; it must never be blocked by a General Ledger concern. */
 export async function postCentralStockReceiveJournal(tx: Executor, actor: Identity, transfer: { id: string; branchId: string }, acceptedValueTsh: string) {
   try {
     const byCode = await accountsByCode(tx);
-    const cogs = requireAccount(byCode, "5000"), payable = requireAccount(byCode, "2000");
-    return await postJournalLeg(tx, { branchId: transfer.branchId, description: "Central warehouse stock received (purchase cost)", debitAccountId: cogs, creditAccountId: payable, amount: acceptedValueTsh, referenceType: "CENTRAL_STOCK_RECEIVE", referenceId: transfer.id, createdById: actor.id });
+    const cogs = requireAccount(byCode, "5000"), hqInventory = requireAccount(byCode, "1200");
+    return await postJournalLeg(tx, { branchId: transfer.branchId, description: "Central warehouse stock received (purchase cost)", debitAccountId: cogs, creditAccountId: hqInventory, amount: acceptedValueTsh, referenceType: "CENTRAL_STOCK_RECEIVE", referenceId: transfer.id, createdById: actor.id });
   } catch (err) {
-    console.error(`postCentralStockReceiveJournal skipped for transfer ${transfer.id}:`, err instanceof Error ? err.message : err);
+    await recordJournalPostingFailure(tx, { branchId: transfer.branchId, referenceType: "CENTRAL_STOCK_RECEIVE", referenceId: transfer.id, description: "Central warehouse stock received (purchase cost)", error: err });
+    return null;
+  }
+}
+/** Dec 2026 (real-use audit fix): the matching HQ-level half of
+ * postCentralStockReceiveJournal above — Central/Base Kitchen purchase
+ * cost previously had ZERO ledger presence until (if ever) a branch
+ * requested and received a transfer; if no branch ever did, the real
+ * goods HQ paid for simply never appeared in any book. Posted once per
+ * central GRN id, at the exact moment central-purchase.ts's
+ * recordCentralGrnQuality records the accepted quantity (before any
+ * branch dispatch/receive): Debit "1200 HQ Inventory Asset" (a real,
+ * HQ-level asset — goods HQ now owns, sitting in the Central/Base
+ * Kitchen warehouse, not yet attributed to any branch), Credit "2050 HQ
+ * Vendor Payable" (a real HQ-level liability — goods received but not
+ * yet paid for). branchId is deliberately null: this is a genuinely
+ * branch-less HQ event (see journalEntries schema comment).
+ *
+ * When a branch later receives a transfer of this same stock,
+ * postCentralStockReceiveJournal credits this SAME 1200 account back down
+ * (Debit branch COGS / Credit HQ Inventory Asset) — so the asset exists
+ * only between "HQ received it" and "a branch actually consumed it",
+ * exactly matching physical reality; nothing is ever double-counted.
+ * Fail-safe by design, same convention as every other GRN/receive
+ * posting in this file. */
+export async function postCentralGrnAcceptedJournal(tx: Executor, actor: Identity, grn: { id: string }, acceptedValueTsh: string) {
+  try {
+    const byCode = await accountsByCode(tx);
+    const hqInventory = requireAccount(byCode, "1200"), hqPayable = requireAccount(byCode, "2050");
+    return await postJournalLeg(tx, { branchId: null, description: "Central/HQ purchase GRN accepted (goods received by HQ)", debitAccountId: hqInventory, creditAccountId: hqPayable, amount: acceptedValueTsh, referenceType: "CENTRAL_GRN_ACCEPTED", referenceId: grn.id, createdById: actor.id });
+  } catch (err) {
+    await recordJournalPostingFailure(tx, { branchId: null, referenceType: "CENTRAL_GRN_ACCEPTED", referenceId: grn.id, description: "Central/HQ purchase GRN accepted (goods received by HQ)", error: err });
+    return null;
+  }
+}
+/** Dec 2026 (real-use audit fix): the real cash-out event for a Central/
+ * Base Kitchen vendor "Mark Paid" — previously a bare status flip with no
+ * amount/journal trace at all, meaning real cash leaving the business to
+ * pay an HQ vendor had zero ledger presence under any circumstance (not
+ * even the deferred-until-branch-receives trace the old design relied on).
+ * Posted once per central three-way-match id, at the exact moment
+ * markCentralThreeWayPaid records it: Debit "2050 HQ Vendor Payable",
+ * Credit Cash (1000) or Bank (1020) by payment method — clearing the
+ * liability recognized by postCentralGrnAcceptedJournal above. branchId is
+ * deliberately null (same genuinely branch-less HQ event). Fail-safe by
+ * design, same convention as postVendorPaymentJournal. */
+export async function postCentralVendorPaymentJournal(tx: Executor, actor: Identity, payment: { id: string; paymentMethod: string }, amountTsh: string) {
+  try {
+    const byCode = await accountsByCode(tx);
+    const hqPayable = requireAccount(byCode, "2050"), cashOrBank = requireAccount(byCode, payment.paymentMethod === "CASH" ? "1000" : "1020");
+    return await postJournalLeg(tx, { branchId: null, description: "Central/HQ vendor payment recorded", debitAccountId: hqPayable, creditAccountId: cashOrBank, amount: amountTsh, referenceType: "CENTRAL_VENDOR_PAYMENT", referenceId: payment.id, createdById: actor.id });
+  } catch (err) {
+    await recordJournalPostingFailure(tx, { branchId: null, referenceType: "CENTRAL_VENDOR_PAYMENT", referenceId: payment.id, description: "Central/HQ vendor payment recorded", error: err });
     return null;
   }
 }
@@ -325,6 +392,37 @@ export async function postVendorReturnSettledJournal(tx: Executor, actor: Identi
   const byCode = await accountsByCode(tx);
   const cash = requireAccount(byCode, "1000"), receivable = requireAccount(byCode, "1100");
   return postJournalLeg(tx, { branchId: claim.branchId, description: "Vendor refund/credit claim settled", debitAccountId: cash, creditAccountId: receivable, amount: claim.settledAmountInr, referenceType: "VENDOR_RETURN_SETTLED", referenceId: claim.id, createdById: actor.id });
+}
+
+/** Dec 2026 (real-use audit fix): wastage write-off (logWastage) and a
+ * physical-count shortage (submitNightVariance) previously moved real
+ * stock with NO journal entry at all — not because nothing needed
+ * posting, but because this chart recognizes Purchases/COGS (5000) as an
+ * expense at PURCHASE time (no perpetual Inventory asset account exists
+ * here to credit), so the wasted/shortage item's cost was already
+ * expensed the day it was bought. This posts a RECLASSIFICATION, not a
+ * new expense: Debit "5600 Wastage/Shrinkage Expense", Credit "5000
+ * Purchases/COGS" for the wasted/shortage value — total EXPENSE on the
+ * P&L is unchanged (moving between two expense accounts nets to the same
+ * bottom line), but an Owner can now see exactly how much of total cost
+ * was genuine wastage/shrinkage versus actually sold, which was
+ * previously invisible. Deliberately only for a real LOSS (wastage, or a
+ * physical-count SHORTAGE) — a count SURPLUS (more stock found than
+ * recorded) is never posted here: nothing was ever debited extra for
+ * untracked/found stock, so there is no matching COGS to reclassify out
+ * of; call this with the shortage/waste magnitude only, never a surplus.
+ * Fail-safe by design, same convention as every other posting in this
+ * file — a wastage/variance write must never be blocked by a General
+ * Ledger concern. */
+export async function postWastageReclassJournal(tx: Executor, actor: Identity, event: { id: string; branchId: string }, wastedValueTsh: string, referenceType: "WASTAGE_WRITE_OFF" | "PHYSICAL_COUNT_SHORTAGE" = "WASTAGE_WRITE_OFF") {
+  try {
+    const byCode = await accountsByCode(tx);
+    const wastage = requireAccount(byCode, "5600"), cogs = requireAccount(byCode, "5000");
+    return await postJournalLeg(tx, { branchId: event.branchId, description: referenceType === "WASTAGE_WRITE_OFF" ? "Stock wastage write-off (reclassified from Purchases/COGS)" : "Physical count shortage (reclassified from Purchases/COGS)", debitAccountId: wastage, creditAccountId: cogs, amount: wastedValueTsh, referenceType, referenceId: event.id, createdById: actor.id });
+  } catch (err) {
+    await recordJournalPostingFailure(tx, { branchId: event.branchId, referenceType, referenceId: event.id, description: "Wastage/shortage reclassification", error: err });
+    return null;
+  }
 }
 
 /** Nov 2026 (Owner-requested): real revenue posting for a confirmed POS
@@ -402,7 +500,7 @@ export async function postPosSaleJournal(tx: Executor, actor: Identity, order: {
     const vatBank = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale VAT collected (non-cash portion of split)", debitAccountId: bank, creditAccountId: vatPayable, amount: decimal(taxPaise - cashTaxPaise), referenceType: "POS_SALE", referenceId: order.id, leg: 3, createdById: actor.id });
     return { net: netCash ?? netBank, vat: vatCash ?? vatBank };
   } catch (err) {
-    console.error(`postPosSaleJournal skipped for order ${order.id}:`, err instanceof Error ? err.message : err);
+    await recordJournalPostingFailure(tx, { branchId: order.branchId, referenceType: "POS_SALE", referenceId: order.id, description: "POS sale revenue/VAT", error: err });
     return null;
   }
 }
@@ -447,7 +545,7 @@ export async function postPosSaleVoidJournal(tx: Executor, actor: Identity, orde
     const vatBank = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale VAT reversed (void, non-cash portion of split)", debitAccountId: vatPayable, creditAccountId: bank, amount: decimal(taxPaise - cashTaxPaise), referenceType: "POS_SALE_VOID", referenceId: order.id, leg: 3, createdById: actor.id });
     return { net: netCash ?? netBank, vat: vatCash ?? vatBank };
   } catch (err) {
-    console.error(`postPosSaleVoidJournal skipped for order ${order.id}:`, err instanceof Error ? err.message : err);
+    await recordJournalPostingFailure(tx, { branchId: order.branchId, referenceType: "POS_SALE_VOID", referenceId: order.id, description: "POS sale reversed (void)", error: err });
     return null;
   }
 }
@@ -617,7 +715,19 @@ export const SEED_LEDGER_ACCOUNTS = [
   // below), which previously only existed as a separate tracked table with
   // no General Ledger presence.
   { code: "1100", name: "Accounts Receivable", type: "ASSET" as const },
+  // Dec 2026 (real-use audit fix): HQ-level asset — goods HQ has received
+  // from a vendor and paid/will pay for, sitting in the Central/Base
+  // Kitchen warehouse, not yet attributed to any branch. Debited at Central
+  // GRN accepted time, credited back down when a branch actually receives
+  // a transfer of that same stock (see postCentralGrnAcceptedJournal /
+  // postCentralStockReceiveJournal).
+  { code: "1200", name: "HQ Inventory Asset (Central/Base Kitchen)", type: "ASSET" as const },
   { code: "2000", name: "Accounts Payable", type: "LIABILITY" as const },
+  // Dec 2026 (real-use audit fix): the HQ-level counterpart to 1200 above —
+  // what HQ owes a vendor for a Central/Base Kitchen purchase, independent
+  // of any branch. Credited at Central GRN accepted time, debited (cleared)
+  // when the vendor is actually marked Paid (see postCentralVendorPaymentJournal).
+  { code: "2050", name: "HQ Vendor Payable (Central/Base Kitchen)", type: "LIABILITY" as const },
   { code: "2100", name: "VAT Payable", type: "LIABILITY" as const }, // 18% Tanzania VAT, not GST/GSTR
   { code: "3000", name: "Owner's Equity", type: "EQUITY" as const },
   { code: "4000", name: "Sales Revenue", type: "INCOME" as const },
@@ -627,6 +737,16 @@ export const SEED_LEDGER_ACCOUNTS = [
   { code: "5300", name: "Marketing Expense", type: "EXPENSE" as const },
   { code: "5400", name: "Other Expense", type: "EXPENSE" as const },
   { code: "5500", name: "Salary Expense", type: "EXPENSE" as const },
+  // Dec 2026 (real-use audit fix): wastage write-off and physical-count
+  // shortage previously posted NO journal entry at all (see
+  // postWastageReclassJournal below) — this chart recognizes Purchases/
+  // COGS as an expense at PURCHASE time, not at point of sale (no
+  // perpetual Inventory asset account exists here), so a wasted/shortage
+  // item's cost was already expensed when it was bought; this account
+  // doesn't change that total expense, it RECLASSIFIES part of it out of
+  // "Purchases/COGS" into its own visible line so an Owner can actually
+  // see how much of total cost was wastage/shrinkage vs. genuinely sold.
+  { code: "5600", name: "Wastage/Shrinkage Expense", type: "EXPENSE" as const },
 ];
 /** Idempotent: inserts the 14 standard HQ-level accounts only if their code
  * doesn't already exist (onConflictDoNothing on the unique `code` column).

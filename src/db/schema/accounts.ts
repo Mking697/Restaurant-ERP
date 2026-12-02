@@ -110,8 +110,17 @@ export const journalEntries = pgTable(
   "journal_entries",
   {
     id: text("id").primaryKey(),
+    // Dec 2026 (real-use audit): nullable ONLY for the two genuinely
+    // branch-less HQ-level events — a Central/Base Kitchen purchase's GRN-
+    // accepted liability recognition and its vendor "Mark Paid" cash-out —
+    // neither has any single branch to attribute to (see
+    // postCentralGrnAcceptedJournal/postCentralVendorPaymentJournal in
+    // accounts-ledger.ts). Every other posting in this codebase (POS sale,
+    // branch GRN, vendor payment, payroll, petty cash, wastage reclass,
+    // stock-transfer-receive) still always sets a real branchId — this is
+    // NOT a general relaxation, computeBalanceSheet's per-branch filter is
+    // unchanged for every branch-scoped row.
     branchId: text("branch_id")
-      .notNull()
       .references(() => branches.id),
     entryDate: timestamp("entry_date", { withTimezone: true }).notNull().defaultNow(),
     description: text("description").notNull(),
@@ -145,4 +154,32 @@ export const journalEntries = pgTable(
     index("journal_entries_reference_idx").on(table.referenceType, table.referenceId),
     uniqueIndex("journal_entries_posting_key_unique").on(table.referenceType, table.referenceId, table.leg),
   ]
+);
+
+// ---------------------------------------------------------------------------
+// Dec 2026 (real-use audit, GAP: every fail-safe posting function
+// (postPosSaleJournal, postPurchaseGrnJournal, postVendorPaymentJournal,
+// postCentralStockReceiveJournal, ...) deliberately swallows a posting
+// error so the real-world event (a sale, a GRN, a payment) is never
+// blocked by a General Ledger concern — but a swallowed failure was only
+// ever `console.error`'d, invisible to the Owner unless someone happened
+// to be tailing server logs at that exact moment. This table makes that
+// same non-blocking failure durably visible instead: one row per
+// swallowed exception, append-only, Owner-reviewable in Accounts. It is
+// NOT a retry queue — nothing here automatically reposts; an Owner who
+// sees a row here still needs the chart of accounts seeded (or whatever
+// else failed) fixed, after which only FUTURE events post correctly.
+// ---------------------------------------------------------------------------
+export const journalPostingFailures = pgTable(
+  "journal_posting_failures",
+  {
+    id: text("id").primaryKey(),
+    branchId: text("branch_id").references(() => branches.id), // null for an HQ-level event
+    referenceType: text("reference_type").notNull(),
+    referenceId: text("reference_id").notNull(),
+    description: text("description").notNull(),
+    errorMessage: text("error_message").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("journal_posting_failures_created_idx").on(table.createdAt)]
 );

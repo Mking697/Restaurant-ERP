@@ -175,9 +175,9 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     finally { setBusy(false); }
   }
 
-  async function markPaid(poId: string) {
+  async function markPaid(poId: string, paymentMethod: string) {
     if (busy) return; setBusy(true); setError("");
-    try { await requestJson(`/api/central-purchase/orders/${poId}/three-way/paid`, { method: "POST" }); notify(uiText("Marked paid.")); await load(); }
+    try { await requestJson(`/api/central-purchase/orders/${poId}/three-way/paid`, { method: "POST", body: JSON.stringify({ paymentMethod }) }); notify(uiText("Marked paid.")); await load(); }
     catch (err) { const msg = err instanceof Error ? err.message : "Mark paid failed"; setError(msg); notifyError(msg); }
     finally { setBusy(false); }
   }
@@ -330,13 +330,14 @@ function ViewCentralBillButton({ poId }: { poId: string }) {
 
 function InvoiceInline({ po, canPay, onApprovePayment, onMarkPaid, onDone, busy, uiText }: {
   po: PoRow; canPay: boolean; busy: boolean; uiText: (en: string, hi?: string) => string;
-  onApprovePayment: (id: string) => void; onMarkPaid: (id: string) => void; onDone: () => void;
+  onApprovePayment: (id: string) => void; onMarkPaid: (id: string, paymentMethod: string) => void; onDone: () => void;
 }) {
   const [open, setOpen] = React.useState(false);
   const [invoiceNumber, setInvoiceNumber] = React.useState("");
   const [amount, setAmount] = React.useState("");
   const [match, setMatch] = React.useState<{ paymentStatus: string; matched: boolean } | null>(null);
   const [saving, setSaving] = React.useState(false);
+  const [paymentMethod, setPaymentMethod] = React.useState("CASH");
 
   React.useEffect(() => { if (po.materialReceivedAt) void requestJson<{ invoice: unknown; match: { paymentStatus: string; matched: boolean } | null }>(`/api/central-purchase/orders/${po.id}/invoice`).then((d) => setMatch(d.match)).catch(() => {}); }, [po.id, po.materialReceivedAt]);
 
@@ -355,6 +356,14 @@ function InvoiceInline({ po, canPay, onApprovePayment, onMarkPaid, onDone, busy,
 
   if (match.paymentStatus === "THREE_WAY_LOCKED") return <Badge variant="destructive">{uiText("3-way mismatch")}</Badge>;
   if (match.paymentStatus === "PENDING" && canPay) return <Button size="sm" disabled={busy} onClick={() => onApprovePayment(po.id)}>{uiText("Approve payment")}</Button>;
-  if (match.paymentStatus === "APPROVED" && canPay) return <Button size="sm" disabled={busy} onClick={() => onMarkPaid(po.id)}>{uiText("Mark paid")}</Button>;
+  if (match.paymentStatus === "APPROVED" && canPay) return <span className="inline-flex items-center gap-1">
+    <Select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className="h-8 w-28 text-xs">
+      <option value="CASH">{uiText("Cash")}</option>
+      <option value="BANK_TRANSFER">{uiText("Bank transfer")}</option>
+      <option value="CHEQUE">{uiText("Cheque")}</option>
+      <option value="MOBILE_MONEY">{uiText("Mobile money")}</option>
+    </Select>
+    <Button size="sm" disabled={busy} onClick={() => onMarkPaid(po.id, paymentMethod)}>{uiText("Mark paid")}</Button>
+  </span>;
   return <Badge variant={match.paymentStatus === "PAID" ? "success" : "outline"}>{match.paymentStatus}</Badge>;
 }

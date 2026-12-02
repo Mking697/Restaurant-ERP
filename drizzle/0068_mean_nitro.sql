@@ -1,0 +1,1 @@
+ALTER TABLE "central_three_way_match" ADD COLUMN "payment_method" "payment_method";
