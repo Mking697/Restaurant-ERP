@@ -7,7 +7,8 @@ import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { RevenueTrendChart, BranchRevenueBarChart, ChannelSplitPieChart } from "@/components/charts/charts";
+import { BranchRevenueBarChart } from "@/components/charts/charts";
+import { StatCard, RevenueOverviewCard, SalesByCategoryCard, DataCard } from "@/components/dashboard/enhanced-cards";
 import { useSelectedBranchId } from "@/lib/current-branch";
 import { hasCurrentModule, requestJson, RequestJsonError, useCurrentUser } from "@/lib/current-user";
 import { formatInr, formatPercent } from "@/lib/utils";
@@ -39,7 +40,6 @@ export default function DashboardPage() {
   const user = useCurrentUser();
   return <DashboardContent key={`${branch}:${user.id}:${user.role}:${user.moduleAccess.join(",")}`} />;
 }
-const RevenueChart = RevenueTrendChart as React.ComponentType<{ data: { date: string; revenue: number }[] }>;
 function DashboardContent() {
   const uiText = useUiCopy();
   const actor = useCurrentUser();
@@ -104,57 +104,67 @@ function DashboardContent() {
       {actor.role === "SUPER_ADMIN" && <OnboardingChecklistCard uiText={uiText} />}
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <KpiCard
+        <StatCard
           label={isSingleBranch ? uiText("Sales — Today") : uiText("Total Sales — Today (all branches)")}
           value={kpis ? formatInr(totalRevenueToday) : "—"}
-          icon={<TrendingUp className="size-4 text-success" />}
-          footer={kpis ? `MTD: ${formatInr(totalRevenueMtd)}` : uiText("Loading real records…")}
+          icon={TrendingUp}
+          accent="chart-2"
+          loading={!kpis}
+          hint={kpis ? `MTD: ${formatInr(totalRevenueMtd)}` : undefined}
         />
-        <KpiCard
+        <StatCard
           label={isSingleBranch ? uiText("Inventory Value") : uiText("Total Inventory Value")}
           value={kpis ? formatInr(totalInventoryValue) : "—"}
-          icon={<Boxes className="size-4 text-primary" />}
-          footer={anyRatesMissing ? uiText(`${anyRatesMissing} material(s) missing a vendor rate — excluded from this total`) : (isSingleBranch ? activeBranch?.branchName : "Across all branches")}
+          icon={Boxes}
+          accent="primary"
+          loading={!kpis}
+          hint={anyRatesMissing ? uiText(`${anyRatesMissing} material(s) missing a vendor rate — excluded from this total`) : (isSingleBranch ? activeBranch?.branchName : "Across all branches")}
         />
-        <KpiCard
+        <StatCard
           label={uiText("Avg. Food Cost %")}
           value={avgFoodCost === null ? "—" : formatPercent(avgFoodCost)}
-          icon={<TrendingDown className="size-4 text-warning" />}
-          footer={avgFoodCost === null ? uiText("No positive sales / complete recipe+rate chain yet") : `${foodCostValues.length}/${branches.length} branches measured; arithmetic mean of branch estimates`}
+          icon={TrendingDown}
+          accent="chart-4"
+          loading={!kpis}
+          hint={avgFoodCost === null ? uiText("No positive sales / complete recipe+rate chain yet") : `${foodCostValues.length}/${branches.length} branches measured; arithmetic mean of branch estimates`}
         />
-        <KpiCard
+        <StatCard
           label={uiText("Overdue Tasks")}
           value={kpis ? String(totalOverdue) : "—"}
-          icon={<AlertTriangle className="size-4 text-destructive" />}
-          footer={isSingleBranch ? activeBranch?.branchName : "Across all branches"}
+          icon={AlertTriangle}
+          accent="destructive"
+          loading={!kpis}
+          hint={isSingleBranch ? activeBranch?.branchName : "Across all branches"}
         />
-        <KpiCard
+        <StatCard
           label={isSingleBranch ? uiText("MIS Score") : uiText("Top MIS Branch")}
           value={isSingleBranch ? (activeBranch?.misScore === null || activeBranch?.misScore === undefined ? "—" : formatPercent(activeBranch.misScore)) : (bestBranch?.branchName ?? "—")}
-          icon={<Trophy className="size-4 text-primary" />}
-          footer={isSingleBranch ? (activeBranch?.misScoreNote ?? activeBranch?.branchName) : (bestBranch ? `Score ${formatPercent(bestBranch.misScore ?? 0)}` : uiText("No MIS scores computed yet"))}
+          icon={Trophy}
+          accent="chart-5"
+          loading={!kpis}
+          hint={isSingleBranch ? (activeBranch?.misScoreNote ?? activeBranch?.branchName) : (bestBranch ? `Score ${formatPercent(bestBranch.misScore ?? 0)}` : uiText("No MIS scores computed yet"))}
         />
       </div>
 
       <div className="mb-6 grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>{uiText("Revenue trend — last 14 days")}</CardTitle>
-            <CardDescription>{isSingleBranch ? activeBranch?.branchName : uiText("Compiled across all branches")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {canReadTrend ? <RevenueChart data={trendForChart} /> : <p className="text-sm text-muted-foreground">{uiText("Revenue trend requires REPORTS access. Dashboard totals remain available.", "Revenue trend ke liye REPORTS access chahiye. Dashboard totals available hain.")}</p>}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>{uiText("Order channel split")}</CardTitle>
-            <CardDescription>{uiText("Dine-in / Takeaway / Aggregator (Piki, Bolt Food, Selcom Duka, Kukurico) — month to date revenue")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {channelSplitForChart.length ? <ChannelSplitPieChart data={channelSplitForChart} /> : <p className="text-sm text-muted-foreground">{uiText(kpis ? "No completed sales this month yet." : "Loading real records…")}</p>}
-          </CardContent>
-        </Card>
+        <div className="lg:col-span-2">
+          {canReadTrend ? (
+            <RevenueOverviewCard
+              title={uiText("Revenue trend — last 14 days")}
+              description={isSingleBranch ? activeBranch?.branchName : uiText("Compiled across all branches")}
+              data={trendForChart.map((t) => ({ label: t.date, value: t.revenue }))}
+            />
+          ) : (
+            <DataCard title={uiText("Revenue trend — last 14 days")} description={isSingleBranch ? activeBranch?.branchName : uiText("Compiled across all branches")}>
+              <p className="text-sm text-muted-foreground">{uiText("Revenue trend requires REPORTS access. Dashboard totals remain available.", "Revenue trend ke liye REPORTS access chahiye. Dashboard totals available hain.")}</p>
+            </DataCard>
+          )}
+        </div>
+        <SalesByCategoryCard
+          title={uiText("Order channel split")}
+          description={uiText("Dine-in / Takeaway / Aggregator (Piki, Bolt Food, Selcom Duka, Kukurico) — month to date revenue")}
+          data={channelSplitForChart.map((c) => ({ label: c.name, value: c.value }))}
+        />
       </div>
 
       <div className="mb-6 grid gap-4 lg:grid-cols-3">
@@ -282,31 +292,6 @@ function DashboardContent() {
 
       <MyPerformanceCard />
     </AppShell>
-  );
-}
-
-function KpiCard({
-  label,
-  value,
-  footer,
-  icon,
-}: {
-  label: string;
-  value: string;
-  footer?: string;
-  icon?: React.ReactNode;
-}) {
-  return (
-    <Card>
-      <CardContent className="p-5">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-muted-foreground">{label}</span>
-          {icon}
-        </div>
-        <div className="mt-2 text-2xl font-semibold tracking-tight">{value}</div>
-        {footer && <div className="mt-1 text-xs text-muted-foreground">{footer}</div>}
-      </CardContent>
-    </Card>
   );
 }
 
