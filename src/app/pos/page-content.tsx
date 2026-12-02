@@ -458,7 +458,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
         {pendingScopeMessage && <p role="alert">{uiText(pendingScopeMessage)}</p>}
         {menuError && <p role="alert" className="mb-4 text-destructive">{uiText(menuError)} {uiText("Reload the page to reload the branch menu.")}</p>}
         {error && !open && <p role="alert" className="mb-4 text-destructive">{uiText(error)}</p>}
-            {result && <div role="status" className="mt-3 space-y-3 rounded-md border p-3 text-sm">
+            {result && <div role="status" className="mt-3 space-y-3 rounded-md border border-l-4 border-l-chart-2 bg-chart-2/5 p-3 text-sm">
               <p className="font-medium">{uiText("Order")} {result.order.orderNumber} {result.order.status === "OPEN" ? uiText("opened and sent to production.") : uiText("confirmed.")}</p>
               {result.order.pickupToken && <p role="status" className="text-lg font-bold">{uiText("Pickup token:")} {result.order.pickupToken}</p>}
               {result.finalDocument && <p>INTERNAL SALES DOCUMENT — NOT A FISCAL RECEIPT. Final {result.finalDocument.number}; receipt {result.finalDocument.receiptNumber || "none"}; applicable proforma {result.finalDocument.proformaId || "none"}. View / print the immutable final in document history above; kitchen tickets are separate.</p>}
@@ -570,9 +570,9 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
             </div>
             <DateRangeFilter from={salesRange?.from ?? null} to={salesRange?.to ?? null} disabled={loading} onApply={setSalesRange} />
             {!loading && !ordersError && !visibilityUnknown && salesSummary && <div className="mb-4 grid gap-3 sm:grid-cols-3">
-              {isOwner && <Card><CardContent className="pt-4"><p className="text-sm">{uiText("Actual sales")}</p><strong>{formatInr(Number(salesSummary.actualTotal))}</strong></CardContent></Card>}
-              <Card><CardContent className="pt-4"><p className="text-sm">{uiText(isOwner ? "Staff-visible sales" : "Visible sales — access-filtered")}</p><strong>{formatInr(Number(salesSummary.visibleTotal))}</strong></CardContent></Card>
-              {isOwner && <Card><CardContent className="pt-4"><p className="text-sm">{uiText("Private sales")}</p><strong>{formatInr(Number(salesSummary.privateTotal))}</strong></CardContent></Card>}
+              {isOwner && <Card className="relative overflow-hidden border-t-2 border-t-chart-1"><CardContent className="pt-4"><p className="text-sm text-muted-foreground">{uiText("Actual sales")}</p><strong className="font-mono text-lg">{formatInr(Number(salesSummary.actualTotal))}</strong></CardContent></Card>}
+              <Card className="relative overflow-hidden border-t-2 border-t-chart-2"><CardContent className="pt-4"><p className="text-sm text-muted-foreground">{uiText(isOwner ? "Staff-visible sales" : "Visible sales — access-filtered")}</p><strong className="font-mono text-lg">{formatInr(Number(salesSummary.visibleTotal))}</strong></CardContent></Card>
+              {isOwner && <Card className="relative overflow-hidden border-t-2 border-t-chart-4"><CardContent className="pt-4"><p className="text-sm text-muted-foreground">{uiText("Private sales")}</p><strong className="font-mono text-lg">{formatInr(Number(salesSummary.privateTotal))}</strong></CardContent></Card>}
             </div>}
             <Card>
               <CardContent className="pt-5">

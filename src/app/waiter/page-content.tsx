@@ -123,13 +123,13 @@ function WaiterScreen() {
       {error && <p role="alert" className="mb-3 text-destructive">{uiText(error)}</p>}
       {menuError && <p role="alert" className="mb-3 text-destructive">{uiText(menuError)}</p>}
       {ordersError && <p role="alert" className="mb-3 text-destructive">{uiText(ordersError)}</p>}
-      {result && <Card className="mb-4"><CardContent className="pt-4 space-y-2">
-        <p className="font-medium">{uiText("Sent to kitchen", "Kitchen ko bhej diya")} — {uiText("Order", "Order")} {result.order.orderNumber}{result.order.tableNo ? ` · ${uiText("Table", "Table")} ${result.order.tableNo}` : ""}</p>
+      {result && <Card className="mb-4 border-chart-2/40 bg-chart-2/5"><CardContent className="pt-4 space-y-2">
+        <p className="flex items-center gap-2 font-medium text-chart-2"><span className="inline-flex h-2 w-2 shrink-0 rounded-full bg-chart-2" aria-hidden="true" />{uiText("Sent to kitchen", "Kitchen ko bhej diya")} — {uiText("Order", "Order")} {result.order.orderNumber}{result.order.tableNo ? ` · ${uiText("Table", "Table")} ${result.order.tableNo}` : ""}</p>
         {result.tickets?.map(ticket => <div key={ticket.ticketNumber}><p className="text-sm font-medium">{ticket.ticketType} — {ticket.ticketNumber}</p><ul className="list-disc pl-5 text-sm">{ticket.lines.map((line, i) => <li key={i}>{line.name} × {line.qty}</li>)}</ul></div>)}
         {!result.tickets?.length && !!result.kot?.length && <ul className="list-disc pl-5 text-sm">{result.kot.map((k, i) => <li key={i}>{k.name} × {k.qty}</li>)}</ul>}
       </CardContent></Card>}
 
-      <Card className="mb-4"><CardContent className="pt-4 space-y-3">
+      <Card className="mb-4 relative overflow-hidden"><span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-primary/50 via-primary/15 to-transparent" /><CardContent className="pt-4 space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block space-y-1 text-xs font-medium"><span>{uiText("Open table (add items)", "Khula table (items add karo)")}</span>
             <Select value={targetOrderId} disabled={busy || !!attempt.current} onChange={e => { setTargetOrderId(e.target.value); setLines([]); setResult(null); setError(""); }}>
@@ -151,8 +151,8 @@ function WaiterScreen() {
         </div>}
         <MenuTilePicker items={menuOptions} lines={lines} setLines={setLines} disabled={busy || !!attempt.current || !menuOptions.length} view={view} onViewChange={setView} />
         {!menuOptions.length && !menuLoading && <p className="text-xs text-muted-foreground">{uiText("No sellable menu items in this branch.", "Is branch mein koi sellable menu item nahi hai.")}</p>}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-          <p className="text-sm">{uiText("Running total (tell the customer):", "Running total (customer ko batao):")} <strong>{formatInr(runningTotal)}</strong></p>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-3">
+          <p className="text-sm">{uiText("Running total (tell the customer):", "Running total (customer ko batao):")} <strong className="font-mono text-base text-foreground">{formatInr(runningTotal)}</strong></p>
           <Button disabled={!canSend} onClick={send}>{busy ? uiText("Sending…", "Bheja ja raha hai…") : uiText(attempt.current ? "Replay exact request" : "Send to Kitchen", attempt.current ? "Replay exact request" : "Kitchen ko bhejo")}</Button>
         </div>
       </CardContent></Card>

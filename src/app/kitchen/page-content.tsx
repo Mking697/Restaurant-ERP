@@ -20,7 +20,8 @@ const nextStatus: Record<TicketAction, PosTicket["status"]> = { START: "PREPARIN
 // importing those would silently resolve to `undefined` and break every
 // `button(tree, 'Start preparation')` lookup. Hand-rolled classes instead.
 const STATUS_LABEL: Record<string, string> = { SENT: "Sent to kitchen", PREPARING: "Preparing", READY: "Ready to serve", SERVED: "Served", CANCELLED: "Cancelled" };
-const STATUS_CLASS: Record<string, string> = { SENT: "bg-warning/20 text-warning", PREPARING: "bg-info/15 text-info", READY: "bg-success/15 text-success", SERVED: "bg-secondary text-secondary-foreground", CANCELLED: "bg-destructive/15 text-destructive" };
+const STATUS_CLASS: Record<string, string> = { SENT: "bg-warning/20 text-warning ring-1 ring-warning/30", PREPARING: "bg-info/15 text-info ring-1 ring-info/30", READY: "bg-success/15 text-success ring-1 ring-success/30", SERVED: "bg-secondary text-secondary-foreground ring-1 ring-border", CANCELLED: "bg-destructive/15 text-destructive ring-1 ring-destructive/30" };
+const STATUS_BORDER: Record<string, string> = { SENT: "border-l-warning", PREPARING: "border-l-info", READY: "border-l-success", SERVED: "border-l-border", CANCELLED: "border-l-destructive" };
 const actionButtonClass = "rounded-md bg-gradient-to-b from-primary to-[var(--primary-glow)] px-3 py-2 text-sm font-medium text-primary-foreground shadow-sm shadow-primary/30 transition-all hover:shadow-md hover:shadow-primary/40 hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-50";
 const ghostButtonClass = "rounded-md border px-3 py-2 text-sm transition-colors hover:bg-accent hover:text-accent-foreground hover:border-primary/40 disabled:pointer-events-none disabled:opacity-50";
 export default function KitchenPage() {
@@ -120,7 +121,8 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
       <header className="border-l-4 border-primary pl-3"><h1 className="text-2xl font-semibold">Kitchen / bar preparation</h1><p className="text-sm text-muted-foreground">Saved preparation tickets only. Financial and preparation status are separate.</p><div className="pt-2"><PwaInstall scope="/kitchen/" /></div></header>
       <PendingWorkWidget />
       {!allowed ? <p role="alert">Kitchen or cashier access is required.</p> : <>
-        <div className="flex flex-wrap items-center gap-4 rounded-xl border bg-card p-4 shadow-sm shadow-black/5">
+        <div className="relative flex flex-wrap items-center gap-4 overflow-hidden rounded-xl border bg-card p-4 shadow-sm shadow-black/5">
+          <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-primary/50 via-primary/15 to-transparent" />
           <label className="flex items-center gap-2 text-sm">Station <select value={station} disabled={locked} onChange={event => { if (intent.current || inFlight.current) return; setQueue(null); setPreviewId(null); setStation(event.target.value); }} className="rounded-full border bg-background px-3 py-1.5 text-sm"><option value="ALL">All stations</option><option value="KITCHEN">Kitchen</option><option value="BAR">Bar</option></select></label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includeServed} disabled={locked} onChange={event => { if (intent.current || inFlight.current) return; setQueue(null); setPreviewId(null); setIncludeServed(event.target.checked); }} />Include served / cancelled history</label>
           <button type="button" disabled={loading || locked} onClick={() => { void reload(); }} className={ghostButtonClass}>Refresh</button>
@@ -134,7 +136,7 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
         {queue && <>
           <p className="text-sm text-muted-foreground">{queue.tickets.length} returned · Limit {queue.limit}. Station, history and branch filters are applied by the server before the limit. Unresolved overnight work remains included. {queue.truncated ? "Results truncated: more matching tickets exist. Narrow branch or station and refresh." : "Not truncated."}</p>
           {!queue.tickets.length && <p role="status">No tickets match these filters.</p>}
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{queue.tickets.map(ticket => <article key={ticket.id} className="space-y-3 rounded-xl border bg-card p-4 shadow-sm shadow-black/5 transition-shadow hover:shadow-md hover:shadow-black/10">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{queue.tickets.map(ticket => <article key={ticket.id} className={`space-y-3 rounded-xl border border-l-4 bg-card p-4 shadow-sm shadow-black/5 transition-shadow hover:shadow-md hover:shadow-black/10 ${STATUS_BORDER[ticket.status] ?? "border-l-border"}`}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h2 className="font-semibold">{ticket.ticketNumber}</h2>
