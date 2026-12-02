@@ -91,7 +91,7 @@ test('shift and cash guidance describe local persisted operations and acceptance
       assert.match(practice.steps.join(' '), /Accept Handover/);
       assert.match(practice.steps.join(' '), /PENDING/);
     }
-    for (const token of ['CASH_DROP', 'physical cash', 'CASH sales', 'Card/UPI/Other', 'Initial cash float', 'safe withdrawals', 'production-live']) {
+    for (const token of ['CASH_DROP', 'physical cash', 'CASH sales', 'Card/Mobile Money/Other', 'opening cash float', 'safe withdrawal', 'production-live']) {
       assert.ok(cashText.includes(token), language + ' cash: ' + token);
     }
     assert.match(cashChapter.what, /counted minus expected/);
@@ -161,16 +161,18 @@ test('GRN quality controls have source-owned Hinglish copy', () => {
   for (const label of ['Save quality', 'Cancel quality', 'All received lines', 'Check saved quality', 'Replay exact request', 'Photo/reference (not an upload)', 'Quality note (required for FAIL/PARTIAL)']) assert.notEqual(copy(label), label, label);
 });
 
-test('GRN guidance describes durable all-line quality and once-only stock without claiming refunds', () => {
-  const module = GUIDE_MODULES.find(entry => entry.route === '/purchase');
+test('warehouse guidance describes durable PASS/FAIL/PARTIAL quality without claiming new vendor refund claims, and /purchase documents the retirement', () => {
+  const warehouse = GUIDE_MODULES.find(entry => entry.route === '/warehouse');
+  const purchase = GUIDE_MODULES.find(entry => entry.route === '/purchase');
   for (const language of ['en', 'hinglish']) {
-    const chapter = language === 'en' ? module : module.hinglish;
-    const practice = GUIDE_EXAMPLES['/purchase'][language];
-    const text = [chapter.short, chapter.what, ...chapter.how, chapter.example, practice.scenario, ...practice.steps, practice.result].join(' ');
-    for (const token of ['PURCHASE_ORDER', 'INVENTORY', 'PASS', 'PARTIAL', 'FAIL', 'reconciliation', 'Check saved quality', 'Replay exact request']) assert.ok(text.includes(token), language + ': ' + token);
-    assert.match(text, /persist|save/i);
-    assert.match(text, /refund/);
-    assert.match(text, /upload/i);
-    assert.doesNotMatch(text, /quality persistence is incomplete|quality decision.*page-local|reload shows PENDING|repeat.*double-post|quality.*incomplete|quality.*persist nahi/i);
+    const whChapter = language === 'en' ? warehouse : warehouse.hinglish;
+    const whText = [whChapter.short, whChapter.what, ...whChapter.how, whChapter.example].join(' ');
+    for (const token of ['PASS', 'FAIL', 'PARTIAL']) assert.ok(whText.includes(token), language + ' warehouse: ' + token);
+    assert.match(whText, /refund/i);
+    assert.match(whText, /upload/i);
+    const purchaseChapter = language === 'en' ? purchase : purchase.hinglish;
+    assert.match(purchaseChapter.what, /RETIRED/);
+    assert.match(purchaseChapter.what, /Indent/);
   }
 });
+

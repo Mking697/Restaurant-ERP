@@ -34,7 +34,7 @@ export const GUIDE_EXAMPLES: Record<string, { en: GuideExample; hinglish: GuideE
       "Open Owner Dashboard and select All branches (compiled) as Owner.",
       "Read Sales — Today, Inventory Value and overdue tasks; inspect missing vendor-rate notes.",
       "Choose an existing branch and compare its real detail, latest saved MIS and 14-day revenue trend.",
-      "Review food-cost availability: current recipe/rate estimates only, with Prime Cost N/A. Return to the compiled view."
+      "Review food-cost availability: current recipe/rate estimates only, with Prime Cost shown as — (never N/A). Open Pilferage watch (trailing 30-day night-variance flags), Recent activity (last 7 days, every row traces to a real module record) and your own My Performance card (your personal score, not the branch MIS). Return to the compiled view."
     ],
     "result": "Database-backed KPIs follow the selected scope. Missing rates are excluded; missing MIS/cash shows —. Avg. Food Cost is a mean of measured branch estimates, not historical COGS or Accounts P&L profit."
   },
@@ -44,31 +44,31 @@ export const GUIDE_EXAMPLES: Record<string, { en: GuideExample; hinglish: GuideE
       "Owner se Owner Dashboard kholo aur All branches (compiled) chuno.",
       "Sales — Today, Inventory Value aur overdue tasks dekho; missing vendor-rate notes padho.",
       "Existing branch chuno aur real detail, latest saved MIS aur 14-day revenue trend compare karo.",
-      "Food-cost availability dekho: sirf current recipe/rate estimate, Prime Cost N/A. Compiled view par laut aao."
+      "Food-cost availability dekho: sirf current recipe/rate estimate, Prime Cost par — dikhta hai (kabhi N/A nahi). Pilferage watch (trailing 30-din night-variance flags), Recent activity (last 7 days, har row real module record se trace hoti hai) aur apna My Performance card (personal score, branch MIS nahi) dekho. Compiled view par laut aao."
     ],
     "result": "DB-backed KPIs selected scope ke hain. Missing rates exclude aur missing MIS/cash — hai. Avg. Food Cost measured branch estimates ka mean hai, historical COGS ya Accounts P&L profit nahi."
   }
 },
   "/reports": {
   "en": {
-    "scenario": "Inspect real sold-item food-cost estimates and export rows without assuming historical cost accuracy.",
+    "scenario": "Inspect real sold-item food-cost estimates, the actual-posted-COGS column, and report-specific access, without assuming historical cost accuracy.",
     "steps": [
-      "Open Reports, then Food Cost & Menu Margin; select a permitted branch.",
-      "Choose Month (EAT) containing actual sales and inspect sold qty, revenue and BOM cost per unit.",
-      "Read missing recipe/rate and excluded-order reasons; incomplete totals must remain unavailable rather than zero.",
+      "Open Reports — four cards (Inventory Variance, End-of-Day Stock & Reorder, MIS Scorecard, Aggregator Reconciliation) show 'Requires X access' if you only hold REPORTS.",
+      "Open Food Cost & Menu Margin for a permitted branch and a Month (EAT) containing actual sales; inspect sold qty, revenue and EstimatedFoodCostPercent (current BOM/vendor rates).",
+      "Compare it against ActualPostedFoodCostPercent — if even one completed order that month wasn't fully costed at sale time, this column is blank with a reason, never 0%.",
       "Export CSV and branch-summary CSV; compare them with the displayed rows."
     ],
-    "result": "CSV exports database-backed report rows. Cost uses current recipes/vendor rates, not historical posted COGS; Reports does not connect Accounts P&L revenue/COGS. Empty periods show no invented rows."
+    "result": "CSV exports database-backed report rows. Estimated cost uses current recipes/vendor rates; Actual (Posted) cost uses the cost captured at sale time and is withheld, not understated, when incomplete. Reports does not connect Accounts P&L revenue/COGS. Each report enforces its own module grant, not just REPORTS."
   },
   "hinglish": {
-    "scenario": "Real sold-item food-cost estimate dekho aur export karo; historical accuracy assume mat karo.",
+    "scenario": "Real sold-item food-cost estimate, actual-posted-COGS column aur report-specific access dekho; historical accuracy assume mat karo.",
     "steps": [
-      "Reports ka Food Cost & Menu Margin kholo aur permitted branch chuno.",
-      "Actual sales wala Month (EAT) chuno; sold qty, revenue aur BOM cost per unit dekho.",
-      "Missing recipe/rate aur excluded-order reasons padho; incomplete totals unavailable hain, zero nahi.",
+      "Reports kholo — 4 cards (Inventory Variance, End-of-Day Stock & Reorder, MIS Scorecard, Aggregator Reconciliation) 'Requires X access' dikhate hain agar sirf REPORTS hai.",
+      "Permitted branch aur actual sales wale Month (EAT) ke liye Food Cost & Menu Margin kholo; sold qty, revenue aur EstimatedFoodCostPercent (current BOM/vendor rates) dekho.",
+      "Use ActualPostedFoodCostPercent se compare karo — agar us month ka ek bhi completed order fully cost nahi hua tha sale time par, yeh column blank dikhega reason ke saath, 0% kabhi nahi.",
       "Export CSV aur branch-summary CSV download karke displayed rows se milao."
     ],
-    "result": "CSV real DB report rows deta hai. Cost current recipes/vendor rates ka hai, historical posted COGS nahi; Reports se Accounts P&L revenue/COGS connect nahi hote. Empty period mein invented rows nahi aate."
+    "result": "CSV real DB report rows deta hai. Estimated cost current recipes/vendor rates ka hai; Actual (Posted) cost sale time ki capture hai aur incomplete hone par withheld hota hai, understate nahi. Reports se Accounts P&L revenue/COGS connect nahi hote. Har report apna module grant maangta hai, sirf REPORTS nahi."
   }
 },
   "/performance": {
@@ -95,58 +95,58 @@ export const GUIDE_EXAMPLES: Record<string, { en: GuideExample; hinglish: GuideE
 },
   "/tasks": {
   "en": {
-    "scenario": "Delegate Clean fridge in a QA branch only: creation and completion write real database records.",
+    "scenario": "Delegate Clean fridge in a QA branch only: creation and completion write real database records and real file bytes.",
     "steps": [
       "With TASKS_DELEGATION, click Delegate Task; enter Clean fridge and select the QA branch if offered.",
       "Choose the intended same-branch doer by name from the dropdown, select HIGH and a future due time, then click Delegate. If the list is empty or fails to load, resolve that before submitting.",
-      "Find the task and open Mark Done; submission is blocked without a non-empty Evidence attachment reference.",
-      "Enter a non-sensitive evidence reference such as fridge-check.jpg and Mark Done; reload to verify saved DONE. This is text, not an uploaded file."
+      "Find the task and open Mark Done — the button stays disabled until you attach a real photo (the dialog says a real camera photo is required). Select/take a photo; the app best-effort captures your location for a geofence check (denying it never blocks completion).",
+      "Submit Mark Done and reload to verify DONE persisted, then open View evidence to confirm the actual photo loads from the session-gated file endpoint."
     ],
-    "result": "Real task completion persists after page reload, not a page-local demo. No file bytes are uploaded and no reminders/cron run. Recurring definitions can be saved/paused, but do not automatically generate occurrences; recurring instance evidence is optional."
+    "result": "Real task completion persists after page reload with a real uploaded photo (not text) stored on private VPS disk; geofence status is recorded (true/false/unavailable) but never blocks completion. The daily cron can separately send a real WhatsApp due-reminder/escalation message for overdue recurring/delegated tasks, if that setting is enabled. Recurring definitions can be saved/paused, but do not automatically generate occurrences outside the cron."
   },
   "hinglish": {
-    "scenario": "Clean fridge sirf QA branch mein delegate karo: create aur completion real DB writes hain.",
+    "scenario": "Clean fridge sirf QA branch mein delegate karo: creation aur completion real DB records aur real file bytes likhte hain.",
     "steps": [
       "TASKS_DELEGATION se Delegate Task dabao; Clean fridge aur offered ho to QA branch chuno.",
       "Dropdown se intended same-branch doer naam se chuno, HIGH aur future due time set karke Delegate dabao. List empty ho ya load fail ho to pehle woh resolve karo.",
-      "Task ka Mark Done kholo; non-empty Evidence attachment reference ke bina submission blocked hai.",
-      "fridge-check.jpg jaisa non-sensitive reference daal kar Mark Done karo; reload par saved DONE dekho. Yeh text hai, uploaded file nahi."
+      "Task ka Mark Done kholo — button tab tak disabled rahega jab tak real photo attach na ho (dialog kehta hai real camera photo zaroori hai). Photo select/capture karo; app best-effort location capture karta hai geofence check ke liye (deny karne se completion block nahi hota).",
+      "Mark Done submit karo aur reload karke DONE verify karo, phir View evidence khol kar asli photo session-gated file endpoint se load hoti dekho."
     ],
-    "result": "Real completion page reload ke baad persist hai, page-local demo nahi. File bytes upload aur reminders/cron nahi. Recurring definition save/pause hoti hai par automatic occurrences nahi bante; recurring instance evidence optional hai."
+    "result": "Real completion page reload ke baad persist hai, real uploaded photo (text nahi) private VPS disk par save hai; geofence status record hota hai (true/false/unavailable) par completion kabhi block nahi karta. Daily cron alag se overdue recurring/delegated tasks ke liye real WhatsApp due-reminder/escalation message bhej sakta hai, agar woh setting enabled hai. Recurring definition save/pause hoti hai par cron ke bahar automatic occurrences nahi bante."
   }
 },
   "/inventory": {
     en: {
-      scenario: "Add a new practice ingredient with low opening stock in a permitted branch.",
-      steps: ["Choose your permitted branch and click Add Item.", "Name: Practice Ingredient (use a new name); Unit: kg; Opening quantity: 9; Minimum: 20; Maximum: 60.", "Select the intended branch and save. Do this only in a test branch: this screen writes real database records.", "Check that the row shows 9 kg and Low stock. Reload the page to confirm it remains saved."],
-      result: "This branch has a persisted stock row and a low-stock alert because 9 is below 20. Another branch's stock is unchanged. This is a real write, not a disposable page-only demo."
+      scenario: "Add a new practice ingredient with low opening stock AND a real opening batch/expiry in a permitted branch.",
+      steps: ["Choose your permitted branch and click Add Item.", "Name: Practice Ingredient (use a new name); Unit: kg; Opening quantity: 9; Minimum: 20; Maximum: 60; Batch reference: PRACTICE-B1; Expiry date: a date 30 days out.", "Select the intended branch and save. Do this only in a test branch: this screen writes real database records.", "Check that the row shows 9 kg and Low stock, and the Next expiry column shows your entered date. Open Expiry batches below and confirm the same batch/expiry persisted — reload to confirm."],
+      result: "This branch has a persisted stock row, a low-stock alert because 9 is below 20, and a real stock-batch row with the batch/expiry you entered (previously these fields were silently discarded). Another branch's stock is unchanged. This is a real write, not a disposable page-only demo."
     },
     hinglish: {
-      scenario: "Permitted branch mein kam opening stock wala naya practice ingredient add karo.",
-      steps: ["Apni permitted branch chuno aur Add Item dabao.", "Name: Practice Ingredient (naya naam lo); Unit: kg; Opening quantity: 9; Minimum: 20; Maximum: 60.", "Sahi branch select karke save karo. Sirf test branch mein try karo: yeh screen real DB record likhti hai.", "Row mein 9 kg aur Low stock dekho. Reload karke confirm karo ki record save hai."],
-      result: "Is branch ka stock save hoga aur 9, minimum 20 se kam hone ke kaaran alert aayega. Doosri branch ka stock nahi badlega. Yeh real DB write hai, page-only demo nahi."
+      scenario: "Permitted branch mein kam opening stock aur real opening batch/expiry wala naya practice ingredient add karo.",
+      steps: ["Apni permitted branch chuno aur Add Item dabao.", "Name: Practice Ingredient (naya naam lo); Unit: kg; Opening quantity: 9; Minimum: 20; Maximum: 60; Batch reference: PRACTICE-B1; Expiry date: 30 din aage ki date.", "Sahi branch select karke save karo. Sirf test branch mein try karo: yeh screen real DB record likhti hai.", "Row mein 9 kg aur Low stock, aur Next expiry column mein apni date dekho. Neeche Expiry batches kholkar same batch/expiry verify karo — reload karke confirm karo."],
+      result: "Is branch ka stock save hoga aur 9, minimum 20 se kam hone ke kaaran alert aayega, aur real stock-batch row (apka batch/expiry) save hoga (pehle yeh fields silently discard hote the). Doosri branch ka stock nahi badlega. Yeh real DB write hai, page-only demo nahi."
     }
   },
   "/purchase": {
   "en": {
-    "scenario": "In QA only, create a general-purchase PO, fail its GRN and inspect the real expected vendor claim; no money is received.",
+    "scenario": "Raise an Indent in a QA branch, get it approved, and watch Central Warehouse fulfill it — no vendor/GRN exists on this page anymore.",
     "steps": [
-      "Click New Purchase and select General purchase in a QA branch.",
-      "Select an existing vendor; enter Practice replacement part and Amount TSh500, then Create (Step 1: Buy). The vendor must already exist.",
-      "In Purchase Orders, Upload Bill (optional) only marks the step, not an upload. Click Mark Material Received once and inspect the saved GRN.",
-      "Open Quality Check, choose FAIL, add a failure note and Save quality. Open Vendor returns and reload: the failed quantity 1.000 and expected claim TSh500.00 persist. An Accounts user with VENDOR_REFUNDS can read the same Vendor refunds record."
+      "Click Raise Indent in a QA branch, add one raw-material line with Qty 5, and Raise.",
+      "Click Submit for Approval. If it isn't a spike/over-threshold, an authorized manager can Approve directly; otherwise only Owner can.",
+      "As Owner, open Warehouse & Transfers → Central Warehouse → Pending Request tab; find this branch's request and Dispatch it.",
+      "Back on /purchase, expand the APPROVED indent's fulfillment row and confirm it now shows received progress once the branch Receives the transfer."
     ],
-    "result": "PO, failed GRN and vendor claim persist. New FAIL/PARTIAL auto-creates claims; trusted older failed GRNs can be registered explicitly once from Vendor returns without another stock deduction. Unknown registration outcome permits only saved-record checking or exact replay. Legacy/unverifiable records require reconciliation. The expected refund/credit is not physical return proof, vendor acceptance or money received; no cash or journal is posted. File references remain text, not uploads."
+    "result": "A real Indent and its fulfillment progress persist. Vendor, PO, GRN, quality and invoice records are no longer created from /purchase at all — those live under Warehouse & Transfers' Central/Base Kitchen Purchase tabs."
   },
   "hinglish": {
-    "scenario": "Sirf QA mein general-purchase PO aur failed GRN banao aur real expected vendor claim dekho; paisa receive nahi hota.",
+    "scenario": "QA branch mein Indent raise karo, approve karwao, aur Central Warehouse se fulfill hote dekho — is page par ab koi vendor/GRN nahi hai.",
     "steps": [
-      "New Purchase dabao aur QA branch mein General purchase chuno.",
-      "Existing vendor chuno; Practice replacement part aur Amount TSh500 bharo, phir Create (Step 1: Buy). Vendor pehle se hona chahiye.",
-      "Purchase Orders mein Upload Bill (optional) sirf step mark hai, upload nahi. Mark Material Received ek baar dabao aur saved GRN dekho.",
-      "Quality Check mein FAIL chuno, failure note likho aur Save quality karo. Vendor returns kholo aur reload: failed qty 1.000 aur expected claim TSh500.00 save hain. VENDOR_REFUNDS wala Accounts user wahi Vendor refunds record dekh sakta hai."
+      "QA branch mein Raise Indent dabao, ek raw-material line Qty 5 ke saath add karo, aur Raise karo.",
+      "Submit for Approval dabao. Spike/over-threshold na ho to authorized manager seedha Approve kar sakta hai; warna sirf Owner kar sakta hai.",
+      "Owner se Warehouse & Transfers → Central Warehouse → Pending Request tab kholo; is branch ki request dhoondho aur Dispatch karo.",
+      "/purchase par wapas, APPROVED indent ki fulfillment row expand karo aur confirm karo ki branch Receive kare to received progress dikhta hai."
     ],
-    "result": "PO, failed GRN aur vendor claim persist hain. Naye FAIL/PARTIAL par auto claims bante hain; trusted purane failed GRN ko Vendor returns se explicitly ek baar register kar sakte ho, stock dobara deduct nahi. Unknown registration outcome par saved-record check ya exact replay hi karo. Legacy/unverifiable record par reconciliation required. Expected refund/credit physical return proof, vendor acceptance ya paisa received nahi; cash/journal post nahi hota. File reference text hai, upload nahi."
+    "result": "Real Indent aur uska fulfillment progress persist hota hai. Vendor, PO, GRN, quality aur invoice records ab /purchase se bilkul nahi bante — wo sab Warehouse & Transfers ke Central/Base Kitchen Purchase tabs mein hain."
   }
 },
   "/pos": {
@@ -163,14 +163,14 @@ export const GUIDE_EXAMPLES: Record<string, { en: GuideExample; hinglish: GuideE
   },
   "/cash-drop": {
     en: {
-      scenario: "Blind-close a configured QA test branch using a QA account with CASH_DROP. Real-write warning: End Shift & Handover persists the count and advances the run, not a disposable demo. Use an accepted incoming physical cash balance of TSh6,000 and only TSh550 completed CASH sales in this run; no float or safe withdrawal is modeled.",
-      steps: ["Open Cash Drop for the QA branch. Configure windows first via an authorized Owner/Branch Admin; Start Shift if needed and accept any PENDING incoming handover before counting. Expected cash stays hidden until submission.", "For actual physical cash TSh6,550, enter 6 notes of TSh1,000, 1 of TSh500, and Coins (TSh) 50; all other note counts zero. Coins means total shilling value, not coin count.", "Click End Shift & Handover once. Check the submitted result: expected TSh6,550 equals accepted incoming TSh6,000 plus this run's CASH sales TSh550; counted TSh6,550 gives zero shortage/excess. Card/UPI/Other show only this run's completed receipts, never incoming electronic amounts.", "Reload saved shift status. The next run is open but PENDING acceptance: its cashier reviews the physical cash and receipt summary on POS or Cash Drop, then clicks Accept Handover before sale or closing. If the write outcome is unknown, ask an administrator to verify saved records instead of resubmitting."],
-      result: "A real database cash-drop and handover preserve counted TSh6,550, expected TSh6,550 and zero variance; the ended run remains saved after reload. Accepted counted physical cash carries forward, including any actual shortage/excess. Card/UPI/Other are per-run receipts only, not money transfers. This is locally implemented, not a production-live claim. Owner-only orders remain in actual CASH sales and all tender receipts: reconciliation is unaffected. Closing/handover indirect totals can disclose true cash custody; this is intentional, not a guarantee that private sales cannot be inferred."
+      scenario: "Blind-close a configured QA test branch using a QA account with CASH_DROP. Real-write warning: End Shift & Handover persists the count and advances the run, not a disposable demo. Use an accepted incoming physical cash balance of TSh6,000 and only TSh550 completed CASH sales in this run; no safe withdrawal is modeled (an optional opening float is supported only on a branch's first-ever shift, not used here).",
+      steps: ["Open Cash Drop for the QA branch. Configure windows first via an authorized Owner/Branch Admin; Start Shift if needed and accept any PENDING incoming handover before counting. Expected cash stays hidden until submission.", "For actual physical cash TSh6,550, enter 6 notes of TSh1,000, 1 of TSh500, and Coins (TSh) 50; all other note counts zero. Coins means total shilling value, not coin count.", "Click End Shift & Handover once. Check the submitted result: expected TSh6,550 equals accepted incoming TSh6,000 plus this run's CASH sales TSh550; counted TSh6,550 gives zero shortage/excess. Card/Mobile Money/Other show only this run's completed receipts, never incoming electronic amounts.", "Reload saved shift status. The next run is open but PENDING acceptance: its cashier reviews the physical cash and receipt summary on POS or Cash Drop, then clicks Accept Handover before sale or closing. If the write outcome is unknown, ask an administrator to verify saved records instead of resubmitting."],
+      result: "A real database cash-drop and handover preserve counted TSh6,550, expected TSh6,550 and zero variance; the ended run remains saved after reload. Accepted counted physical cash carries forward, including any actual shortage/excess. Card/Mobile Money/Other are per-run receipts only, not money transfers. This is locally implemented, not a production-live claim. Owner-only orders remain in actual CASH sales and all tender receipts: reconciliation is unaffected. Closing/handover indirect totals can disclose true cash custody; this is intentional, not a guarantee that private sales cannot be inferred."
     },
     hinglish: {
-      scenario: "CASH_DROP wale QA account se configured QA test branch blind-close karo. Real-write warning: End Shift & Handover count save karke run aage badhata hai, disposable demo nahi. Accepted incoming physical cash TSh6,000 aur is run mein sirf TSh550 completed CASH sales rakho; float ya safe withdrawal modeled nahi.",
-      steps: ["QA branch ka Cash Drop kholo. Authorized Owner/Branch Admin se windows configure karwao; zarurat par Start Shift aur counting se pehle PENDING incoming handover accept karo. Submit tak expected cash hidden hai.", "Actual physical cash TSh6,550 ke liye TSh1,000 ke 6, TSh500 ka 1 note aur Coins (TSh) 50 bharo; baaki note counts zero. Coins ka matlab total shilling value hai, coin count nahi.", "End Shift & Handover ek baar dabao. Submitted result mein expected TSh6,550 = accepted incoming TSh6,000 + is run ki CASH sales TSh550; counted TSh6,550 par zero shortage/excess. Card/UPI/Other sirf is run ki completed receipts hain, incoming electronic amounts nahi.", "Saved shift status reload karo. Next run open hai par PENDING acceptance: cashier POS ya Cash Drop par physical cash aur receipt summary check karke Accept Handover kare, phir sale/close chalega. Write outcome unknown ho to admin se saved records verify karwao, resubmit mat karo."],
-      result: "Real database cash-drop aur handover mein counted TSh6,550, expected TSh6,550 aur zero variance save rehte hain; ended run reload ke baad bhi rehta hai. Accepted counted physical cash, actual shortage/excess samet, aage carry hota hai. Card/UPI/Other per-run receipts hain, money transfer nahi. Yeh locally implemented hai, production-live claim nahi. Owner-only orders actual CASH sales aur har tender receipt mein rehte hain; reconciliation nahi badalti. Closing/handover ke indirect totals true cash custody disclose kar sakte hain; yeh intentional hai, private sale infer na hone ki guarantee nahi."
+      scenario: "CASH_DROP wale QA account se configured QA test branch blind-close karo. Real-write warning: End Shift & Handover count save karke run aage badhata hai, disposable demo nahi. Accepted incoming physical cash TSh6,000 aur is run mein sirf TSh550 completed CASH sales rakho; safe withdrawal modeled nahi hai (optional opening float sirf branch ki pehli shift par supported hai, yahan use nahi hua).",
+      steps: ["QA branch ka Cash Drop kholo. Authorized Owner/Branch Admin se windows configure karwao; zarurat par Start Shift aur counting se pehle PENDING incoming handover accept karo. Submit tak expected cash hidden hai.", "Actual physical cash TSh6,550 ke liye TSh1,000 ke 6, TSh500 ka 1 note aur Coins (TSh) 50 bharo; baaki note counts zero. Coins ka matlab total shilling value hai, coin count nahi.", "End Shift & Handover ek baar dabao. Submitted result mein expected TSh6,550 = accepted incoming TSh6,000 + is run ki CASH sales TSh550; counted TSh6,550 par zero shortage/excess. Card/Mobile Money/Other sirf is run ki completed receipts hain, incoming electronic amounts nahi.", "Saved shift status reload karo. Next run open hai par PENDING acceptance: cashier POS ya Cash Drop par physical cash aur receipt summary check karke Accept Handover kare, phir sale/close chalega. Write outcome unknown ho to admin se saved records verify karwao, resubmit mat karo."],
+      result: "Real database cash-drop aur handover mein counted TSh6,550, expected TSh6,550 aur zero variance save rehte hain; ended run reload ke baad bhi rehta hai. Accepted counted physical cash, actual shortage/excess samet, aage carry hota hai. Card/Mobile Money/Other per-run receipts hain, money transfer nahi. Yeh locally implemented hai, production-live claim nahi. Owner-only orders actual CASH sales aur har tender receipt mein rehte hain; reconciliation nahi badalti. Closing/handover ke indirect totals true cash custody disclose kar sakte hain; yeh intentional hai, private sale infer na hone ki guarantee nahi."
     }
   },
   "/accounts": {
@@ -220,49 +220,49 @@ export const GUIDE_EXAMPLES: Record<string, { en: GuideExample; hinglish: GuideE
   "/admin/users": {
     en: {
       scenario: "Give a new cashier access only to POS and Cash Drop in a test branch.",
-      steps: ["As Owner or an authorized Branch Admin, click New User. Use a test employee's name and an unused 9-digit mobile number you control (starting 6 or 7, without +255).", "Set a new private password of at least 12 characters, Role: CASHIER, and the intended branch. Never copy a password from a guide or chat.", "Select only POS_CASHIER and CASH_DROP, then save. A Branch Admin can grant only permissions they already hold.", "Sign in separately as the test user. The sidebar and Guide Book should show only permitted modules; direct forbidden URLs remain denied."],
-      result: "A real account is saved with branch/module restrictions. This is not a page-only demo; remove or disable the practice account after testing."
+      steps: ["As Owner or an authorized Branch Admin, click New User. Use a test employee's name, a unique email address you control for sign-in, and optionally an unused 9-digit mobile number you control (starting 6 or 7, without +255, WhatsApp reminders only).", "Set a new private password of at least 12 characters, Role: CASHIER, and the intended branch. Never copy a password from a guide or chat.", "Select only POS_CASHIER and CASH_DROP, then save. A Branch Admin can grant only permissions they already hold.", "Sign in separately as the test user with that email/password. The sidebar and Guide Book should show only permitted modules; direct forbidden URLs remain denied."],
+      result: "A real account is saved with branch/module restrictions, signing in by email+password. This is not a page-only demo; remove or disable the practice account after testing."
     },
     hinglish: {
       scenario: "Test branch ke naye cashier ko sirf POS aur Cash Drop access do.",
-      steps: ["Owner ya authorized Branch Admin se New User dabao. Test employee ka naam aur apne control wala unused 9-digit mobile number do (6 ya 7 se shuru, +255 ke bina).", "Kam se kam 12-character ka naya private password set karo, Role: CASHIER aur sahi branch chuno. Guide/chat se password copy mat karo.", "Sirf POS_CASHIER aur CASH_DROP tick karke save karo. Branch Admin wahi grants de sakta hai jo khud uske paas hain.", "Alag session mein test user login karo. Sidebar aur Guide Book mein sirf permitted modules dikhne chahiye; forbidden direct URLs denied rahengi."],
-      result: "Branch/module restrictions wala real account save hota hai. Yeh page-only demo nahi; testing ke baad practice account disable/remove karo."
+      steps: ["Owner ya authorized Branch Admin se New User dabao. Test employee ka naam, apna control wala unique email address (sign-in ke liye), aur optional apne control wala unused 9-digit mobile number do (6 ya 7 se shuru, +255 ke bina, sirf WhatsApp reminders ke liye).", "Kam se kam 12-character ka naya private password set karo, Role: CASHIER aur sahi branch chuno. Guide/chat se password copy mat karo.", "Sirf POS_CASHIER aur CASH_DROP tick karke save karo. Branch Admin wahi grants de sakta hai jo khud uske paas hain.", "Alag session mein us email/password se test user login karo. Sidebar aur Guide Book mein sirf permitted modules dikhne chahiye; forbidden direct URLs denied rahengi."],
+      result: "Email+password se sign-in wala real account branch/module restrictions ke saath save hota hai. Yeh page-only demo nahi; testing ke baad practice account disable/remove karo."
     }
   },
   "/admin/branches": {
     en: {
-      scenario: "Owner adds a new practice branch without copying another branch's data.",
-      steps: ["As Owner, open Branches and click New Branch.", "Code: PRACTICE7; Name: Practice Vasant Kunj; Address: Test address. Use a unique code.", "Enter the branch's actual latitude/longitude and a geofence radius of 50 metres, then Save. Use a test branch rather than altering a real one.", "Reload and find the new branch. As Owner, Edit it and click Check deletion readiness. This reads linked-record counts only; no deletion or automatic cleanup occurs."],
-      result: "A real empty branch is saved and becomes selectable. Menus, recipes, users and stock are not cloned. Owner can inspect deletion readiness; linked records prevent API deletion and readiness is only a snapshot. Branch Admin can edit only their own branch, cannot create this new branch or read readiness counts. This screen offers no delete button."
+      scenario: "Owner adds a new practice branch without copying another branch's data, then checks (but does not use) deletion readiness.",
+      steps: ["As Owner, open Branches and click New Branch.", "Code: PRACTICE7; Name: Practice Vasant Kunj; Address: Test address; Operating concept: Fast food. Use a unique code.", "Enter the branch's actual latitude/longitude and a geofence radius of 50 metres, then Save. Use a test branch rather than altering a real one.", "Reload and find the new branch. As Owner, Edit it and click Check deletion readiness. This reads linked-record counts only; no deletion occurs automatically. Only click Delete branch if the result shows no linked records, and only on this disposable test branch."],
+      result: "A real empty branch is saved and becomes selectable. Menus, recipes, users and stock are not cloned. Owner can inspect deletion readiness; linked records prevent API deletion. If the check is clean, the same Edit dialog has a real Delete branch button that permanently removes it (server re-verifies first) — do not use it on a real business branch. Branch Admin can edit only their own branch and cannot create, clone or delete any branch."
     },
     hinglish: {
-      scenario: "Owner doosri branch ka data copy kiye bina nayi practice branch banaye.",
-      steps: ["Owner se Branches kholo aur New Branch dabao.", "Code: PRACTICE7; Name: Practice Vasant Kunj; Address: Test address. Unique code lo.", "Branch ke actual latitude/longitude aur 50 metre geofence radius bharo, phir Save karo. Real branch badalne ke bajaye test branch use karo.", "Reload par nayi branch dekho. Owner se Edit karke Deletion readiness check karein dabao. Sirf linked-record counts padhe jaate hain; deletion ya automatic cleanup nahi hota."],
-      result: "Real, khali branch save hogi aur selectable banegi. Menu, recipes, users ya stock clone nahi hote. Owner deletion readiness dekh sakta hai; linked records par API deletion blocked aur readiness sirf snapshot hai. Branch Admin sirf apni branch edit kar sakta hai; nayi branch create ya readiness counts read nahi kar sakta. Screen par delete button nahi hai."
+      scenario: "Owner doosri branch ka data copy kiye bina nayi practice branch banaye, phir deletion readiness check kare (delete na kare).",
+      steps: ["Owner se Branches kholo aur New Branch dabao.", "Code: PRACTICE7; Name: Practice Vasant Kunj; Address: Test address; Operating concept: Fast food. Unique code lo.", "Branch ke actual latitude/longitude aur 50 metre geofence radius bharo, phir Save karo. Real branch badalne ke bajaye test branch use karo.", "Reload par nayi branch dekho. Owner se Edit karke Deletion readiness check karein dabao. Sirf linked-record counts padhe jaate hain; automatic deletion nahi hoti. Sirf agar result mein koi linked record na dikhe, tabhi Delete branch dabao, aur sirf isi disposable test branch par."],
+      result: "Real, khali branch save hogi aur selectable banegi. Menu, recipes, users ya stock clone nahi hote. Owner deletion readiness dekh sakta hai; linked records par API deletion blocked. Agar check clean ho, to isi Edit dialog mein real Delete branch button hai jo permanently delete karta hai (server pehle dobara verify karta hai) — isse real business branch par use mat karo. Branch Admin sirf apni branch edit kar sakta hai; create, clone ya delete nahi kar sakta."
     }
   },
   "/admin/settings/shifts": {
     en: {
       scenario: "Configure and cycle shifts only in an isolated QA test branch/account. Owner selects the QA branch, or a Branch Admin (BRANCH_MANAGER) with SHIFT_MANAGEMENT configures their own QA branch. The QA cashier needs CASH_DROP and POS_CASHIER. Real-write warning: configuration, starts, closes and acceptance persist; these are not production-live verification steps.",
       steps: ["Open /admin/settings/shifts, select the QA branch, and use English (default) or optionally Hinglish. Set Shift A 00:00-12:00 and Add Shift for Shift B 12:00-00:00, then Save Shifts. The 1-12 windows must tile all 24h in EAT, with no gaps or overlaps.", "When no run is open, click Start Shift and Reload saved status. The server chooses the current window. Scheduled end is a reminder only: neither start nor close happens automatically at the clock time.", "Using the QA cashier with CASH_DROP, open Cash Drop, accept any pending incoming handover, count physical cash and manually click End Shift & Handover once. The ended run is preserved and the next run opens with a PENDING handover.", "Open POS as the next QA cashier: sale is blocked until amounts are reviewed and Accept Handover is clicked. For a single-shift cycle, save one 00:00-00:00 window; closing still opens a fresh run requiring acceptance. Reload status; changed windows never rewrite historical run times or delete old definition rows."],
-      result: "Real PostgreSQL definitions, runs and handovers persist. Only Owner or a granted Branch Admin can configure, and Branch Admin is own-branch only. Unconfigured branches retain legacy POS but cannot real-close. Accepted incoming physical cash plus current CASH sales determines expected closing; Card/UPI/Other are per-run receipts, not transfers. Initial cash float and safe withdrawals are not modeled."
+      result: "Real PostgreSQL definitions, runs and handovers persist. Only Owner or a granted Branch Admin can configure, and Branch Admin is own-branch only. Unconfigured branches retain legacy POS but cannot real-close. Accepted incoming physical cash plus current CASH sales (or an optional opening float on a branch's first-ever shift) determines expected closing; Card/Mobile Money/Other are per-run receipts, not transfers. An Owner-only Dispatch to Head Office (instead of a normal handover, on the branch's actual final shift) ends the run without opening a next one and requires separate Owner acceptance — safe withdrawals otherwise are not modeled."
     },
     hinglish: {
       scenario: "Shifts sirf isolated QA test branch/account mein configure aur cycle karo. Owner QA branch chune, ya SHIFT_MANAGEMENT wala Branch Admin (BRANCH_MANAGER) apni QA branch configure kare. QA cashier ko CASH_DROP aur POS_CASHIER chahiye. Real-write warning: config, start, close aur acceptance persist hote hain; yeh production-live verification steps nahi.",
       steps: ["/admin/settings/shifts kholo, QA branch chuno aur English (default) ya optional Hinglish use karo. Shift A 00:00-12:00 aur Add Shift se Shift B 12:00-00:00 set karke Save Shifts karo. 1-12 windows EAT mein pura 24h cover karein, gap/overlap nahi.", "Run open na ho to Start Shift aur Reload saved status dabao. Server current window chunta hai. Scheduled end sirf reminder hai: clock time par start ya close automatic nahi hota.", "CASH_DROP wale QA cashier se Cash Drop kholo, pending incoming handover accept karo, physical cash gino aur manually End Shift & Handover ek baar dabao. Ended run preserve hota hai aur next run PENDING handover ke saath khulta hai.", "Next QA cashier se POS kholo: amounts review aur Accept Handover tak sale blocked hai. Single-shift cycle ke liye ek 00:00-00:00 window save karo; close par phir naya run acceptance maangega. Status reload karo; windows change se historical run times rewrite ya old definition rows delete nahi hote."],
-      result: "Real PostgreSQL definitions, runs aur handovers persist hain. Sirf Owner ya granted Branch Admin configure karega; Branch Admin apni branch tak limited hai. Unconfigured branch ka legacy POS chalta hai par real-close nahi. Accepted incoming physical cash + current CASH sales expected closing hai; Card/UPI/Other per-run receipts hain, transfers nahi. Initial cash float aur safe withdrawals modeled nahi hain."
+      result: "Real PostgreSQL definitions, runs aur handovers persist hain. Sirf Owner ya granted Branch Admin configure karega; Branch Admin apni branch tak limited hai. Unconfigured branch ka legacy POS chalta hai par real-close nahi. Accepted incoming physical cash + current CASH sales (ya branch ki pehli shift par optional opening float) expected closing hai; Card/Mobile Money/Other per-run receipts hain, transfers nahi. Owner-only Dispatch to Head Office (normal handover ke bajaye, branch ki asli aakhri shift par) run end karta hai bina naya khole aur alag Owner acceptance chahiye — baaki safe withdrawals modeled nahi hain."
     }
   },
   "/admin/settings/whatsapp": {
     en: {
-      scenario: "Owner connects provider configuration for a WhatsApp number they control.",
-      steps: ["In your own ChatXFlow account, connect your WhatsApp number through its QR flow.", "As Owner, open WhatsApp Settings and paste the actual Developer API Token privately into the token field. Never paste it into chat or this guide.", "Set your WhatsApp phone number, leave the approved base URL as https://chatxflow.online and click Save Settings.", "Reload to confirm the saved configuration. When editing later, leave the token blank to retain the existing token."],
-      result: "Provider configuration is saved in the real database and token display is masked. Saving alone does not send a message or enable reminders, approvals, webhooks or the 8AM summary."
+      scenario: "Owner connects provider configuration for a WhatsApp number they control, then reviews which automations are currently sending messages.",
+      steps: ["In your own ChatXFlow account, connect your WhatsApp number through its QR flow.", "As Owner, open WhatsApp Settings and paste the actual Developer API Token privately into the token field. Never paste it into chat or this guide.", "Set your WhatsApp phone number, optionally a Community link and app public URL, leave the approved base URL as https://chatxflow.online, and click Save Settings.", "Scroll to 'Automated WhatsApp messages' and note all 5 toggles (task reminders, escalation, daily summary, indent approval, customer thank-you) are ON by default — turn off any you don't want running yet, then Save Settings again."],
+      result: "Provider configuration is saved in the real database and token display is masked. Saving credentials alone does not send a message. However, the 5 automated triggers below it are already live and default-on — they keep sending unless explicitly toggled off here, independent of whether credentials were ever configured. There is no inbound webhook."
     },
     hinglish: {
-      scenario: "Owner apne control wale WhatsApp number ki provider settings connect kare.",
-      steps: ["Apne ChatXFlow account mein QR flow se WhatsApp number connect karo.", "Owner se WhatsApp Settings kholo aur actual Developer API Token privately token field mein paste karo. Chat ya guide mein kabhi paste mat karo.", "Apna WhatsApp phone set karo, approved Base URL https://chatxflow.online hi rakho aur Save Settings dabao.", "Reload karke saved configuration confirm karo. Baad mein token blank chhodne par existing token retain hota hai."],
-      result: "Provider settings real DB mein save hoti hain aur token masked dikhta hai. Sirf Save se message send, reminders, approvals, webhooks ya 8AM summary enable nahi hote."
+      scenario: "Owner apne control wale WhatsApp number ki provider settings connect kare, phir dekhe ki konsi automations abhi messages bhej rahi hain.",
+      steps: ["Apne ChatXFlow account mein QR flow se WhatsApp number connect karo.", "Owner se WhatsApp Settings kholo aur actual Developer API Token privately token field mein paste karo. Chat ya guide mein kabhi paste mat karo.", "Apna WhatsApp phone set karo, optional Community link aur app public URL bharo, approved Base URL https://chatxflow.online hi rakho aur Save Settings dabao.", "'Automated WhatsApp messages' tak scroll karo aur dekho ki saare 5 toggles (task reminders, escalation, daily summary, indent approval, customer thank-you) default ON hain — jo nahi chahiye unhe off karke dobara Save Settings dabao."],
+      result: "Provider settings real DB mein save hoti hain aur token masked dikhta hai. Sirf credentials save karne se message send nahi hota. Lekin neeche ke 5 automated triggers already live aur default-on hain — yahan explicit off kiye bina chalte rahenge, credentials configure hone ya na hone se farak nahi padta. Inbound webhook koi nahi hai."
     }
   },
   "/waiter": {
@@ -292,13 +292,13 @@ export const GUIDE_EXAMPLES: Record<string, { en: GuideExample; hinglish: GuideE
   "/warehouse": {
     en: {
       scenario: "Dispatch stock from Central to a branch, then confirm receipt with a deliberate shortfall.",
-      steps: ["As Owner, open Warehouse & Transfers and create a CENTRAL warehouse (if none exists) and a BRANCH warehouse for your test branch.", "Click Dispatch Transfer: From Central, To your test branch, pick a raw material, Qty dispatched: 10.", "Check Inventory for that branch — stock has NOT changed yet (dispatch is a paper record only).", "Click Receive on the DISPATCHED row and enter Qty received: 9. Confirm the branch's Inventory now shows +9, and the transfer shows a 1-unit shortfall."],
-      result: "A real stock_transfers row moves DISPATCHED → RECEIVED, and branch inventory_stock only changes at the Receive step — proving dispatch alone never touches live stock, and variance is tracked, not silently dropped."
+      steps: ["As Owner, open Warehouse & Transfers and create a CENTRAL warehouse (if none exists) and a BRANCH warehouse for your test branch.", "Click Dispatch Transfer: From Central, To your test branch, pick a raw material, Qty dispatched: 10.", "Check Inventory for that branch — branch stock has NOT changed yet. But open the Central Warehouse's own Inventory tab: its tracked stock already dropped by 10 (dispatch is a real FEFO-allocated debit at the source, not a paper record).", "Click Receive on the DISPATCHED row and enter Qty received: 9. Confirm the branch's Inventory now shows +9, and the transfer shows a 1-unit shortfall."],
+      result: "A real stock_transfers row moves DISPATCHED → RECEIVED; Central's own warehouse stock debits immediately at dispatch (FEFO, from real dated lots), while branch inventory_stock only changes at the Receive step — two real, separate stock movements, not one paper record plus one real one. Variance is tracked, not silently dropped."
     },
     hinglish: {
       scenario: "Central se branch ko stock dispatch karo, phir jaan-boojh kar shortfall ke saath receive confirm karo.",
-      steps: ["Owner se Warehouse & Transfers kholo aur CENTRAL warehouse (agar na ho) + apni test branch ka BRANCH warehouse banao.", "Dispatch Transfer dabao: From Central, To apni test branch, koi raw material chuno, Qty dispatched: 10.", "Us branch ka Inventory check karo — stock abhi NAHI badla (dispatch sirf paper record hai).", "DISPATCHED row par Receive dabao aur Qty received: 9 bharo. Confirm karo branch ki Inventory ab +9 dikhti hai, aur transfer mein 1-unit shortfall dikhta hai."],
-      result: "Real stock_transfers row DISPATCHED → RECEIVED move hoti hai, aur branch inventory_stock sirf Receive step par badalti hai — proof ki dispatch akela kabhi live stock nahi chhuta, aur variance track hoti hai, silently drop nahi hoti."
+      steps: ["Owner se Warehouse & Transfers kholo aur CENTRAL warehouse (agar na ho) + apni test branch ka BRANCH warehouse banao.", "Dispatch Transfer dabao: From Central, To apni test branch, koi raw material chuno, Qty dispatched: 10.", "Us branch ka Inventory check karo — branch stock abhi nahi badla. Lekin Central Warehouse ka apna Inventory tab kholo: uska tracked stock 10 se already kam ho gaya hai (dispatch source par ek real FEFO-allocated debit hai, paper record nahi).", "DISPATCHED row par Receive dabao aur Qty received: 9 bharo. Confirm karo branch ki Inventory ab +9 dikhti hai, aur transfer mein 1-unit shortfall dikhta hai."],
+      result: "Real stock_transfers row DISPATCHED → RECEIVED move hoti hai; Central ka apna warehouse stock dispatch par hi turant debit hota hai (FEFO, real dated lots se), jabki branch inventory_stock sirf Receive step par badalti hai — do real, alag stock movements, ek paper + ek real nahi. Variance track hoti hai, silently drop nahi hoti."
     }
   },
   "/accounts-vat": {
