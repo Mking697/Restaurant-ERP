@@ -258,7 +258,7 @@ export async function createPosOrder(tx: Executor, actor: Identity, branchId: st
   const cogs = await computeOrderCogs(tx, branchId, lines);
   const now = new Date();
   const orderNumber = `ORD-${Date.now()}-${orderId.slice(0, 4)}`;
-  const pickupToken = await allocatePickupToken(tx, branchId, channel, now);
+  const pickupToken = await allocatePickupToken(tx, branchId, channel, now, flow);
   await tx.insert(posOrders).values({ id: orderId, branchId, orderNumber, channel, operatingConcept: branch.operatingConcept, tableNo, counterNo, customerPhone, customerName, serviceStatus: "ACTIVE", revision: 1, subtotal: discount.subtotal, discountPercent: discount.discountPercent, discountAmount: discount.discountAmount, discountReason: discount.discountReason, taxAmount: discount.taxAmount, totalAmount: discount.totalAmount, tenderCurrencyCode: payment.tenderCurrencyCode, fxRateToInr: payment.fxRateToInr, tenderCurrencyAmount: payment.tenderCurrencyAmount, tenderType, status: flow === "PRODUCTION_FIRST" ? "OPEN" : "PAID", cashierId: actor.id, shiftRunId, cogsAmount: cogs.cogsAmount, cogsComplete: cogs.complete, stockDeductedAt: now, settledAt: flow === "PAYMENT_FIRST" ? now : null, pickupToken });
   await maybeAlertHighDiscount(tx, branchId, orderId, discount);
   const tickets = await insertLinesAndTickets(tx, orderId, branchId, lines, itemById, branch.vatRatePercent);
@@ -337,6 +337,16 @@ export async function settlePosOrder(tx: Executor, actor: Identity, orderId: str
   const branch = await branchSettings(tx, order.branchId);
   if (order.operatingConcept !== "CONVENTIONAL" || order.channel !== "DINE_IN" || order.status !== "OPEN") throw new HttpError(409, "Only an OPEN conventional dine-in order can be settled");
   if (!order.stockDeductedAt) throw new HttpError(409, "Order stock has not been posted; do not settle until the kitchen posting is verified");
+  // Dec 2026 (real-use audit, GAP: a bill could be settled/PAID while its
+  // kitchen/bar tickets were still SENT/PREPARING/READY, with no signal
+  // anywhere that payment and food-ready status had diverged — payment
+  // status and food-ready status are intentionally independent (see
+  // requestPosOrderBilling's comment: a guest may pay before dessert
+  // arrives), so this is deliberately NON-blocking — but the Cashier must
+  // see it. unservedTicketCount rides on the success result so the UI can
+  // surface a clear warning instead of silence.
+  const pendingTicketsAtSettle = await tx.select({ status: posProductionTickets.status }).from(posProductionTickets).where(eq(posProductionTickets.orderId, orderId));
+  const unservedTicketCount = pendingTicketsAtSettle.filter(t => t.status !== "SERVED" && t.status !== "CANCELLED").length;
   const { shiftRunId } = await requireOperableShift(tx, order.branchId);
   // Discount decided at the moment the bill is actually settled — the
   // natural point to comp a table (complaint, staff meal, birthday). See
@@ -379,7 +389,7 @@ export async function settlePosOrder(tx: Executor, actor: Identity, orderId: str
       await earnPoints(tx, actor, order.branchId, customer.id, orderId);
     } catch { /* best-effort — never block settlement on a rewards hiccup */ }
   }
-  const result = { order: { id: orderId, orderNumber: order.orderNumber, status: "PAID", tenderType }, receipt: receiptResult, finalDocument: final.document, ...(final.unavailableReason ? { documentUnavailableReason: final.unavailableReason } : {}), inventoryDeducted: [], semiFgDeducted: [] };
+  const result = { order: { id: orderId, orderNumber: order.orderNumber, status: "PAID", tenderType }, receipt: receiptResult, finalDocument: final.document, ...(final.unavailableReason ? { documentUnavailableReason: final.unavailableReason } : {}), inventoryDeducted: [], semiFgDeducted: [], unservedTicketCount };
   Object.assign(result, collection);
   await saveAttempt(tx, order.branchId, orderId, actor.id, "SETTLE", key, input, result);
   return result;

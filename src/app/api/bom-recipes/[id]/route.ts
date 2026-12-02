@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { bomRecipes } from "@/db/schema/menu";
 import { mutate } from "@/lib/server/auth";
@@ -20,6 +20,14 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
       branchScope(actor, row.branchId);
       await lockRecipeBranch(tx, row.branchId);
       if (row.lockedByHq && actor.role !== "SUPER_ADMIN") throw new HttpError(403, "This component is HQ-locked");
+      // Dec 2026 (real-use audit, GAP: deleting single rows down to zero left
+      // a menu item with NO recipe at all, with no warning here — it only
+      // surfaced much later as "Missing recipe for X" at order time, or a
+      // silently-incomplete COGS at sale time. The bulk Recipe Builder save
+      // already enforces "1-50 ingredient rows" (bom.ts) for exactly this
+      // reason; this single-row delete path bypassed that floor entirely.
+      const siblings = await tx.select({ id: bomRecipes.id }).from(bomRecipes).where(and(eq(bomRecipes.menuItemId, row.menuItemId), eq(bomRecipes.branchId, row.branchId)));
+      if (siblings.length <= 1) throw new HttpError(409, "Cannot delete the last remaining ingredient — a dish needs at least one recipe row. Edit the recipe to replace it instead.");
       await tx.delete(bomRecipes).where(eq(bomRecipes.id, id));
       await resyncFastFoodRecipeFromDb(tx, row.branchId, row.menuItemId);
     });

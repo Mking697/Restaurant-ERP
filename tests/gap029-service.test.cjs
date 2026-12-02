@@ -27,15 +27,16 @@ function tokenHarness() {
   return { state, tx, allocatePickupToken: module.exports.allocatePickupToken };
 }
 
-test('allocatePickupToken: TAKEAWAY-only, sequential per branch/business-day, branch-isolated, never reused across a business-day rollover', async () => {
+test('allocatePickupToken: PAYMENT_FIRST only (any channel), excludes a Conventional dine-in PRODUCTION_FIRST table, sequential per branch/business-day, branch-isolated, never reused across a business-day rollover', async () => {
   const h = tokenHarness();
-  assert.equal(await h.allocatePickupToken(h.tx, 'branch-a', 'DINE_IN', new Date('2026-11-04T10:00:00Z')), '', 'DINE_IN never gets a pickup token');
-  assert.equal(await h.allocatePickupToken(h.tx, 'branch-a', 'SWIGGY', new Date('2026-11-04T10:00:00Z')), '', 'platform channels are out of this scope');
+  assert.equal(await h.allocatePickupToken(h.tx, 'branch-a', 'DINE_IN', new Date('2026-11-04T10:00:00Z'), 'PRODUCTION_FIRST'), '', 'a Conventional dine-in table (PRODUCTION_FIRST) never gets a pickup token');
+  assert.equal(await h.allocatePickupToken(h.tx, 'branch-a', 'DINE_IN', new Date('2026-11-04T10:00:00Z'), 'PAYMENT_FIRST'), 'T-1', 'a Fast Food counter order rung in as DINE_IN is still PAYMENT_FIRST and must get a token');
+  assert.equal(await h.allocatePickupToken(h.tx, 'branch-a', 'SWIGGY', new Date('2026-11-04T10:00:00Z'), 'PRODUCTION_FIRST'), '', 'PRODUCTION_FIRST is excluded regardless of channel');
 
   const t1 = await h.allocatePickupToken(h.tx, 'branch-a', 'TAKEAWAY', new Date('2026-11-04T10:00:00Z'));
   const t2 = await h.allocatePickupToken(h.tx, 'branch-a', 'TAKEAWAY', new Date('2026-11-04T11:00:00Z'));
   const t3 = await h.allocatePickupToken(h.tx, 'branch-a', 'TAKEAWAY', new Date('2026-11-04T12:00:00Z'));
-  assert.deepEqual([t1, t2, t3], ['T-1', 'T-2', 'T-3'], 'sequential within the same branch/business-day');
+  assert.deepEqual([t1, t2, t3], ['T-1', 'T-2', 'T-3'], 'sequential within the same branch/business-day (its own channel-scoped sequence, separate from the DINE_IN sequence above)');
 
   // A different branch on the exact same business day starts its own count at 1.
   const otherBranch = await h.allocatePickupToken(h.tx, 'branch-b', 'TAKEAWAY', new Date('2026-11-04T10:30:00Z'));
@@ -45,6 +46,6 @@ test('allocatePickupToken: TAKEAWAY-only, sequential per branch/business-day, br
   const rolledOver = await h.allocatePickupToken(h.tx, 'branch-a', 'TAKEAWAY', new Date('2026-11-04T21:30:00Z'));
   assert.equal(rolledOver, 'T-1', 'a new Tanzania business day starts a fresh sequence');
 
-  // Still the same calendar day (branch-a's 4th token overall would be T-4 if not rolled) must not collide with rolled T-1.
-  assert.equal(h.state.posTokenSequences.filter(r => r.branchId === 'branch-a').length, 2, 'one scope row per distinct branch/business-day');
+  // Still the same calendar day (branch-a's DINE_IN and TAKEAWAY sequences are separate rows); the rollover adds a third.
+  assert.equal(h.state.posTokenSequences.filter(r => r.branchId === 'branch-a').length, 3, 'one scope row per distinct branch/business-day/channel');
 });

@@ -10,9 +10,17 @@ import type { OrderChannel } from "./pos-order-policy";
 // statutory invoice number (pos_documents.number is a separate, legally
 // approved identity; this token is never reused as one).
 //
-// Scoped to TAKEAWAY only in this pass (the gap's explicit title); a dine-in
-// table order never gets a pickup token. GAP-030 may layer a platform-
-// specific display token for SWIGGY/ZOMATO on top of this same allocator.
+// Scoped to any PAYMENT_FIRST order (counter-service — Fast Food of any
+// channel, or a Conventional branch's own takeaway/counter sale) — a
+// Conventional dine-in table (PRODUCTION_FIRST) never gets a pickup token,
+// since the table number already serves that purpose.
+// Dec 2026 (real-use audit, GAP: a Fast Food order rung in as DINE_IN — a
+// normal, UI-offered choice for "eats in at the counter" — got channel
+// "DINE_IN" and so NEVER got a pickup token under the old TAKEAWAY-only
+// allowlist, even though it is a PAYMENT_FIRST counter order exactly like
+// TAKEAWAY. Now keyed off the order's flow, not its raw channel, so every
+// PAYMENT_FIRST order (any channel) gets a callable "T-<n>" number and only
+// a true Conventional dine-in table is excluded.
 //
 // Atomic under concurrency: the single INSERT ... ON CONFLICT DO UPDATE
 // below serializes on the row lock Postgres takes for the conflicting
@@ -24,10 +32,9 @@ import type { OrderChannel } from "./pos-order-policy";
 // business day is a new scope row starting back at 1. Two branches never
 // collide because branchId is part of the scope key.
 // ---------------------------------------------------------------------------
-const PICKUP_TOKEN_CHANNELS: readonly OrderChannel[] = ["TAKEAWAY"];
 
-export async function allocatePickupToken(tx: Executor, branchId: string, channel: OrderChannel, now: Date): Promise<string> {
-  if (!PICKUP_TOKEN_CHANNELS.includes(channel)) return "";
+export async function allocatePickupToken(tx: Executor, branchId: string, channel: OrderChannel, now: Date, flow: "PAYMENT_FIRST" | "PRODUCTION_FIRST" = "PAYMENT_FIRST"): Promise<string> {
+  if (flow !== "PAYMENT_FIRST") return "";
   const businessDate = businessDateString(now);
   const result = await tx.execute<{ last_value: number }>(sql`
     insert into pos_token_sequences (id, branch_id, business_date, channel, last_value)

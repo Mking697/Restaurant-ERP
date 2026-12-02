@@ -330,6 +330,8 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
         const settlementResult = { ...settlement, order: { ...settlement.order, flow: "PRODUCTION_FIRST" as const }, kot: [], whatsapp: { attempted: false, sent: false } };
         if (!await reloadOrders(settlementResult)) setError("Settlement confirmed. Could not reload the order list; do not submit it again.");
         notify(settlement.receipt?.discountAmount && Number(settlement.receipt.discountAmount) > 0 ? `Order settled with a discount of TSh ${settlement.receipt.discountAmount}.` : "Order settled.");
+        const unserved = (data as { unservedTicketCount?: number }).unservedTicketCount ?? 0;
+        if (unserved > 0) notifyError(uiText(`Warning: order settled while ${unserved} kitchen/bar ticket(s) are still not served.`, `Warning: order settle ho gaya lekin ${unserved} kitchen/bar ticket(s) abhi tak serve nahi hui hai.`));
       } else {
         const dispatchResult = { ...(data as unknown as OrderResult), kot: [], receipt: null, whatsapp: { attempted: false, sent: false } };
         if (!await reloadOrders(dispatchResult)) setError("Items confirmed. Could not reload the order list; do not submit them again.");
