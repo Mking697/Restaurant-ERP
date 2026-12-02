@@ -16,8 +16,14 @@ import type { Executor } from "./auth";
 import { assertBaseKitchenAccess, assertCentralStoreAccess, HttpError, type Identity } from "./permissions";
 import { numeric, string } from "./http";
 import { decimal, MAX_QUANTITY, quantity } from "./production-quantity";
-import { allocateLocatedConsume, creditLocatedBatch } from "./stock-batches";
+import { allocateLocatedConsume, creditLocatedBatch, type BatchAllocation } from "./stock-batches";
+import { creditPreparedBatch } from "./prepared-batches";
 import { creditWarehouseStock, debitWarehouseStock } from "./warehouse-stock";
+import { warehouseStock } from "../../db/schema/warehouse-stock";
+import { stockBatches } from "../../db/schema/inventory";
+import { businessDateString } from "./business-calendar";
+import { planBaseKitchenProduction } from "./base-kitchen-planning";
+import { calendarDate, fields, text } from "./batch-policy";
 
 function identifier(value: unknown, field: string, max: number): string {
   if (typeof value !== "string" || !value.trim() || value !== value.trim() || value.length > max || /[\x00-\x1f\x7f]/.test(value)) throw new HttpError(400, `Invalid ${field}`);
@@ -83,6 +89,33 @@ export async function saveBaseKitchenRecipe(tx: Executor, actor: Identity, input
   return tx.select().from(baseKitchenBomRecipes).where(eq(baseKitchenBomRecipes.baseKitchenMenuItemId, baseKitchenMenuItemId));
 }
 
+async function loadProductionPlan(tx: Executor, warehouseId: string, baseKitchenMenuItemId: string, outputQty: string) {
+  const [item] = await tx.select().from(baseKitchenMenuItems).where(eq(baseKitchenMenuItems.id, baseKitchenMenuItemId)).limit(1);
+  if (!item || !item.isActive) throw new HttpError(404, "Base Kitchen item not found or inactive");
+  const recipe = await tx.select().from(baseKitchenBomRecipes).where(eq(baseKitchenBomRecipes.baseKitchenMenuItemId, baseKitchenMenuItemId));
+  const materialIds = [...new Set(recipe.map(row => row.rawMaterialId))];
+  const materialCatalog = materialIds.length ? await tx.select().from(rawMaterials).where(inArray(rawMaterials.id, materialIds)) : [];
+  const materialById = new Map(materialCatalog.map(row => [row.id, row]));
+  const lines = recipe.map(row => {
+    const material = materialById.get(row.rawMaterialId);
+    if (!material) throw new HttpError(409, "Recipe raw material not found");
+    return { ...row, name: material.name, unit: material.unit, sourceWarehouseType: material.sourceWarehouseType };
+  });
+  const balances = materialIds.length ? await tx.select().from(warehouseStock).where(and(eq(warehouseStock.warehouseId, warehouseId), inArray(warehouseStock.rawMaterialId, materialIds))) : [];
+  const lots = materialIds.length ? await tx.select().from(stockBatches).where(and(eq(stockBatches.warehouseId, warehouseId), inArray(stockBatches.rawMaterialId, materialIds))) : [];
+  const plan = planBaseKitchenProduction(outputQty, lines, balances, lots, businessDateString());
+  return { item, lines, plan };
+}
+
+export async function previewBaseKitchenProduction(tx: Executor, actor: Identity, input: Record<string, unknown>) {
+  assertBaseKitchenAccess(actor);
+  const baseKitchenMenuItemId = string(input.baseKitchenMenuItemId, "baseKitchenMenuItemId");
+  const outputQty = decimal(quantity(numeric(input.quantity, "quantity")));
+  const warehouse = await getBaseKitchenWarehouse(tx);
+  const { plan } = await loadProductionPlan(tx, warehouse.id, baseKitchenMenuItemId, outputQty);
+  return { warehouseId: warehouse.id, baseKitchenMenuItemId, ...plan };
+}
+
 // --- Base Kitchen production: consumes ITS OWN raw stock, credits ITS OWN Semi-FG balance ---
 
 export interface BaseKitchenProductionSnapshot {
@@ -90,64 +123,73 @@ export interface BaseKitchenProductionSnapshot {
   unit: string;
   quantity: string;
   recipe: { rawMaterialId: string; qtyPerUnit: string; name: string; unit: string }[];
-  inputsConsumed: { rawMaterialId: string; qtyDeducted: string }[];
+  request?: { baseKitchenMenuItemId: string; quantity: string; batchNo: string; expiryDate: string; idempotencyKey: string };
+  inputsConsumed: { rawMaterialId: string; qtyDeducted: string; allocations?: BatchAllocation[] }[];
+}
+
+function normalizedProductionRequest(input: Record<string, unknown>) {
+  fields(input, ["baseKitchenMenuItemId", "quantity", "batchNo", "expiryDate", "idempotencyKey"]);
+  const batchNo = text(input.batchNo, "batchNo", 200);
+  if (/[\x00-\x1f\x7f]/.test(batchNo)) throw new HttpError(400, "Invalid batchNo");
+  const expiryDate = calendarDate(input.expiryDate);
+  if (!expiryDate) throw new HttpError(400, "A real output expiryDate is required");
+  return { baseKitchenMenuItemId: string(input.baseKitchenMenuItemId, "baseKitchenMenuItemId"),
+    quantity: decimal(quantity(numeric(input.quantity, "quantity"))), batchNo, expiryDate,
+    idempotencyKey: identifier(input.idempotencyKey, "idempotencyKey", 128) };
 }
 
 export async function produceBaseKitchenSemiFg(tx: Executor, actorId: string, actor: Identity, input: Record<string, unknown>) {
   assertBaseKitchenAccess(actor);
   const warehouse = await getBaseKitchenWarehouse(tx);
   const baseKitchenMenuItemId = string(input.baseKitchenMenuItemId, "baseKitchenMenuItemId");
-  const outputQty = numeric(input.quantity, "quantity");
-  if (!(Number(outputQty) > 0)) throw new HttpError(400, "quantity must be positive");
+  const outputQty = decimal(quantity(numeric(input.quantity, "quantity")));
   const idempotencyKey = identifier(input.idempotencyKey, "idempotencyKey", 128);
 
   const [existing] = await tx.select().from(baseKitchenSemiFgProductions).where(and(eq(baseKitchenSemiFgProductions.warehouseId, warehouse.id), eq(baseKitchenSemiFgProductions.idempotencyKey, idempotencyKey))).limit(1);
   if (existing) {
-    if (existing.baseKitchenMenuItemId !== baseKitchenMenuItemId || quantity(existing.quantity) !== quantity(outputQty)) throw new HttpError(409, "Idempotency key already used with different production input");
+    const savedRequest = (existing.snapshot as BaseKitchenProductionSnapshot | null)?.request;
+    if (savedRequest !== undefined) {
+      // JSONB does not preserve object key order. Compare the complete canonical
+      // object, not JSON.stringify order, and do not consult today's recipe/expiry.
+      const request = normalizedProductionRequest(input);
+      if (!savedRequest || Object.keys(savedRequest).length !== Object.keys(request).length ||
+        Object.entries(request).some(([key, value]) => savedRequest[key as keyof typeof request] !== value)) {
+        throw new HttpError(409, "Idempotency key already used with different production input");
+      }
+    } else if (existing.baseKitchenMenuItemId !== baseKitchenMenuItemId || quantity(existing.quantity) !== quantity(outputQty)) {
+      // Historical rows predate output lots: preserve their original replay
+      // identity, without inventing a batch or rechecking mutable recipe state.
+      throw new HttpError(409, "Idempotency key already used with different production input");
+    }
     return { production: existing, replayed: true };
   }
 
-  const [item] = await tx.select().from(baseKitchenMenuItems).where(eq(baseKitchenMenuItems.id, baseKitchenMenuItemId)).limit(1);
-  if (!item || !item.isActive) throw new HttpError(404, "Base Kitchen item not found or inactive");
-  const recipe = await tx.select().from(baseKitchenBomRecipes).where(eq(baseKitchenBomRecipes.baseKitchenMenuItemId, baseKitchenMenuItemId));
-  if (!recipe.length) throw new HttpError(409, "No recipe configured for this Base Kitchen item");
+  const request = normalizedProductionRequest(input);
+  const { batchNo, expiryDate } = request;
+  if (expiryDate < businessDateString()) throw new HttpError(400, "A real, non-expired output expiryDate is required");
 
-  const outputScaled = quantity(outputQty);
-  const materialIds = recipe.map((r) => r.rawMaterialId);
-  const materialCatalog = materialIds.length ? await tx.select().from(rawMaterials).where(inArray(rawMaterials.id, materialIds)) : [];
-  const materialById = new Map(materialCatalog.map((m) => [m.id, m]));
-
-  const requiredByMaterial = new Map<string, bigint>();
-  for (const line of recipe) {
-    const amountExact = quantity(line.qtyPerUnit) * outputScaled; // scaled by 1000*1000
-    const current = requiredByMaterial.get(line.rawMaterialId) ?? 0n;
-    requiredByMaterial.set(line.rawMaterialId, current + amountExact);
-  }
-  // Round UP once per material (never round production output), same
-  // convention as directRequirements (production-quantity.ts).
-  for (const [id, scaled] of requiredByMaterial) {
-    const rounded = (scaled + 999n) / 1000n;
-    if (rounded > MAX_QUANTITY) throw new HttpError(409, "Required raw quantity exceeds capacity");
-    requiredByMaterial.set(id, rounded);
-  }
-
-  const inputsConsumed: { rawMaterialId: string; qtyDeducted: string }[] = [];
-  for (const [rawMaterialId, requiredAmount] of requiredByMaterial) {
-    const amountStr = decimal(requiredAmount);
+  const { item, lines: recipe, plan } = await loadProductionPlan(tx, warehouse.id, baseKitchenMenuItemId, outputQty);
+  if (!plan.canProduce) throw new HttpError(409, "Insufficient usable RAW stock; review production shortages");
+  // Validate the full output capacity before any raw-lot allocation.
+  const existingStocks = await tx.select().from(warehouseSemiFgStock).where(and(eq(warehouseSemiFgStock.warehouseId, warehouse.id), eq(warehouseSemiFgStock.baseKitchenMenuItemId, baseKitchenMenuItemId))).limit(2).for("update");
+  if (existingStocks.length > 1) throw new HttpError(409, "Duplicate Base Kitchen Semi-FG balances; Owner reconciliation required");
+  const existingStockRow = existingStocks[0];
+  const newQty = quantity(existingStockRow?.qtyOnHand ?? "0", true) + quantity(outputQty);
+  if (newQty > MAX_QUANTITY) throw new HttpError(409, "Base Kitchen Semi-FG stock capacity exceeded");
+  const inputsConsumed: { rawMaterialId: string; qtyDeducted: string; allocations: BatchAllocation[] }[] = [];
+  for (const material of plan.materials) {
+    const { rawMaterialId, requiredQty: amountStr } = material;
     // Base Kitchen's own raw-stock HARD BLOCK: FEFO-allocate against real
     // lots first (allowExpired: false), same discipline as every other
     // real RAW consumption in this project (production.ts, stock-transfers
     // dispatch). Then debit the flat warehouseStock balance.
-    await allocateLocatedConsume(tx, { warehouseId: warehouse.id }, rawMaterialId, amountStr, { allowExpired: false, actorId, sourceType: "BASE_KITCHEN_PRODUCTION", sourceId: idempotencyKey });
+    const allocations = await allocateLocatedConsume(tx, { warehouseId: warehouse.id }, rawMaterialId, amountStr, { allowExpired: false, actorId, sourceType: "BASE_KITCHEN_PRODUCTION", sourceId: idempotencyKey });
     await debitWarehouseStock(tx, warehouse.id, rawMaterialId, amountStr);
-    inputsConsumed.push({ rawMaterialId, qtyDeducted: amountStr });
+    inputsConsumed.push({ rawMaterialId, qtyDeducted: amountStr, allocations });
   }
 
   // Credit Base Kitchen's own flat Semi-FG balance.
-  const [existingStockRow] = await tx.select().from(warehouseSemiFgStock).where(and(eq(warehouseSemiFgStock.warehouseId, warehouse.id), eq(warehouseSemiFgStock.baseKitchenMenuItemId, baseKitchenMenuItemId))).limit(2).for("update");
   if (existingStockRow) {
-    const newQty = quantity(existingStockRow.qtyOnHand, true) + quantity(outputQty, true);
-    if (newQty > MAX_QUANTITY) throw new HttpError(409, "Base Kitchen Semi-FG stock capacity exceeded");
     await tx.update(warehouseSemiFgStock).set({ qtyOnHand: decimal(newQty), updatedAt: new Date() }).where(eq(warehouseSemiFgStock.id, existingStockRow.id));
   } else {
     await tx.insert(warehouseSemiFgStock).values({ id: randomUUID(), warehouseId: warehouse.id, baseKitchenMenuItemId, qtyOnHand: outputQty });
@@ -155,10 +197,14 @@ export async function produceBaseKitchenSemiFg(tx: Executor, actorId: string, ac
 
   const snapshot: BaseKitchenProductionSnapshot = {
     name: item.name, unit: item.outputUnit, quantity: outputQty,
-    recipe: recipe.map((r) => ({ rawMaterialId: r.rawMaterialId, qtyPerUnit: r.qtyPerUnit, name: materialById.get(r.rawMaterialId)?.name ?? r.rawMaterialId, unit: materialById.get(r.rawMaterialId)?.unit ?? "" })),
+    recipe: recipe.map((r) => ({ rawMaterialId: r.rawMaterialId, qtyPerUnit: r.qtyPerUnit, name: r.name, unit: r.unit })),
+    request,
     inputsConsumed,
   };
   const [production] = await tx.insert(baseKitchenSemiFgProductions).values({ id: randomUUID(), warehouseId: warehouse.id, baseKitchenMenuItemId, quantity: outputQty, idempotencyKey, snapshot, producedById: actorId }).returning();
+  await creditPreparedBatch(tx, { warehouseId: warehouse.id, baseKitchenMenuItemId }, outputQty,
+    { batchNo, expiryDate, productionId: production.id },
+    { actorId, sourceType: "BASE_KITCHEN_PRODUCTION", sourceId: production.id });
   return { production, replayed: false };
 }
 
@@ -170,7 +216,9 @@ export async function proposeBaseKitchenMaterialRequest(tx: Executor, actor: Ide
   const qty = numeric(input.qty, "qty");
   if (!(Number(qty) > 0)) throw new HttpError(400, "qty must be positive");
   const reasonNote = input.reasonNote === undefined ? "" : string(input.reasonNote, "reasonNote", 500);
-  if (!(await tx.select({ id: rawMaterials.id }).from(rawMaterials).where(eq(rawMaterials.id, rawMaterialId)).limit(1)).length) throw new HttpError(400, "Raw material not found");
+  const [material] = await tx.select({ id: rawMaterials.id, sourceWarehouseType: rawMaterials.sourceWarehouseType }).from(rawMaterials).where(eq(rawMaterials.id, rawMaterialId)).limit(1);
+  if (!material) throw new HttpError(400, "Raw material not found");
+  if (material.sourceWarehouseType !== "CENTRAL") throw new HttpError(400, "Only CENTRAL-sourced RAW can be requested from Central");
   const id = randomUUID();
   await tx.insert(baseKitchenMaterialRequests).values({ id, rawMaterialId, qty, reasonNote, requestedById: actor.id });
   const [row] = await tx.select().from(baseKitchenMaterialRequests).where(eq(baseKitchenMaterialRequests.id, id));

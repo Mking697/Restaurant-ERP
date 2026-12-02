@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, or } from "drizzle-orm";
+import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { semiFgTransferBatchAllocations } from "../../db/schema/prepared-batches";
+import { allocatePreparedConsume, creditPreparedBatch } from "./prepared-batches";
+import { preparedDispatchInput } from "./semi-fg-dispatch-policy";
+import { transferReceiptInput } from "./batch-policy";
 import { semiFgTransfers, semiFgTransferReceipts } from "../../db/schema/semi-fg-transfers";
 import { indentLines } from "../../db/schema/purchase";
 import { semiFgStock } from "../../db/schema/production";
@@ -36,11 +40,15 @@ async function resolveDestinationItem(tx: Executor, toBranchId: string, sourceNa
 
 async function dispatchFromBaseKitchen(tx: Executor, actor: Identity, raw: Record<string, unknown>) {
   assertBaseKitchenAccess(actor);
-  const fromWarehouseId = string(raw.fromWarehouseId, "fromWarehouseId");
-  const toBranchId = string(raw.toBranchId, "toBranchId");
-  const sourceBaseKitchenMenuItemId = string(raw.sourceBaseKitchenMenuItemId, "sourceBaseKitchenMenuItemId");
-  const qtyDispatched = numeric(raw.qtyDispatched, "qtyDispatched");
-  if (!(Number(qtyDispatched) > 0)) throw new HttpError(400, "qtyDispatched must be positive");
+  const request = preparedDispatchInput(raw);
+  const { fromWarehouseId, toBranchId, sourceBaseKitchenMenuItemId, qtyDispatched, idempotencyKey } = request;
+  // Replay must precede demand/status/catalog checks: a prior dispatch may
+  // already have been received and its Indent fulfilled.
+  const [existing] = await tx.select().from(semiFgTransfers).where(and(eq(semiFgTransfers.fromWarehouseId, fromWarehouseId), eq(semiFgTransfers.idempotencyKey, idempotencyKey))).limit(1);
+  if (existing) {
+    if (canonicalJson(existing.dispatchRequest) !== canonicalJson(request)) throw new HttpError(409, "Dispatch key already used with different input");
+    return existing;
+  }
 
   const [warehouse] = await tx.select().from(warehouses).where(eq(warehouses.id, fromWarehouseId)).limit(1);
   if (!warehouse || warehouse.type !== "BASE_KITCHEN") throw new HttpError(400, "fromWarehouseId must be a BASE_KITCHEN warehouse");
@@ -67,24 +75,26 @@ async function dispatchFromBaseKitchen(tx: Executor, actor: Identity, raw: Recor
   let indentLineId: string | null = null;
   if (indentLineIdRaw !== undefined) {
     indentLineId = string(indentLineIdRaw, "indentLineId");
-    await assertIndentLinePreparedFulfillable(tx, indentLineId, toBranchId, qtyDispatched);
+    await assertIndentLinePreparedFulfillable(tx, indentLineId, toBranchId, qtyDispatched, destItem.id);
   } else {
     requisitionLineId = string(requisitionLineIdRaw, "requisitionLineId");
-    await assertRequisitionLineFulfillable(tx, requisitionLineId, "PREPARED", toBranchId, qtyDispatched);
+    await assertRequisitionLineFulfillable(tx, requisitionLineId, "PREPARED", toBranchId, qtyDispatched, destItem.id);
   }
 
   const amount = quantity(qtyDispatched, true);
   const [sourceStock] = await tx.select().from(warehouseSemiFgStock).where(and(eq(warehouseSemiFgStock.warehouseId, fromWarehouseId), eq(warehouseSemiFgStock.baseKitchenMenuItemId, sourceBaseKitchenMenuItemId))).for("update");
   if (!sourceStock || quantity(sourceStock.qtyOnHand, true) < amount) throw new HttpError(409, `Insufficient Base Kitchen prepared stock: needs ${qtyDispatched}, has ${sourceStock?.qtyOnHand ?? "0.000"}`);
+  const id = randomUUID();
+  const allocations = await allocatePreparedConsume(tx, { warehouseId: fromWarehouseId, baseKitchenMenuItemId: sourceBaseKitchenMenuItemId }, qtyDispatched, { actorId: actor.id, sourceType: "SEMI_FG_DISPATCH", sourceId: id });
   const changed = await tx.update(warehouseSemiFgStock).set({ qtyOnHand: decimal(quantity(sourceStock.qtyOnHand, true) - amount), updatedAt: new Date() })
     .where(eq(warehouseSemiFgStock.id, sourceStock.id)).returning({ id: warehouseSemiFgStock.id });
   if (!changed.length) throw new HttpError(409, "Base Kitchen prepared stock changed; retry");
 
-  const id = randomUUID();
   await tx.insert(semiFgTransfers).values({
     id, fromWarehouseId, toBranchId, sourceBaseKitchenMenuItemId, destMenuItemId: destItem.id, outputUnitAtDispatch: sourceItem.outputUnit,
-    qtyDispatched, dispatchedById: actor.id, requisitionLineId, indentLineId,
+    qtyDispatched, dispatchedById: actor.id, requisitionLineId, indentLineId, idempotencyKey, dispatchRequest: request,
   });
+  for (const allocation of allocations) await tx.insert(semiFgTransferBatchAllocations).values({ id: randomUUID(), transferId: id, sourceBatchId: allocation.batchId, batchNo: allocation.batchNo, expiryDate: allocation.expiryDate, productionId: allocation.productionId, originBatchId: allocation.originBatchId, qtyDispatched: allocation.qty });
   const [transfer] = await tx.select().from(semiFgTransfers).where(eq(semiFgTransfers.id, id));
   return transfer;
 }
@@ -115,10 +125,21 @@ export async function receiveSemiFgTransfer(tx: Executor, actor: Identity, id: s
   }
   if (transfer.status !== "DISPATCHED") throw new HttpError(409, "Transfer is not awaiting receipt");
 
-  const qtyReceived = numeric(raw.qtyReceived, "qtyReceived");
+  const allocations = await tx.select().from(semiFgTransferBatchAllocations).where(eq(semiFgTransferBatchAllocations.transferId, id));
+  // Legacy dispatches had no lot allocations. Preserve their receipt,
+  // but credit UNKNOWN lots so no expiry is fabricated or consumable.
+  const receipt = allocations.length ? transferReceiptInput(raw, allocations) : transferReceiptInput(raw, [{ id: "legacy", qtyDispatched: transfer.qtyDispatched }]);
+  const qtyReceived = receipt.qtyReceived;
   const receivedAmount = quantity(qtyReceived, true);
   const dispatchedAmount = quantity(transfer.qtyDispatched, true);
-  if (receivedAmount > dispatchedAmount) throw new HttpError(400, "qtyReceived cannot exceed qtyDispatched");
+  if (allocations.reduce((sum, row) => sum + quantity(row.qtyDispatched), 0n) !== dispatchedAmount && allocations.length) throw new HttpError(409, "Prepared dispatch allocation total mismatch");
+  for (const allocation of allocations) {
+    const count = receipt.allocations.find(row => row.allocationId === allocation.id)!;
+    // Immutable dispatch evidence, not mutable catalog/source-lot state.
+    if (quantity(count.qtyReceived, true) > 0n) await creditPreparedBatch(tx, { branchId: transfer.toBranchId, menuItemId: transfer.destMenuItemId }, count.qtyReceived, { batchNo: allocation.batchNo, expiryDate: allocation.expiryDate, productionId: allocation.productionId, originBatchId: allocation.originBatchId }, { actorId: actor.id, sourceType: "SEMI_FG_RECEIPT", sourceId: id });
+    await tx.update(semiFgTransferBatchAllocations).set({ qtyReceived: count.qtyReceived }).where(eq(semiFgTransferBatchAllocations.id, allocation.id));
+  }
+  if (!allocations.length && receivedAmount > 0n) await creditPreparedBatch(tx, { branchId: transfer.toBranchId, menuItemId: transfer.destMenuItemId }, qtyReceived, { batchNo: `Legacy transfer ${id}`, expiryDate: null }, { actorId: actor.id, sourceType: "SEMI_FG_RECEIPT_LEGACY", sourceId: id });
 
   if (receivedAmount > 0n) {
     const [existingStock] = await tx.select().from(semiFgStock).where(and(eq(semiFgStock.branchId, transfer.toBranchId), eq(semiFgStock.menuItemId, transfer.destMenuItemId))).for("update");
@@ -153,13 +174,19 @@ export async function listSemiFgTransfers(tx: Executor, actor: Identity, query: 
   // special-cased HERE only, not via branchScope's global bypass, so this
   // role does not accidentally gain cross-branch access to unrelated
   // systems (accounts/payroll/customers) that also call branchScope.
+  let rows: (typeof semiFgTransfers.$inferSelect)[];
   if (actor.role === "BASE_KITCHEN_MGR") {
+    assertBaseKitchenAccess(actor);
     const requested = query.branchId;
-    return requested
-      ? tx.select().from(semiFgTransfers).where(eq(semiFgTransfers.toBranchId, requested)).orderBy(desc(semiFgTransfers.dispatchedAt)).limit(200)
-      : tx.select().from(semiFgTransfers).orderBy(desc(semiFgTransfers.dispatchedAt)).limit(200);
+    rows = requested
+      ? await tx.select().from(semiFgTransfers).where(eq(semiFgTransfers.toBranchId, requested)).orderBy(desc(semiFgTransfers.dispatchedAt)).limit(200)
+      : await tx.select().from(semiFgTransfers).orderBy(desc(semiFgTransfers.dispatchedAt)).limit(200);
+  } else {
+    const scope = branchScope(actor, query.branchId);
+    rows = scope
+      ? await tx.select().from(semiFgTransfers).where(or(eq(semiFgTransfers.fromBranchId, scope), eq(semiFgTransfers.toBranchId, scope))).orderBy(desc(semiFgTransfers.dispatchedAt)).limit(200)
+      : await tx.select().from(semiFgTransfers).orderBy(desc(semiFgTransfers.dispatchedAt)).limit(200);
   }
-  const scope = branchScope(actor, query.branchId);
-  if (!scope) return tx.select().from(semiFgTransfers).orderBy(desc(semiFgTransfers.dispatchedAt)).limit(200);
-  return tx.select().from(semiFgTransfers).where(or(eq(semiFgTransfers.fromBranchId, scope), eq(semiFgTransfers.toBranchId, scope))).orderBy(desc(semiFgTransfers.dispatchedAt)).limit(200);
+  const allocations = rows.length ? await tx.select().from(semiFgTransferBatchAllocations).where(inArray(semiFgTransferBatchAllocations.transferId, rows.map(row => row.id))) : [];
+  return rows.map(row => ({ ...row, allocations: allocations.filter(lot => lot.transferId === row.id) }));
 }

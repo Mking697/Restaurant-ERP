@@ -11,8 +11,6 @@ import { hasCurrentModule, requestJson, useCurrentUser } from "@/lib/current-use
 import { useBranches, useSelectedBranchId } from "@/lib/current-branch";
 import { RecipeBuilder } from "./recipe-builder";
 import { ProductionPanel } from "./production-panel";
-import { ActualCuttingPanel } from "./actual-cutting-panel";
-import { YieldStandardsPanel } from "./yield-standards-panel";
 import { PreparedStockThresholdsPanel } from "./prepared-stock-thresholds-panel";
 import { SemiFgTransferPanel } from "./semi-fg-transfer-panel";
 import { foodCostPercent, type BomRow, type MenuItemRow, type RawMaterialRow } from "./menu-ui-helpers";
@@ -204,11 +202,7 @@ export default function MenuWorkspace() {
       {actor.branchId && <ProductionPanel branchId={actor.branchId} identity={actor.id} items={visibleItems} />}
       {!actor.branchId && selected !== "all" && <ProductionPanel branchId={selected} identity={actor.id} items={visibleItems} />}
 
-      {actor.branchId && <ActualCuttingPanel branchId={actor.branchId} items={visibleItems} materials={materials} />}
-      {!actor.branchId && selected !== "all" && <ActualCuttingPanel branchId={selected} items={visibleItems} materials={materials} />}
 
-      {actor.branchId && <YieldStandardsPanel branchId={actor.branchId} items={visibleItems} />}
-      {!actor.branchId && selected !== "all" && <YieldStandardsPanel branchId={selected} items={visibleItems} />}
 
       {actor.branchId && <PreparedStockThresholdsPanel branchId={actor.branchId} items={visibleItems} />}
       {!actor.branchId && selected !== "all" && <PreparedStockThresholdsPanel branchId={selected} items={visibleItems} />}

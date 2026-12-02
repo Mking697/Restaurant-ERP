@@ -3,6 +3,10 @@ import { useUiCopy } from "@/lib/ui-copy";
 import * as React from "react";
 import { CentralStockPanel } from "./central-stock-panel";
 import { CentralPurchasePanel } from "./central-purchase-panel";
+import { PreparedBatchPanel } from "./prepared-batch-panel";
+import { BaseKitchenProductionPanel } from "./base-kitchen-production-panel";
+import { BaseKitchenDispatchPanel } from "./base-kitchen-dispatch-panel";
+import { BaseKitchenMaterialRequestsPanel } from "./base-kitchen-material-requests-panel";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/page-header";
@@ -36,6 +40,7 @@ export default function WarehousePage() {
   const allowed = hasCurrentModule(actor, "INVENTORY");
   const isOwner = actor.role === "SUPER_ADMIN";
 
+  const [baseKitchenTab, setBaseKitchenTab] = React.useState("inventory");
   const [storedWarehouses, setWarehouses] = React.useState<WarehouseRow[]>([]);
   const [storedTransfers, setTransfers] = React.useState<TransferRow[]>([]);
   const [storedMaterials, setMaterials] = React.useState<RawMaterialRow[]>([]);
@@ -370,13 +375,21 @@ export default function WarehousePage() {
     const requirements = type === "CENTRAL" ? centralRequirements : baseKitchenRequirements;
     const label = type === "CENTRAL" ? uiText("Central Warehouse") : uiText("Base Kitchen");
     const noWarehouseMsg = type === "CENTRAL" ? uiText("No Central Warehouse yet — create one.", "Abhi tak koi Central Warehouse nahi — ek banao.") : uiText("No Base Kitchen warehouse yet — only one is ever needed; create it once.", "Abhi tak koi Base Kitchen warehouse nahi — sirf ek hi chahiye; ek baar banao.");
-    return <Tabs defaultValue="inventory">
-      <TabsList>
+    return <Tabs defaultValue="inventory" value={type === "BASE_KITCHEN" ? baseKitchenTab : undefined} onValueChange={type === "BASE_KITCHEN" ? setBaseKitchenTab : undefined}>
+      <TabsList className="h-auto flex-wrap">
         <TabsTrigger value="inventory">{uiText("Inventory")}</TabsTrigger>
         <TabsTrigger value="transfer">{uiText("Stock Transfer")}</TabsTrigger>
         <TabsTrigger value="purchase">{uiText("Purchase")}</TabsTrigger>
         <TabsTrigger value="pending">{uiText("Pending Request")}</TabsTrigger>
+        {type === "BASE_KITCHEN" && <TabsTrigger value="production">{uiText("Catalog & Production", "Catalog aur production")}</TabsTrigger>}
+        {type === "BASE_KITCHEN" && <TabsTrigger value="prepared-dispatch">{uiText("Prepared Dispatch", "Taiyar stock dispatch")}</TabsTrigger>}
+        {type === "BASE_KITCHEN" && <TabsTrigger value="prepared-lots">{uiText("Prepared Lots & Expiry", "Taiyar lots aur expiry")}</TabsTrigger>}
+        <TabsTrigger value="material-requests">{uiText("Kitchen RAW Requests", "Kitchen RAW requests")}</TabsTrigger>
       </TabsList>
+      {type === "BASE_KITCHEN" && <TabsContent value="production"><BaseKitchenProductionPanel onPurchase={() => setBaseKitchenTab("purchase")} /></TabsContent>}
+      {type === "BASE_KITCHEN" && <TabsContent value="prepared-dispatch"><BaseKitchenDispatchPanel /></TabsContent>}
+      {type === "BASE_KITCHEN" && <TabsContent value="prepared-lots">{typeWarehouses.map(w => <PreparedBatchPanel key={w.id} location={{ warehouseId: w.id }} />)}</TabsContent>}
+      <TabsContent value="material-requests"><BaseKitchenMaterialRequestsPanel mode={type} /></TabsContent>
       <TabsContent value="inventory">
         <CentralStockPanel key={scopeKey + "-" + type} warehouses={typeWarehouses} materials={materials} label={uiText(`${label} stock-in and balances`)} onMaterialCreated={loadAll} onMaterialDeleted={loadAll} />
         <Card className="mt-4"><CardContent className="pt-5">

@@ -1,3 +1,4 @@
+// NEEDS UPDATE: legacy branch-manufacture/request fixture; current Base Kitchen-only dated-lot acceptance is tests/base-kitchen-prepared-flow.integration.cjs. Convert setup before reuse.
 // GAP-004 follow-up slice: real HTTP+PostgreSQL proof that the stock_movements
 // ledger now also covers Semi-FG (prepared) items — produceSemiFg's credit
 // and deductStock's Semi-FG debit (a dish recipe consuming a prepared item)

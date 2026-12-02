@@ -1,3 +1,4 @@
+// NEEDS UPDATE: legacy branch-manufacture/request fixture; current Base Kitchen-only dated-lot acceptance is tests/base-kitchen-prepared-flow.integration.cjs. Convert setup before reuse.
 // GAP-014 real HTTP+PostgreSQL proof. Internal requisition — mixed RAW +
 // PREPARED lines, Owner-only approval, fulfillment via the EXISTING raw
 // stock-transfer and Semi-FG transfer dispatch endpoints (requisitionLineId

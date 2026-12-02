@@ -10,6 +10,7 @@ function harness() {
   const state=Object.fromEntries(names.map(n=>[n,[]]));
   Object.assign(state,{branches:[{id:'b',name:'Branch',code:'B1',address:'Street',operatingConcept:'CONVENTIONAL',vatRatePercent:'0.00'}],menuItems:[{id:'dish',branchId:'b',name:'Saved dish',price:'10.00',isActive:true,isSellable:true,vatRatePercent:'0.00',productCode:'D',productionStation:'KITCHEN'}],deductions:[],stockMovements:[],recipeRows:[{menuItemId:'dish',branchId:'b',componentType:'RAW_MATERIAL',rawMaterialId:'raw-1',componentMenuItemId:null,qtyPerUnit:'1.000'}]});
   const op={sql:(parts,...values)=>({parts,values}),isNull:c=>r=>r[c.key]==null,eq:(c,v)=>r=>r[c.key]===v,ne:(c,v)=>r=>r[c.key]!==v,and:(...p)=>r=>p.filter(Boolean).every(f=>f(r)),or:(...p)=>r=>p.filter(Boolean).some(f=>f(r)),inArray:(c,v)=>r=>(Array.isArray(v)?v:v._rows().map(row=>Object.values(row)[0])).includes(r[c.key]),asc:c=>({c,d:1}),desc:c=>({c,d:-1})};
+  const savepoints=new Map(); op.sql.raw=text=>({parts:[text],values:[]});
   const mocks={'drizzle-orm':op,'./cogs':{computeOrderCogs:async()=>({cogsAmount:'2.10',complete:true})},'./production':{lockRecipeStock:async()=>{},readStockRecipe:async(_tx,_branchId,ids)=>state.recipeRows.filter(r=>ids.includes(r.menuItemId)),deductStock:async(_t,b,r,s)=>{state.deductions.push(s);return {inventoryDeducted:[],semiFgDeducted:[]};}},'./accounts-ledger':{postPosSaleJournal:async()=>null,postPosSaleVoidJournal:async()=>null},'./production-quantity':{directRequirements:(_b,rows,demands)=>{if(!rows.length)throw new Error('Missing recipe');return {raw:new Map(demands.map(d=>['raw-1',BigInt(d.quantity)*1000n])),semiFg:new Map()};},decimal:v=>(Number(v)/1000).toFixed(3),quantity:v=>BigInt(Math.round(Number(v)*1000))},'./stock-ledger':{postStockMovement:async(_t,input)=>{state.stockMovements.push(input);}},'./shifts':{requireOperableShift:async()=>({shiftRunId:'shift'})},'./whatsapp-triggers':{validOptionalPhone:v=>v??''},'./pos-payments':{capturePosPayment:async()=>({payment:null})}};
   const cache={};
   function load(name) {
@@ -26,6 +27,9 @@ function harness() {
     update:table=>({set:values=>({where(pred){let done=false,changed=[];const run=()=>{if(!done){changed=state[table._table].filter(pred);for(const r of changed)Object.assign(r,values);done=true;}return changed;};return {returning:async()=>run(),then:(a,b)=>Promise.resolve(run()).then(a,b)};}})}),
     execute:async query=>{
       const text=query.parts.join('?');
+      if(text.startsWith('SAVEPOINT ')){savepoints.set(text.slice(10),structuredClone(state));return {rows:[]};}
+      if(text.startsWith('ROLLBACK TO SAVEPOINT ')){const saved=savepoints.get(text.slice('ROLLBACK TO SAVEPOINT '.length));assert.ok(saved,'savepoint must exist');for(const k of Object.keys(state))delete state[k];Object.assign(state,structuredClone(saved));return {rows:[]};}
+      if(text.startsWith('RELEASE SAVEPOINT ')){assert.ok(savepoints.delete(text.slice(18)),'savepoint must exist');return {rows:[]};}
       if(text.includes('nextval'))return{rows:[{value:String(++state.sequence)}]};
       if(text.includes('pos_token_sequences')){
         const[id,branchId,businessDate,channel]=query.values;

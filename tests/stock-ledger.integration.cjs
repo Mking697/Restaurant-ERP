@@ -1,3 +1,4 @@
+// NEEDS UPDATE: legacy branch-manufacture/request fixture; current Base Kitchen-only dated-lot acceptance is tests/base-kitchen-prepared-flow.integration.cjs. Convert setup before reuse.
 // GAP-004 first slice: real HTTP+PostgreSQL proof that the new stock_movements
 // ledger (src/db/schema/stock-ledger.ts, src/lib/server/stock-ledger.ts) is
 // posted correctly by the two wired writers (GRN quality credit, deductStock's

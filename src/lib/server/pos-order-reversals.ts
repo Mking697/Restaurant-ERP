@@ -13,6 +13,7 @@ import { HttpError, type Identity } from "./permissions";
 import { lifecycleCapabilities } from "./pos-lifecycle-policy";
 import { decimal, directRequirements } from "./production-quantity";
 import { readStockRecipe, lockRecipeStock } from "./production";
+import { restorePreparedForOrder } from "./prepared-restock";
 import { postStockMovement } from "./stock-ledger";
 import { postPosSaleVoidJournal } from "./accounts-ledger";
 import { reverseEarnForOrder } from "./rewards";
@@ -103,6 +104,12 @@ export async function voidPosOrder(tx: Executor, actor: Identity, orderId: strin
   const toLineDTO = (line: { menuItemId: string; qty: number; name: string | null }): OrderReversalLine => ({ menuItemId: line.menuItemId, name: line.name ?? names.get(line.menuItemId) ?? "", qty: line.qty });
 
   if (restockable.length) {
+    // Route -> mutate -> locked supplies a real node-postgres transaction.
+    // Executor deliberately omits transaction(), so use a SQL savepoint on
+    // that same connection. Failure to establish/rollback it must propagate,
+    // not masquerade as successful waste after partially crediting stock.
+    const savepoint = `pos_void_restock_${randomUUID().replaceAll("-", "")}`;
+    await tx.execute(sql.raw(`SAVEPOINT ${savepoint}`));
     try {
       await lockRecipeStock(tx, order.branchId);
       const demands = restockable.map(line => ({ menuItemId: line.menuItemId, quantity: String(line.qty) }));
@@ -113,16 +120,24 @@ export async function voidPosOrder(tx: Executor, actor: Identity, orderId: strin
         await postStockMovement(tx, { branchId: order.branchId, rawMaterialId, qtyDelta: amount, movementType: "ORDER_VOID_RESTOCK", sourceType: "POS_ORDER_VOID", sourceId: orderId, actorId: actor.id });
       }
       for (const [menuItemId, amount] of required.semiFg) {
-        await tx.update(semiFgStock).set({ qtyOnHand: sql`${semiFgStock.qtyOnHand} + ${decimal(amount)}::numeric` }).where(and(eq(semiFgStock.branchId, order.branchId), eq(semiFgStock.menuItemId, menuItemId)));
+        // Same aggregate -> prepared-location lock order as consumption and
+        // reconciliation; never credit lots without exactly one balance row.
+        const aggregates = await tx.select().from(semiFgStock).where(and(eq(semiFgStock.branchId, order.branchId), eq(semiFgStock.menuItemId, menuItemId))).for("update");
+        if (aggregates.length !== 1) throw new HttpError(409, "Prepared aggregate missing or duplicated; record waste");
+        await restorePreparedForOrder(tx, { branchId: order.branchId, menuItemId }, decimal(amount), { actorId: actor.id, sourceId: orderId });
+        const credited = await tx.update(semiFgStock).set({ qtyOnHand: sql`${semiFgStock.qtyOnHand} + ${decimal(amount)}::numeric` }).where(and(eq(semiFgStock.id, aggregates[0].id), eq(semiFgStock.qtyOnHand, aggregates[0].qtyOnHand))).returning({ id: semiFgStock.id });
+        if (credited.length !== 1) throw new HttpError(409, "Prepared aggregate changed; record waste");
         await postStockMovement(tx, { branchId: order.branchId, menuItemId, qtyDelta: amount, movementType: "ORDER_VOID_RESTOCK", sourceType: "POS_ORDER_VOID", sourceId: orderId, actorId: actor.id });
       }
     } catch {
+      await tx.execute(sql.raw(`ROLLBACK TO SAVEPOINT ${savepoint}`));
       // A void authorization must never be blocked by a since-edited/missing
       // BOM recipe. Fall back to recording these lines as waste instead —
       // no partial/silent restock, no invented stock movement either.
       wasted = [...wasted, ...restockable];
       restockable = [];
     }
+    await tx.execute(sql.raw(`RELEASE SAVEPOINT ${savepoint}`));
   }
 
   const [updated] = await tx.update(posOrders).set({ status: "VOIDED", voidReason: reason, voidedAt: new Date(), revision: order.revision + 1 }).where(and(eq(posOrders.id, orderId), eq(posOrders.revision, order.revision), eq(posOrders.status, order.status))).returning();

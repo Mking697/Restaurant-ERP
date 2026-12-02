@@ -35,3 +35,4 @@ export * from "./rewards";
 export * from "./customer-qr";
 export * from "./central-purchase";
 export * from "./base-kitchen";
+export * from "./prepared-batches";

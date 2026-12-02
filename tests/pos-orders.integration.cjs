@@ -1,3 +1,5 @@
+// NEEDS UPDATE: legacy branch-manufacture/request fixtures predate the Base Kitchen-only dated-lot cutover.
+// Current guarded acceptance: tests/base-kitchen-prepared-flow.integration.cjs. Convert old fixtures before rerunning; do not count this file as current acceptance.
 // NEEDS UPDATE Nov 30, 2026: the Owner's 8-point real-use-audit spec,
 // point #2 blocked branches from calling POST /api/semi-fg/production at
 // all (always 403 now — see production.ts). This file uses that call only

@@ -1,3 +1,5 @@
+// NEEDS UPDATE: legacy branch-manufacture/request fixtures predate the Base Kitchen-only dated-lot cutover.
+// Current guarded acceptance: tests/base-kitchen-prepared-flow.integration.cjs. Convert old fixtures before rerunning; do not count this file as current acceptance.
 // Owner's 8-point real-use-audit spec, point #2 (Nov 2026). Base Kitchen's
 // own production/material-request lifecycle, and the branch-side block.
 // Real HTTP+Postgres proof:

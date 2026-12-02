@@ -79,10 +79,14 @@ export const semiFgTransfers = pgTable(
     // Owner decision note above that ad-hoc is itself now disallowed, but
     // old pre-decision rows can still have neither).
     indentLineId: text("indent_line_id").references(() => indentLines.id),
+    // Unknown for legacy rows; never invent historical dispatch intent keys.
+    idempotencyKey: text("idempotency_key"),
+    dispatchRequest: jsonb("dispatch_request"),
   },
   (table) => [
     index("semi_fg_transfers_from_branch_idx").on(table.fromBranchId),
     index("semi_fg_transfers_from_warehouse_idx").on(table.fromWarehouseId),
+    uniqueIndex("semi_fg_transfers_wh_intent_unique").on(table.fromWarehouseId, table.idempotencyKey),
     index("semi_fg_transfers_to_idx").on(table.toBranchId),
     check("semi_fg_transfers_branches_differ", sql`${table.fromBranchId} is null or ${table.fromBranchId} <> ${table.toBranchId}`),
     check(

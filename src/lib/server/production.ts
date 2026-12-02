@@ -9,6 +9,7 @@ import { assertProductionItem, productionInput } from "./production-policy";
 import { decimal, directRequirements, MAX_QUANTITY, quantity, type Requirements } from "./production-quantity";
 import { postStockMovement } from "./stock-ledger";
 import { allocateConsume } from "./stock-batches";
+import { allocatePreparedConsume } from "./prepared-batches";
 
 // All recipe writers, production and POS must acquire this BEFORE reading a
 // recipe. Row locks + guarded SQL additionally protect stock from other writers.
@@ -66,6 +67,8 @@ export async function deductStock(tx: Executor, branchId: string, required: Requ
   }
   for (const id of semiIds) {
     const amount = decimal(required.semiFg.get(id)!);
+    // Batch helper allocates real unexpired lots; caller owns aggregate debit.
+    await allocatePreparedConsume(tx, { branchId, menuItemId: id }, amount, { actorId: source.actorId, sourceType: source.type, sourceId: source.id });
     const changed = await tx.update(semiFgStock).set({ qtyOnHand: sql`${semiFgStock.qtyOnHand} - ${amount}::numeric`, updatedAt: new Date() }).where(and(eq(semiFgStock.id, semiById.get(id)!.id), eq(semiFgStock.branchId, branchId), gte(semiFgStock.qtyOnHand, amount))).returning({ id: semiFgStock.id });
     if (!changed.length) throw new HttpError(409, "Semi-FG stock changed; retry");
     // GAP-004: audited parallel ledger record of this real Semi-FG debit

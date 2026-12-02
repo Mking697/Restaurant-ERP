@@ -107,10 +107,11 @@ export async function cancelRequisitionLine(tx: Executor, actor: Identity, lineI
 // (stock-transfers/route.ts, semi-fg-transfers.ts) when a dispatch declares
 // a requisitionLineId — never duplicated dispatch logic here. Returns
 // nothing; throws on any violation.
-export async function assertRequisitionLineFulfillable(tx: Executor, lineId: string, expectedType: "RAW" | "PREPARED", expectedBranchId: string, qtyThisDispatch: string) {
+export async function assertRequisitionLineFulfillable(tx: Executor, lineId: string, expectedType: "RAW" | "PREPARED", expectedBranchId: string, qtyThisDispatch: string, expectedMenuItemId?: string) {
   const [line] = await tx.select().from(internalRequisitionLines).where(eq(internalRequisitionLines.id, lineId)).limit(1);
   if (!line) throw new HttpError(400, "Requisition line not found");
   if (line.lineType !== expectedType) throw new HttpError(400, `Requisition line is ${line.lineType}, not ${expectedType}`);
+  if (expectedType === "PREPARED" && (!expectedMenuItemId || line.menuItemId !== expectedMenuItemId)) throw new HttpError(400, "Dispatched Semi-FG does not match the approved requisition item");
   if (line.status !== "APPROVED") throw new HttpError(409, "Requisition line is not in an approved, fulfillable state");
   const [requisition] = await tx.select().from(internalRequisitions).where(eq(internalRequisitions.id, line.requisitionId)).limit(1);
   if (!requisition || requisition.branchId !== expectedBranchId) throw new HttpError(400, "Requisition line does not belong to the destination branch of this dispatch");

@@ -1,3 +1,4 @@
+// NEEDS UPDATE: legacy branch-manufacture/request fixture; current Base Kitchen-only dated-lot acceptance is tests/base-kitchen-prepared-flow.integration.cjs. Convert setup before reuse.
 // GAP-009 "Actual Cutting" mode: real HTTP+PostgreSQL proof. Operator
 // records REAL measured input/output/waste (not a BOM-derived ratio),
 // conservation is enforced (hard physical rule + Owner tolerance %),

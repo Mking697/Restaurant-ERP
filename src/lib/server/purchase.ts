@@ -525,10 +525,11 @@ export async function assertIndentLineFulfillable(tx: Executor, indentLineId: st
 // than stockTransfers, since a PREPARED item's dispatch mechanism is
 // genuinely different (Base Kitchen -> branch, name-matched, no warehouse
 // stock_transfers row at all — see semi-fg-transfers.ts).
-export async function assertIndentLinePreparedFulfillable(tx: Executor, indentLineId: string, expectedBranchId: string, qtyThisDispatch: string) {
+export async function assertIndentLinePreparedFulfillable(tx: Executor, indentLineId: string, expectedBranchId: string, qtyThisDispatch: string, expectedMenuItemId: string) {
   const [line] = await tx.select().from(indentLines).where(eq(indentLines.id, indentLineId)).limit(1);
   if (!line) throw new HttpError(400, "Indent line not found");
   if (line.lineType !== "PREPARED") throw new HttpError(400, "Indent line is RAW, not PREPARED — dispatch it via the raw stock transfer, not a Semi-FG transfer");
+  if (!expectedMenuItemId || line.menuItemId !== expectedMenuItemId) throw new HttpError(400, "Dispatched Semi-FG does not match the approved Indent item");
   const [indent] = await tx.select().from(indents).where(eq(indents.id, line.indentId)).limit(1);
   if (!indent) throw new HttpError(400, "Indent not found");
   if (indent.status !== "APPROVED") throw new HttpError(409, "Indent is not in an approved, fulfillable state");

@@ -1,3 +1,4 @@
+// NEEDS UPDATE: legacy branch-manufacture/request fixture; current Base Kitchen-only dated-lot acceptance is tests/base-kitchen-prepared-flow.integration.cjs. Convert setup before reuse.
 // GAP-011 real HTTP+PostgreSQL proof. Approved, versioned yield standards
 // for Actual Cutting (GAP-009/010 scope only). SOFT flag only — a deviation
 // never blocks the production; Owner-only to set a standard or review a

@@ -2,122 +2,67 @@
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
-import { requestJson } from "@/lib/current-user";
+import { hasCurrentModule, useCurrentUser } from "@/lib/current-user";
 import { useUiCopy } from "@/lib/ui-copy";
-import { Field, inputClass } from "./recipe-builder";
+import { KitchenWriteStatus, kitchenQuantity, useKitchenMutation, useKitchenRead } from "../warehouse/base-kitchen-production-panel";
 import type { MenuItemRow } from "./menu-ui-helpers";
-
 interface BranchRow { id: string; name: string; }
-interface Transfer { id: string; fromWarehouseId: string | null; fromBranchId: string | null; toBranchId: string; sourceMenuItemId: string | null; destMenuItemId: string; outputUnitAtDispatch: string; qtyDispatched: string; qtyReceived: string | null; status: "DISPATCHED" | "RECEIVED"; dispatchedAt: string; }
-interface WarehouseRow { id: string; type: "CENTRAL" | "BRANCH" | "BASE_KITCHEN"; name: string; }
-interface BaseKitchenItem { id: string; name: string; outputUnit: string; isActive: boolean; }
-interface ApprovedIndentLine { id: string; lineType: "RAW" | "PREPARED"; menuItemId: string | null; qty: string; name: string; unit: string; }
-interface ApprovedIndent { id: string; branchId: string; lines: ApprovedIndentLine[]; }
-
-// GAP-013, extended Nov 2026 / Dec 2026. Owner decision (Nov 30, 2026):
-// branches may no longer INITIATE a Semi-FG dispatch — the only path is
-// Base Kitchen -> branch, against that branch's own approved PREPARED
-// demand line (Indent, post Dec-2026 merge; Requisition for any
-// already-existing historical line). This panel was still wired to the
-// OLDER branch-to-branch contract (fromBranchId/sourceMenuItemId) until
-// this rewrite — it never actually worked against the real backend
-// (src/lib/server/semi-fg-transfers.ts's dispatchFromBaseKitchen), a
-// pre-existing bug fixed here while wiring in the Indent merge.
-export function SemiFgTransferPanel({ branchId, items, branches }: { branchId: string; items: MenuItemRow[]; branches: BranchRow[] }) {
-  const uiText = useUiCopy();
-  const [transfers, setTransfers] = React.useState<Transfer[]>([]);
-  const [warehouses, setWarehouses] = React.useState<WarehouseRow[]>([]);
-  const [baseKitchenItems, setBaseKitchenItems] = React.useState<BaseKitchenItem[]>([]);
-  const [approvedIndents, setApprovedIndents] = React.useState<ApprovedIndent[]>([]);
-  const [fromWarehouseId, setFromWarehouseId] = React.useState("");
-  const [toBranchId, setToBranchId] = React.useState("");
-  const [sourceBaseKitchenMenuItemId, setSourceBaseKitchenMenuItemId] = React.useState("");
-  const [indentLineId, setIndentLineId] = React.useState("");
-  const [qty, setQty] = React.useState("");
-  const [receiveQty, setReceiveQty] = React.useState<Record<string, string>>({});
-  const [busy, setBusy] = React.useState(false);
+interface Allocation { id: string; batchNo: string; expiryDate: string | null; qtyDispatched: string; qtyReceived: string | null; }
+interface Transfer { id: string; fromWarehouseId: string | null; fromBranchId: string | null; toBranchId: string; sourceMenuItemId: string | null; destMenuItemId: string; outputUnitAtDispatch: string; qtyDispatched: string; qtyReceived: string | null; status: "DISPATCHED" | "RECEIVED"; dispatchedAt: string; allocations: Allocation[]; }
+/** Multi-lot receipts never silently distribute a short aggregate count. */
+export function preparedReceiptPayload(transfer: Pick<Transfer, "qtyDispatched" | "allocations">, counts: Record<string, string>, aggregate: string) {
+  const lots = transfer.allocations ?? [];
+  const scaled = (qty: string) => Math.round(Number(qty) * 1000);
+  if (lots.length) {
+    const allocations = lots.map(lot => {
+      const qtyReceived = counts[lot.id] ?? (lots.length === 1 ? aggregate : "");
+      if (!kitchenQuantity(qtyReceived, true) || scaled(qtyReceived) > scaled(lot.qtyDispatched)) throw new Error("Enter a valid explicit count for every lot / Har lot ki sahi ginti daalein");
+      return { allocationId: lot.id, qtyReceived };
+    });
+    const total = allocations.reduce((sum, lot) => sum + scaled(lot.qtyReceived), 0);
+    if (total > scaled(transfer.qtyDispatched)) throw new Error("Received exceeds dispatched / Receive dispatch se zyada hai");
+    return { qtyReceived: String(total / 1000), allocations };
+  }
+  if (!kitchenQuantity(aggregate, true) || scaled(aggregate) > scaled(transfer.qtyDispatched)) throw new Error("Invalid receipt quantity / Receipt quantity sahi nahi hai");
+  return { qtyReceived: aggregate };
+}
+/** Branch workspace intentionally has no outgoing dispatch or manufacture form. */
+export function SemiFgTransferPanel(props: { branchId: string; items: MenuItemRow[]; branches: BranchRow[] }) {
+  const actor = useCurrentUser();
+  const allowed = hasCurrentModule(actor, "MENU_BOM") && !actor.error && (actor.role === "SUPER_ADMIN" || actor.branchId === props.branchId);
+  const scope = JSON.stringify([actor.id, actor.role, actor.branchId, actor.ready, actor.authenticated, actor.error, actor.moduleAccess, props.branchId, allowed]);
+  return allowed ? <ReceiptWorkspace key={scope} {...props} scope={scope} /> : null;
+}
+function ReceiptWorkspace({ branchId, items, branches, scope }: { branchId: string; items: MenuItemRow[]; branches: BranchRow[]; scope: string }) {
+  const t = useUiCopy();
+  const records = useKitchenRead<{ semiFgTransfers: Transfer[] }>(`/api/semi-fg-transfers?branchId=${encodeURIComponent(branchId)}`, scope);
+  const action = useKitchenMutation(scope, "prepared-receive", "/api/semi-fg-transfers", "receipt");
+  const [counts, setCounts] = React.useState<Record<string, string>>({});
+  const [aggregate, setAggregate] = React.useState<Record<string, string>>({});
   const [error, setError] = React.useState("");
-  const [message, setMessage] = React.useState("");
-
-  const baseKitchenWarehouses = warehouses.filter((w) => w.type === "BASE_KITCHEN");
-
-  async function load() {
-    const result = await requestJson<{ semiFgTransfers: Transfer[] }>(`/api/semi-fg-transfers?branchId=${encodeURIComponent(branchId)}`);
-    setTransfers(result.semiFgTransfers);
-  }
-  React.useEffect(() => { void load().catch(() => {}); }, [branchId]);
-  React.useEffect(() => {
-    requestJson<{ warehouses: WarehouseRow[] }>("/api/warehouses").then((d) => setWarehouses(d.warehouses)).catch(() => setWarehouses([]));
-    requestJson<{ items: BaseKitchenItem[] }>("/api/base-kitchen/menu-items").then((d) => setBaseKitchenItems(d.items)).catch(() => setBaseKitchenItems([]));
-  }, []);
-  // Approved PREPARED demand lines for whichever branch is picked as the
-  // dispatch destination — same per-branch approved-indents lookup the
-  // warehouse dispatch dialog uses for RAW lines, filtered to PREPARED.
-  React.useEffect(() => {
-    if (!toBranchId) { setApprovedIndents([]); return; }
-    let active = true;
-    requestJson<{ indents: ApprovedIndent[] }>(`/api/purchase/orders/approved-indents?branchId=${encodeURIComponent(toBranchId)}`)
-      .then((d) => { if (active) setApprovedIndents(d.indents); })
-      .catch(() => { if (active) setApprovedIndents([]); });
-    return () => { active = false; };
-  }, [toBranchId]);
-  const preparedLineChoices = approvedIndents.flatMap((ind) => ind.lines.filter((l) => l.lineType === "PREPARED").map((l) => ({ ...l, indentShort: ind.id.slice(0, 8) })));
-
-  async function dispatch(event: React.FormEvent) {
-    event.preventDefault();
-    if (busy) return;
-    setBusy(true); setError(""); setMessage("");
+  const incoming = records.data?.semiFgTransfers.filter(row => row.toBranchId === branchId && row.status === "DISPATCHED") ?? [];
+  const itemName = (id: string) => items.find(i => i.id === id)?.name ?? id;
+  const branchName = (id: string) => branches.find(b => b.id === id)?.name ?? id;
+  async function receive(row: Transfer) {
+    setError("");
     try {
-      await requestJson("/api/semi-fg-transfers", { method: "POST", body: JSON.stringify({ fromWarehouseId, toBranchId, sourceBaseKitchenMenuItemId, qtyDispatched: qty, indentLineId }) });
-      setMessage(uiText("Dispatched.", "Dispatch ho gaya."));
-      setFromWarehouseId(""); setToBranchId(""); setSourceBaseKitchenMenuItemId(""); setIndentLineId(""); setQty("");
-      await load();
-    } catch (err) { setError(err instanceof Error ? err.message : "Could not dispatch."); }
-    finally { setBusy(false); }
+      const payload = preparedReceiptPayload(row, counts, aggregate[row.id] ?? row.qtyDispatched);
+      await action.run(payload, records.reload, `/api/semi-fg-transfers/${encodeURIComponent(row.id)}/receive`);
+    } catch (err) { setError(err instanceof Error ? err.message : t("Receipt failed", "Receipt fail hui")); }
   }
-
-  async function receive(transfer: Transfer) {
-    const qtyReceived = receiveQty[transfer.id] ?? transfer.qtyDispatched;
-    setBusy(true); setError("");
-    try {
-      await requestJson(`/api/semi-fg-transfers/${transfer.id}/receive`, { method: "POST", body: JSON.stringify({ qtyReceived }) });
-      await load();
-    } catch (err) { setError(err instanceof Error ? err.message : "Could not receive."); }
-    finally { setBusy(false); }
-  }
-
-  const itemName = (id: string) => items.find((i) => i.id === id)?.name ?? baseKitchenItems.find((i) => i.id === id)?.name ?? id;
-  const branchName = (id: string) => branches.find((b) => b.id === id)?.name ?? id;
-  const incoming = transfers.filter((t) => t.toBranchId === branchId && t.status === "DISPATCHED");
-
   return <section className="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
-    <div><h3 className="font-semibold">{uiText("Prepared Semi-FG transfer (Base Kitchen → branch)", "Prepared Semi-FG transfer (Base Kitchen → branch)")}</h3>
-      <p className="mt-1 text-xs text-muted-foreground">{uiText("Destination item is matched by exact name + unit. Must be linked to this branch's own approved PREPARED Indent line. Real cost is not carried across this transfer yet.", "Destination item exact naam + unit se match hota hai. Is branch ki apni approved PREPARED Indent line se link hona chahiye. Real cost abhi transfer ke saath carry nahi hota.")}</p></div>
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}{message && <p role="status" className="text-sm">{message}</p>}
-
-    <form onSubmit={dispatch}><fieldset disabled={busy} className="flex flex-wrap items-end gap-2">
-      <div className="min-w-[160px]"><Field label={uiText("From Base Kitchen", "Base Kitchen se")}><Select required value={fromWarehouseId} onChange={(e) => setFromWarehouseId(e.target.value)}><option value="">{uiText("Select", "Chunein")}</option>{baseKitchenWarehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</Select></Field></div>
-      <div className="min-w-[180px]"><Field label={uiText("Base Kitchen item", "Base Kitchen item")}><Select required value={sourceBaseKitchenMenuItemId} onChange={(e) => setSourceBaseKitchenMenuItemId(e.target.value)}><option value="">{uiText("Select", "Chunein")}</option>{baseKitchenItems.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></Field></div>
-      <div className="min-w-[180px]"><Field label={uiText("To branch", "Kis branch ko")}><Select required value={toBranchId} onChange={(e) => { setToBranchId(e.target.value); setIndentLineId(""); }}><option value="">{uiText("Select", "Chunein")}</option>{branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select></Field></div>
-      <div className="min-w-[220px]"><Field label={uiText("Approved Indent line (required)", "Approved Indent line (zaroori)")}><Select required value={indentLineId} onChange={(e) => setIndentLineId(e.target.value)} disabled={!toBranchId}><option value="">{uiText("Select", "Chunein")}</option>{preparedLineChoices.map((l) => <option key={l.id} value={l.id}>#{l.indentShort}: {l.name} — {l.qty} {l.unit}</option>)}</Select></Field></div>
-      <div className="w-32"><Field label={uiText("Qty", "Qty")}><Input required type="number" min="0.001" step="0.001" value={qty} onChange={(e) => setQty(e.target.value)} /></Field></div>
-      <Button type="submit" disabled={busy}>{uiText("Dispatch", "Dispatch karein")}</Button>
-    </fieldset></form>
-    <p className="text-xs text-muted-foreground">{uiText("Dispatch only works for Base Kitchen managers/Owner — other roles only receive below.", "Dispatch sirf Base Kitchen manager/Owner ke liye kaam karta hai — baaki roles sirf neeche receive kar sakte hain.")}</p>
-
-    <div className="space-y-2"><h4 className="text-sm font-medium">{uiText("Incoming — awaiting receipt", "Incoming — receipt ka intezaar")}</h4>
-      {!incoming.length && <p className="text-xs text-muted-foreground">{uiText("Nothing awaiting receipt.", "Kuch receipt ke liye pending nahi hai.")}</p>}
-      {incoming.map((t) => <div key={t.id} className="flex flex-wrap items-center gap-2 rounded border p-2 text-xs">
-        <span>{uiText("From", "Se")} {t.fromBranchId ? branchName(t.fromBranchId) : uiText("Base Kitchen", "Base Kitchen")}: {itemName(t.destMenuItemId)} — {t.qtyDispatched} {t.outputUnitAtDispatch}</span>
-        <input aria-label={`Qty received for ${t.id}`} className={`${inputClass} w-24`} placeholder={t.qtyDispatched} value={receiveQty[t.id] ?? ""} onChange={(e) => setReceiveQty((prev) => ({ ...prev, [t.id]: e.target.value }))} />
-        <Button type="button" disabled={busy} onClick={() => receive(t)}>{uiText("Receive", "Receive karein")}</Button>
-      </div>)}
-    </div>
-
-    <div className="space-y-1"><h4 className="text-sm font-medium">{uiText("History", "History")}</h4>
-      {transfers.map((t) => <p key={t.id} className="text-xs text-muted-foreground">{t.fromBranchId ? branchName(t.fromBranchId) : uiText("Base Kitchen", "Base Kitchen")} → {branchName(t.toBranchId)}: {itemName(t.sourceMenuItemId ?? t.destMenuItemId)} {t.qtyDispatched} {t.outputUnitAtDispatch} — {t.status}{t.qtyReceived !== null ? ` (${uiText("received", "received")} ${t.qtyReceived})` : ""}</p>)}
-      {!transfers.length && <p className="text-xs text-muted-foreground">{uiText("No transfers yet.", "Abhi koi transfer nahi hai.")}</p>}
-    </div>
+    <h3 className="font-semibold">{t("Incoming prepared stock & transfer history", "Incoming taiyar stock aur transfer history")}</h3>
+    <p className="text-xs text-muted-foreground">{t("Only Base Kitchen dispatches approved demand. Count each lot explicitly for multi-lot receipts; one final receipt records any shortage. A replacement needs a new approved Indent.", "Sirf Base Kitchen approved demand dispatch karti hai. Multi-lot receipt mein har lot ginein; ek final receipt kami record karti hai. Replacement ke liye naya approved Indent chahiye.")}</p>
+    {(records.error || error) && <p role="alert">{records.error || error}</p>}<KitchenWriteStatus action={action} />
+    {action.pending && <Button type="button" disabled={action.busy || !action.ready} onClick={() => action.run({}, records.reload)}>{t("Retry exact saved receipt", "Wahi saved receipt retry karein")}</Button>}
+    <Button variant="outline" disabled={action.busy} onClick={records.reload}>{t("Reload incoming & history", "Incoming aur history reload karein")}</Button>
+    {!incoming.length && <p>{t("Nothing awaiting receipt.", "Receipt ke liye kuch pending nahi hai.")}</p>}
+    {incoming.map(row => <div key={row.id} className="space-y-2 rounded border p-3 text-sm"><p>{itemName(row.destMenuItemId)} · {row.qtyDispatched} {row.outputUnitAtDispatch} · {row.id}</p><fieldset disabled={action.blocked} className="space-y-2">
+      {(row.allocations ?? []).map(lot => <label key={lot.id} className="flex flex-wrap items-center gap-2"><span>{lot.batchNo} · {lot.expiryDate ?? t("Unknown expiry", "Expiry unknown")} · {t("sent", "bheja")} {lot.qtyDispatched}</span><Input aria-label={`${t("Received lot count", "Receive lot ginti")} ${lot.batchNo} ${lot.id}`} type="number" min="0" step="0.001" max={lot.qtyDispatched} value={counts[lot.id] ?? ""} onChange={e => setCounts(prev => ({ ...prev, [lot.id]: e.target.value }))} /></label>)}
+      {!(row.allocations ?? []).length && <label>{t("Received quantity", "Receive quantity")}<Input type="number" min="0" step="0.001" max={row.qtyDispatched} value={aggregate[row.id] ?? row.qtyDispatched} onChange={e => setAggregate(prev => ({ ...prev, [row.id]: e.target.value }))} /></label>}
+      <Button onClick={() => receive(row)}>{t("Confirm final receipt", "Final receipt confirm karein")}</Button>
+    </fieldset></div>)}
+    <h4 className="font-medium">{t("Transfer history", "Transfer history")}</h4>
+    {records.data?.semiFgTransfers.map(row => <div key={row.id} className="rounded border p-2 text-xs"><p>{row.fromBranchId ? branchName(row.fromBranchId) : "Base Kitchen"} → {branchName(row.toBranchId)} · {itemName(row.destMenuItemId)} · {row.qtyDispatched} {row.outputUnitAtDispatch} · {row.status} · {t("received", "receive")} {row.qtyReceived ?? "—"}</p>{(row.allocations ?? []).map(lot => <p key={lot.id}>{lot.batchNo} · {lot.expiryDate ?? "—"} · {lot.qtyDispatched} → {lot.qtyReceived ?? "—"}</p>)}</div>)}
   </section>;
 }
