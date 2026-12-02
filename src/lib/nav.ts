@@ -1,5 +1,4 @@
 export const NAV_ITEMS = [
-  { href: "/admin/settings/restaurant", label: "Restaurant Settings", icon: "Building2", module: "USER_ADMIN" },
   { href: "/dashboard", label: "Owner Dashboard", icon: "LayoutDashboard", module: "DASHBOARD_OWNER" },
   { href: "/reports", label: "Reports", icon: "FileBarChart", module: "REPORTS" },
   { href: "/ho-stock-review", label: "HO Stock Review", icon: "FileBarChart", module: "HO_STOCK_REVIEW" },
@@ -21,6 +20,7 @@ export const NAV_ITEMS = [
   { href: "/admin/branches", label: "Branches", icon: "Building2", module: "BRANCH_ADMIN" },
   { href: "/admin/settings/whatsapp", label: "WhatsApp Settings", icon: "MessageCircle", module: "WHATSAPP_LOGS" },
   { href: "/admin/settings/business-policy", label: "Business Policy Settings", icon: "SlidersHorizontal", module: "USER_ADMIN" },
+  { href: "/admin/settings/restaurant", label: "Restaurant Settings", icon: "Building2", module: "USER_ADMIN" },
 ] as const;
 
 export const BRANCHES = [
