@@ -3,6 +3,7 @@ import * as React from "react";
 import { useUiCopy } from "@/lib/ui-copy";
 import { requestJson, RequestJsonError, useCurrentUser } from "@/lib/current-user";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 import { ListChecks } from "lucide-react";
 
 interface PendingWorkItem { type: string; count: number; href: string }
@@ -24,6 +25,10 @@ const LABELS: Record<string, [string, string]> = {
   central_invoice_approval: ["Central/Base Kitchen vendor invoice(s) matched, waiting for approval", "Central/Base Kitchen vendor invoice(s) match ho gaye, approval baaki hai"],
   central_invoice_payment: ["Central/Base Kitchen vendor invoice(s) approved, waiting for payment", "Central/Base Kitchen vendor invoice(s) approve ho gaye, payment baaki hai"],
 };
+
+// Money/approval-gating items get a stronger (destructive-red) accent than
+// routine to-dos (amber) — purely visual grouping, same data/order as before.
+const STRONG_TYPES = new Set(["invoice_approval", "invoice_payment", "central_invoice_approval", "central_invoice_payment", "ho_cash_dispatch", "central_purchase_approval"]);
 
 /**
  * Compact "what's waiting on you" banner. Federated read across existing
@@ -48,13 +53,24 @@ export function PendingWorkWidget() {
   if (!items.length) return null;
 
   return (
-    <div className="mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3">
-      <span className="flex items-center gap-1.5 text-sm font-medium"><ListChecks className="size-4 text-primary" />{uiText("Pending for you:", "Aapke liye pending:")}</span>
+    <div className="mb-5 flex flex-wrap items-center gap-2 rounded-xl border border-primary/25 bg-gradient-to-r from-primary/8 via-primary/4 to-transparent px-4 py-3 shadow-xs">
+      <span className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+        <ListChecks className="size-4 text-primary" />
+        {uiText("Pending for you:", "Aapke liye pending:")}
+      </span>
       {items.map((item) => {
         const label = LABELS[item.type];
+        const strong = STRONG_TYPES.has(item.type);
         return (
-          <a key={item.type} href={item.href} className="inline-flex items-center gap-1.5 rounded-full border bg-background px-2.5 py-1 text-xs transition-colors hover:border-primary/50">
-            <Badge variant="warning">{item.count}</Badge>
+          <a
+            key={item.type}
+            href={item.href}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border bg-background px-2.5 py-1 text-xs transition-all hover:-translate-y-px hover:shadow-sm",
+              strong ? "border-destructive/30 hover:border-destructive/60" : "border-border hover:border-primary/50"
+            )}
+          >
+            <Badge variant={strong ? "destructive" : "warning"}>{item.count}</Badge>
             <span>{label ? uiText(label[0], label[1]) : item.type}</span>
           </a>
         );
