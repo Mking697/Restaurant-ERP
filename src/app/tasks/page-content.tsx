@@ -29,6 +29,16 @@ const FREQUENCIES = [
   { code: "YEARLY", label: "Yearly" },
 ] as const;
 const PRIORITIES = ["HIGH", "MEDIUM", "LOW"] as const;
+// Plain hand-rolled pills — this page's dedicated test harness
+// (tasks-assignees-ui.test.cjs) mocks only a fixed, exact set of
+// lucide-react/ui imports; adding Badge or a new icon there would throw
+// "Unexpected dependency" before render. Tailwind classes only, no new imports.
+const RECURRING_STATUS_CLASS: Record<string, string> = { Active: "bg-success/15 text-success", Paused: "bg-muted text-muted-foreground" };
+const INSTANCE_STATUS_CLASS: Record<string, string> = { PENDING: "bg-muted text-muted-foreground", IN_PROGRESS: "bg-info/15 text-info", DONE: "bg-success/15 text-success", OVERDUE: "bg-destructive/15 text-destructive", ESCALATED: "bg-destructive/20 text-destructive", SKIPPED: "bg-warning/15 text-warning" };
+const PRIORITY_CLASS: Record<string, string> = { HIGH: "bg-destructive/15 text-destructive", MEDIUM: "bg-warning/15 text-warning", LOW: "bg-muted text-muted-foreground" };
+function statusPill(label: string, cls?: string) {
+  return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${cls ?? "bg-muted text-muted-foreground"}`}>{label}</span>;
+}
 
 interface RecurringRow {
   id: string; branchId: string; branchName: string; title: string; description: string;
@@ -141,7 +151,7 @@ function RecurringPanel({ branchId, canManage, branches }: { branchId: string; c
         <td className="font-medium">{r.title}</td><td>{r.branchName}</td>
         <td><span className="inline-flex items-center gap-1"><UserCheck className="size-3.5 text-muted-foreground" /> {r.assignedToName}</span></td>
         <td>{t(FREQUENCIES.find((f) => f.code === r.frequency)?.label ?? r.frequency)}</td><td>{r.shiftTime}</td>
-        <td>{r.status}</td>
+        <td>{statusPill(r.status, RECURRING_STATUS_CLASS[r.status])}</td>
         <td><Button variant="outline" size="sm" disabled={action.busy} onClick={() => void action.run(async () => { await post(`/api/tasks/recurring/${encodeURIComponent(r.id)}`, { status: r.status === "Active" ? "Paused" : "Active" }, "PATCH"); await resource.reload(); }, t("Status updated.", "Status update hua."))}>{r.status === "Active" ? t("Pause", "Pause karo") : t("Resume", "Resume karo")}</Button></td>
       </tr>)}
     </DataTable>}
@@ -252,14 +262,14 @@ function DelegationPanel({ branchId, canManage, branches }: { branchId: string; 
       {resource.data.instances.map((i) => <tr key={i.id}>
         <td className="font-medium">{i.title}</td><td>{i.branchName}</td>
         <td><span className="inline-flex items-center gap-1"><UserCheck className="size-3.5 text-muted-foreground" /> {i.assignedToName}</span></td>
-        <td>{i.priority}</td><td className="whitespace-nowrap text-sm text-muted-foreground">{new Date(i.dueAt).toLocaleString()}</td>
+        <td>{i.priority ? statusPill(i.priority, PRIORITY_CLASS[i.priority]) : "—"}</td><td className="whitespace-nowrap text-sm text-muted-foreground">{new Date(i.dueAt).toLocaleString()}</td>
         <td>{!i.attachmentUrl ? <span className="text-xs text-muted-foreground">—</span>
           : i.attachmentUrl.startsWith("evidence/") || /^https:\/\/[^/]+\.private\.blob\.vercel-storage\.com\//i.test(i.attachmentUrl)
             ? <ViewEvidenceButton instanceId={i.id} />
             // Older completions stored arbitrary text/URL references, not task_proofs.
             // Keep them visible as inert text; never send them to the upload-only reader.
             : <span className="break-all text-xs text-muted-foreground">{i.attachmentUrl}</span>}</td>
-        <td>{i.status.replace(/_/g, " ")}</td>
+        <td>{statusPill(i.status.replace(/_/g, " "), INSTANCE_STATUS_CLASS[i.status])}</td>
         <td>{i.status !== "DONE" && <Button variant="outline" size="sm" onClick={() => { setDoneTask(i); setDonePhoto(null); setGeoStatus("idle"); setGeoCoords(null); }}>{t("Mark Done", "Done karo")}</Button>}</td>
       </tr>)}
     </DataTable>}

@@ -164,8 +164,12 @@ function PerformanceScope({ selected }: { selected: string }) {
               </TableHeader>
               <TableBody>
                 {rows.map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell className="font-medium">#{r.rank}</TableCell>
+                  <TableRow key={r.id} className={r.rank === 1 ? "bg-chart-4/10" : undefined}>
+                    <TableCell className="font-medium">
+                      {r.rank <= 3 ? (
+                        <span className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-primary-foreground ${r.rank === 1 ? "bg-chart-4" : r.rank === 2 ? "bg-muted-foreground" : "bg-chart-1"}`}>#{r.rank}</span>
+                      ) : `#${r.rank}`}
+                    </TableCell>
                     <TableCell className="font-medium">{r.branchName}</TableCell>
                     <TableCell className="text-center">{r.onTimeCount}</TableCell>
                     <TableCell className="text-center">{r.delayCount}</TableCell>

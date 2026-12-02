@@ -161,10 +161,10 @@ function ScopedCustomers() {
               {selectedCustomer && loadingRewards && <p className="text-sm text-muted-foreground">{uiText("Loading…")}</p>}
               {selectedCustomer && rewards && (
                 <>
-                  <div className="rounded-md bg-muted p-3">
-                    <p className="text-xs text-muted-foreground">{uiText("Points balance")}</p>
-                    <p className="text-2xl font-semibold">{rewards.balance} {uiText("pts")}</p>
-                    <p className="text-xs text-muted-foreground">{uiText(`Worth ${formatInr((rewards.balance * 50).toFixed(2))} if redeemed now`)}</p>
+                  <div className="relative overflow-hidden rounded-lg border border-primary/25 bg-gradient-to-br from-primary/10 via-primary/5 to-transparent p-4">
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{uiText("Points balance")}</p>
+                    <p className="mt-1 font-mono text-3xl font-bold text-primary">{rewards.balance} <span className="text-base font-normal text-foreground">{uiText("pts")}</span></p>
+                    <p className="mt-1 text-xs text-muted-foreground">{uiText(`Worth ${formatInr((rewards.balance * 50).toFixed(2))} if redeemed now`)}</p>
                   </div>
                   <div className="flex gap-2">
                     <Input type="number" min={1} max={rewards.balance} value={redeemPoints} onChange={e => setRedeemPoints(e.target.value)} placeholder={uiText("Points to redeem")} disabled={rewards.balance <= 0} />

@@ -195,14 +195,14 @@ function EodStockReportBlock({ branch, reportDate }: { branch: string; reportDat
     {loading && <p role="status">{t("Loading report…")}</p>}
     {!loading && !report && !error && <p className="text-sm text-muted-foreground">{t("No report generated yet for this branch/date.", "Is branch/date ke liye abhi koi report nahi bani.")}</p>}
     {snapshot && <>
-      <div className="mb-4 flex flex-wrap gap-4 text-sm">
-        <span>{t("Prepared low-stock:", "Prepared low-stock:")} {snapshot.preparedLowStockCount ?? "—"}</span>
-        <span>{t("Prepared high-stock:", "Prepared high-stock:")} {snapshot.preparedHighStockCount ?? "—"}</span>
-        <span>{t("Expired batches:", "Expired batches:")} {snapshot.expiredBatchCount ?? "—"}</span>
-        <span>{t("Expiring within 7 days:", "Agle 7 din mein expiry:")} {snapshot.expiringSoonBatchCount ?? "—"}</span>
-        <span>{t("Unknown expiry (held):", "Expiry maloom nahi (held):")} {snapshot.unknownExpiryBatchCount ?? "—"}</span>
-        <span>{t("Prepared unconfigured:")} {snapshot.preparedUnconfiguredCount}</span>
-        <span>{t("Prepared unavailable:")} {snapshot.preparedUnavailableCount}</span>
+      <div className="mb-4 flex flex-wrap gap-2 text-sm">
+        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1">{t("Prepared low-stock:", "Prepared low-stock:")} <strong className={snapshot.preparedLowStockCount ? "text-warning" : undefined}>{snapshot.preparedLowStockCount ?? "—"}</strong></span>
+        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1">{t("Prepared high-stock:", "Prepared high-stock:")} <strong>{snapshot.preparedHighStockCount ?? "—"}</strong></span>
+        <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 ${snapshot.expiredBatchCount ? "bg-destructive/15 text-destructive" : "bg-muted"}`}>{t("Expired batches:", "Expired batches:")} <strong>{snapshot.expiredBatchCount ?? "—"}</strong></span>
+        <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 ${snapshot.expiringSoonBatchCount ? "bg-warning/15 text-warning" : "bg-muted"}`}>{t("Expiring within 7 days:", "Agle 7 din mein expiry:")} <strong>{snapshot.expiringSoonBatchCount ?? "—"}</strong></span>
+        <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 ${snapshot.unknownExpiryBatchCount ? "bg-warning/15 text-warning" : "bg-muted"}`}>{t("Unknown expiry (held):", "Expiry maloom nahi (held):")} <strong>{snapshot.unknownExpiryBatchCount ?? "—"}</strong></span>
+        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1">{t("Prepared unconfigured:")} <strong>{snapshot.preparedUnconfiguredCount}</strong></span>
+        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1">{t("Prepared unavailable:")} <strong>{snapshot.preparedUnavailableCount}</strong></span>
       </div>
       <p className="mb-4 text-xs text-muted-foreground">Cutoff: {new Date(snapshot.cutoffAt).toLocaleString("en-TZ", { timeZone: "Africa/Dar_es_Salaam" })}. Inbound captured: {new Date(snapshot.inboundCapturedAt).toLocaleString("en-TZ", { timeZone: "Africa/Dar_es_Salaam" })}. {snapshot.thresholdHistoryLimitation}</p>
       {snapshot.rawMaterials.some((r) => !r.reconciled) && <p role="alert" className="mb-4 text-sm text-destructive">{t("Reconciliation required: one or more materials did not tie out — see Reconciled=false rows.", "Reconciliation required: kuch materials tie out nahi hue \u2014 Reconciled=false rows dekhein.")}</p>}
