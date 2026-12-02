@@ -22,7 +22,7 @@ function compactTsh(value: number): string {
 
 export type StatAccent = "primary" | "chart-1" | "chart-2" | "chart-3" | "chart-4" | "chart-5" | "destructive";
 
-const ACCENT_STYLES: Record<StatAccent, { stripe: string; badge: string; text: string }> = {
+export const ACCENT_STYLES: Record<StatAccent, { stripe: string; badge: string; text: string }> = {
   primary: { stripe: "from-primary/50 via-primary/15 to-transparent", badge: "bg-primary/10 text-primary border-primary/20", text: "text-primary" },
   "chart-1": { stripe: "from-chart-1/50 via-chart-1/15 to-transparent", badge: "bg-chart-1/10 text-chart-1 border-chart-1/20", text: "text-chart-1" },
   "chart-2": { stripe: "from-chart-2/50 via-chart-2/15 to-transparent", badge: "bg-chart-2/10 text-chart-2 border-chart-2/20", text: "text-chart-2" },

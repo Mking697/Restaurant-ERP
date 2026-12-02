@@ -18,12 +18,16 @@ test('REPORTS-only picker explains prerequisite grants instead of linking to for
   const passthrough = ({ children }) => React.createElement('div', null, children);
   const reports = load('src/lib/reports.ts', {});
   let actor = {role:'BRANCH_MANAGER',moduleAccess:['REPORTS']};
+  const stubIcon = () => null;
   const mod = load('src/app/reports/page-content.tsx', {
     'react/jsx-runtime': require('react/jsx-runtime'),
-    '@/lib/ui-copy': {useUiCopy:()=>s=>s}, 'next/link': {default:({href,children})=>React.createElement('a',{href},children)},
+    '@/lib/ui-copy': {useUiCopy:()=>s=>s}, 'next/link': {default:({href,children,...rest})=>React.createElement('a',{href,...rest},children)},
     '@/components/app-shell': {AppShell:passthrough}, '@/components/page-header':{PageHeader:()=>null},
     '@/components/ui/card':Object.fromEntries(['Card','CardContent','CardDescription','CardHeader','CardTitle'].map(k=>[k,passthrough])),
-    '@/lib/reports':reports, 'lucide-react':{ArrowRight:()=>null},
+    '@/components/dashboard/enhanced-cards': {ACCENT_STYLES: new Proxy({}, {get: () => ({stripe:'',badge:'',text:''})})},
+    '@/lib/utils': {cn: (...args) => args.filter(Boolean).join(' ')},
+    '@/lib/reports':reports,
+    'lucide-react':Object.fromEntries(['ArrowRight','TrendingUp','Trophy','UtensilsCrossed','AlertTriangle','Wallet','Truck','Boxes','Lock'].map(k=>[k,stubIcon])),
     '@/lib/current-user':{useCurrentUser:()=>actor,hasCurrentModule:(a,key)=>a.role==='SUPER_ADMIN'||a.moduleAccess.includes(key)},
   });
   let html=renderToStaticMarkup(React.createElement(mod.default));
