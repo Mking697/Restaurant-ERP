@@ -1,5 +1,6 @@
 "use client";
 import { useUiCopy } from "@/lib/ui-copy";
+import { rawExpiryKey, summarizeRawExpiry, type RawExpiryBatch, type RawExpirySummary } from "@/lib/raw-expiry-summary";
 import * as React from "react";
 import { BatchPanel } from "./batch-panel";
 import { StockCountPanel } from "./stock-count-panel";
@@ -18,7 +19,7 @@ import { Select } from "@/components/ui/select";
 import { hasCurrentModule, requestJson, useCurrentUser } from "@/lib/current-user";
 import { useBranches, useSelectedBranchId } from "@/lib/current-branch";
 interface StockRow { id: string; branchId: string; rawMaterialId: string; name: string; unit: string; qtyOnHand: string; minStockLevel: string; maxStockLevel: string; isHighValue: boolean; }
-interface BatchRow { rawMaterialId: string; expiryDate: string | null; expiryStatus: string; expired: boolean; held: boolean; qtyRemaining: string; }
+type BatchRow = RawExpiryBatch;
 const UNITS = ["kg", "g", "ltr", "ml", "pcs", "box", "pack"];
 const blank = { name: "", branchId: "", unit: "kg", qtyOnHand: "0", minStockLevel: "0", maxStockLevel: "0", batchNo: "", expiryDate: "", nonExpiring: false, evidence: "" };
 export default function InventoryPage() {
@@ -28,7 +29,8 @@ export default function InventoryPage() {
   const { branches, error: branchError } = useBranches();
   const allowed = hasCurrentModule(actor, "INVENTORY");
   const [rows, setRows] = React.useState<StockRow[]>([]);
-  const [nextExpiry, setNextExpiry] = React.useState<Record<string, { date: string | null; held: boolean }>>({});
+  const [nextExpiry, setNextExpiry] = React.useState<Record<string, RawExpirySummary>>({});
+  const [expiryRead, setExpiryRead] = React.useState({ scope: "", error: "" });
   const [loadedScope, setLoadedScope] = React.useState("");
   const [loading, setLoading] = React.useState(true);
   const [open, setOpen] = React.useState(false);
@@ -46,31 +48,19 @@ export default function InventoryPage() {
   const [batchRefresh, setBatchRefresh] = React.useState(0);
   const url = "/api/inventory" + (selected !== "all" ? `?branchId=${encodeURIComponent(selected)}` : "");
   const batchesUrl = "/api/inventory/batches" + (selected !== "all" ? `?branchId=${encodeURIComponent(selected)}` : "");
-  // Nov 2026 real-use follow-up (Owner-requested): "which material's next
-  // expiry is when" needed to be visible directly on the main Inventory
-  // table, not only inside the separate "Expiry batches" section further
-  // down the page. Reuses the SAME /api/inventory/batches data BatchPanel
-  // already fetches (sorted earliest-expiry-first server-side) — just
-  // reduced here to one row per material: its single nearest real expiry
-  // date among batches that still have real stock remaining, or "held"
-  // when the nearest real batch has no known expiry at all.
+  // Keep expiry reads scoped independently of balance reads: loading/failure
+  // is not an empty lot list, and compiled rows must not mix branch lots.
   React.useEffect(() => {
     let active = true;
+    setNextExpiry({}); setExpiryRead({ scope: "", error: "" });
     if (!allowed) return;
     requestJson<{ batches: BatchRow[] }>(batchesUrl).then(data => {
       if (!active || !current()) return;
-      const next: Record<string, { date: string | null; held: boolean }> = {};
-      for (const b of data.batches) {
-        if (b.expired || Number(b.qtyRemaining) <= 0) continue;
-        const existing = next[b.rawMaterialId];
-        if (!existing) { next[b.rawMaterialId] = { date: b.expiryDate, held: b.held }; continue; }
-        // batches arrive earliest-expiry-first with UNKNOWN/held lots last
-        // (server orders by expiryDate asc, nulls last) — first real DATED
-        // hit wins; only fall back to a HELD note if nothing dated exists.
-        if (existing.date === null && b.expiryDate !== null) next[b.rawMaterialId] = { date: b.expiryDate, held: b.held };
-      }
-      setNextExpiry(next);
-    }).catch(() => { if (active && current()) setNextExpiry({}); });
+      setNextExpiry(summarizeRawExpiry(data.batches, true));
+      setExpiryRead({ scope: scopeKey, error: "" });
+    }).catch(err => {
+      if (active && current()) { setNextExpiry({}); setExpiryRead({ scope: scopeKey, error: err instanceof Error ? err.message : "Could not load branch expiry." }); }
+    });
     return () => { active = false; };
   }, [allowed, batchesUrl, scopeKey, batchRefresh]);
   React.useEffect(() => {
@@ -116,7 +106,7 @@ export default function InventoryPage() {
     {!allowed ? <p role="alert">{uiText("Inventory permission is required.")}</p> : <>
       {(error || branchError) && <p role="alert" className="mb-4 text-destructive">{uiText(error || branchError)}</p>}{message && <p role="status" className="mb-4">{uiText(message)}</p>}
       <Card><CardContent className="pt-5">{loading ? <TableSkeleton cols={6} /> : <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Qty on hand")}</TableHead><TableHead>{uiText("Min / Max")}</TableHead><TableHead>{uiText("Next expiry")}</TableHead><TableHead>{uiText("Flags")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
-        {visibleRows.map(row => { const expiry = nextExpiry[row.rawMaterialId]; const lowStock = Number(row.qtyOnHand) < Number(row.minStockLevel); const overStock = Number(row.maxStockLevel) > 0 && Number(row.qtyOnHand) > Number(row.maxStockLevel); return <TableRow key={row.id} className={lowStock ? "border-l-2 border-l-destructive" : overStock ? "border-l-2 border-l-warning" : undefined}><TableCell>{row.name}</TableCell><TableCell>{branches.find(branch => branch.id === row.branchId)?.name ?? uiText("Own branch")}</TableCell><TableCell>{row.qtyOnHand} {row.unit}</TableCell><TableCell>{row.minStockLevel} / {row.maxStockLevel} {row.unit}</TableCell><TableCell>{!expiry ? <span className="text-muted-foreground">{uiText("No batch yet")}</span> : expiry.date ? expiry.date.slice(0, 10) : <Badge variant="warning">{uiText("Unknown (HELD)", "Unknown (HELD)")}</Badge>}</TableCell><TableCell className="flex flex-wrap gap-1">{lowStock && <Badge variant="destructive">{uiText("Low stock")}</Badge>}{overStock && <Badge variant="warning">{uiText("Overstock")}</Badge>}{row.isHighValue && <Badge variant="outline">{uiText("High value")}</Badge>}</TableCell><TableCell><Button size="sm" variant="outline" onClick={() => { setEditTarget(row); setEditMin(row.minStockLevel); setEditMax(row.maxStockLevel); setError(""); }}>{uiText("Edit Min/Max")}</Button></TableCell></TableRow>; })}
+        {visibleRows.map(row => { const expiry = nextExpiry[rawExpiryKey(row.rawMaterialId, row.branchId)]; const lowStock = Number(row.qtyOnHand) < Number(row.minStockLevel); const overStock = Number(row.maxStockLevel) > 0 && Number(row.qtyOnHand) > Number(row.maxStockLevel); return <TableRow key={row.id} className={lowStock ? "border-l-2 border-l-destructive" : overStock ? "border-l-2 border-l-warning" : undefined}><TableCell>{row.name}</TableCell><TableCell>{branches.find(branch => branch.id === row.branchId)?.name ?? uiText("Own branch")}</TableCell><TableCell>{row.qtyOnHand} {row.unit}</TableCell><TableCell>{row.minStockLevel} / {row.maxStockLevel} {row.unit}</TableCell><TableCell>{expiryRead.scope !== scopeKey ? <span className="text-muted-foreground">{uiText("Loading expiry…", "Expiry load ho rahi hai…")}</span> : expiryRead.error ? <span className="text-destructive">{uiText("Expiry unavailable", "Expiry uplabdh nahi hai")}</span> : !expiry ? <span className="text-muted-foreground">{uiText("No batch yet")}</span> : expiry.expired ? <Badge variant="destructive">{uiText("Expired stock", "Expired stock")}</Badge> : expiry.nonExpiring ? <span>{uiText("Verified non-expiring", "Verified non-expiring")}</span> : expiry.held ? <Badge variant="warning">{uiText("Unknown (HELD)", "Unknown (HELD)")}</Badge> : expiry.date ? expiry.date.slice(0, 10) : <Badge variant="warning">{uiText("Unknown (HELD)", "Unknown (HELD)")}</Badge>}</TableCell><TableCell className="flex flex-wrap gap-1">{lowStock && <Badge variant="destructive">{uiText("Low stock")}</Badge>}{overStock && <Badge variant="warning">{uiText("Overstock")}</Badge>}{row.isHighValue && <Badge variant="outline">{uiText("High value")}</Badge>}</TableCell><TableCell><Button size="sm" variant="outline" onClick={() => { setEditTarget(row); setEditMin(row.minStockLevel); setEditMax(row.maxStockLevel); setError(""); }}>{uiText("Edit Min/Max")}</Button></TableCell></TableRow>; })}
       </TableBody></Table>}{!loading && !error && !visibleRows.length && <p>{uiText("No inventory in this scope.")}</p>}</CardContent></Card>
       <BatchPanel branchId={selected} refreshToken={batchRefresh} />
       <StockCountPanel branchId={selected} refreshToken={batchRefresh} />

@@ -15,6 +15,9 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Isolated QA/build output avoids corrupting a concurrently running local dev server.
   distDir: process.env.NEXT_DIST_DIR || ".next",
+  // Keeps future security-advisory reminders enabled (default policy, set
+  // explicitly per the Dec 3, 2026 16.4.3 -> 16.5.0 security upgrade).
+  experimental: { agentUpgrade: "security" },
   async headers() {
     return [
       { source: "/:path*", headers: SECURITY_HEADERS },
