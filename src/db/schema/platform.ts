@@ -1,4 +1,4 @@
-import { boolean, index, integer, numeric, pgEnum, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, index, integer, numeric, pgEnum, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 export const branchOperatingConceptEnum = pgEnum("branch_operating_concept", ["FAST_FOOD", "CONVENTIONAL"]);
 
@@ -40,4 +40,24 @@ export const branches = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("branches_code_idx").on(table.code)]
+);
+
+// Dec 2026 (Owner request: "Indent No./Order No. simple/sequential ho,
+// 0001 se start, kabhi reset na ho") — a generic, atomic, per-branch,
+// per-concept display-number counter, mirroring the proven
+// posTokenSequences pattern (GAP-029) but WITHOUT the business-day reset
+// (this one only ever grows for the life of the branch). `sequenceType`
+// distinguishes independent counters sharing the same branch (e.g.
+// "INDENT" vs "ORDER" — each starts its own 1, 2, 3... run). The internal
+// system id (indents.id / posOrders.id) is completely untouched by this —
+// it only backs the human-facing indentNumber/orderNumber DISPLAY fields.
+export const displayNumberSequences = pgTable(
+  "display_number_sequences",
+  {
+    id: text("id").primaryKey(),
+    branchId: text("branch_id").notNull().references(() => branches.id),
+    sequenceType: text("sequence_type").notNull(), // "INDENT" | "ORDER"
+    lastValue: integer("last_value").notNull().default(0),
+  },
+  (table) => [uniqueIndex("display_number_sequences_scope_unique").on(table.branchId, table.sequenceType)]
 );

@@ -21,6 +21,14 @@ export const indents = pgTable(
     branchId: text("branch_id")
       .notNull()
       .references(() => branches.id),
+    // Dec 2026 (Owner request): a simple, per-branch sequential label
+    // ("0001", "0002"...) for staff to actually use/refer to — the real
+    // `id` above stays the internal system identity, untouched. Generated
+    // atomically via displayNumberSequences at creation (see
+    // src/lib/server/display-sequences.ts); default "" only exists so the
+    // migration's ADD COLUMN step doesn't fail on existing rows before the
+    // same migration's backfill UPDATE runs.
+    indentNumber: text("indent_number").notNull().default(""),
     raisedById: text("raised_by_id")
       .notNull()
       .references(() => users.id),
@@ -31,7 +39,10 @@ export const indents = pgTable(
     waApprovalMsgId: text("wa_approval_msg_id").notNull().default(""), // interactive WA msg id, audit trail
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("indents_branch_id_idx").on(table.branchId)]
+  (table) => [
+    index("indents_branch_id_idx").on(table.branchId),
+    uniqueIndex("indents_branch_number_unique").on(table.branchId, table.indentNumber),
+  ]
 );
 
 export const indentLineTypeEnum = pgEnum("indent_line_type", ["RAW", "PREPARED"]);

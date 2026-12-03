@@ -491,6 +491,13 @@
       "when": 1796218549766,
       "tag": "0069_base_kitchen_prepared_batches",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1796300158055,
+      "tag": "0070_silly_major_mapleleaf",
+      "breakpoints": true
     }
   ]
 }

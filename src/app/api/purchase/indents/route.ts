@@ -4,6 +4,7 @@ import { db } from "@/db/client";
 import { indents, indentLines } from "@/db/schema/purchase";
 import { branches } from "@/db/schema/platform";
 import { rawMaterials, menuItems } from "@/db/schema/menu";
+import { nextDisplayNumber } from "@/lib/server/display-sequences";
 import { stockTransfers } from "@/db/schema/warehouses";
 import { semiFgTransfers } from "@/db/schema/semi-fg-transfers";
 import { users } from "@/db/schema/auth";
@@ -41,6 +42,7 @@ export async function GET(request: Request) {
     const rows = await db
       .select({
         id: indents.id,
+        indentNumber: indents.indentNumber,
         branchId: indents.branchId,
         branch: branches.name,
         raisedById: indents.raisedById,
@@ -140,7 +142,8 @@ export async function POST(request: Request) {
       }
 
       const id = randomUUID();
-      await tx.insert(indents).values({ id, branchId, raisedById: actor.id, status: "DRAFT" });
+      const indentNumber = await nextDisplayNumber(tx, branchId, "INDENT");
+      await tx.insert(indents).values({ id, branchId, indentNumber, raisedById: actor.id, status: "DRAFT" });
       await tx.insert(indentLines).values(lines.map((l) => ({ id: randomUUID(), indentId: id, lineType: l.lineType, rawMaterialId: l.rawMaterialId, menuItemId: l.menuItemId, qty: l.qty })));
       const [row] = await tx.select().from(indents).where(eq(indents.id, id));
       return { indent: row, lines };

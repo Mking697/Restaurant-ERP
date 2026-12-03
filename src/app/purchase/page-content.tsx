@@ -43,6 +43,7 @@ interface IndentLineInput { lineType: "RAW" | "PREPARED"; rawMaterialId: string;
 
 interface IndentRow {
   id: string;
+  indentNumber: string;
   branchId: string;
   branch: string;
   raisedById: string;
@@ -348,7 +349,7 @@ export default function PurchasePage() {
                 return (
                 <React.Fragment key={i.id}>
                 <TableRow className={i.status === "REJECTED" ? "border-l-2 border-l-destructive" : i.status === "PENDING_APPROVAL" ? "border-l-2 border-l-warning" : i.status === "APPROVED" || i.status === "FULFILLED" ? "border-l-2 border-l-success" : undefined}>
-                  <TableCell className="font-medium">{i.id.slice(0, 8)}</TableCell>
+                  <TableCell className="font-medium" title={i.id}>#{i.indentNumber || i.id.slice(0, 8)}</TableCell>
                   <TableCell>{i.branch}</TableCell>
                   <TableCell>{i.raisedBy}</TableCell>
                   <TableCell>{i.lineCount}</TableCell>

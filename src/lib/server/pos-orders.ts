@@ -13,6 +13,7 @@ import { deductStock, lockRecipeStock, readStockRecipe } from "./production";
 import { directRequirements } from "./production-quantity";
 import { requireOperableShift } from "./shifts";
 import { allocatePickupToken } from "./pos-tokens";
+import { nextDisplayNumber } from "./display-sequences";
 import { vatInvoiceSummary } from "./vat";
 import { validOptionalPhone } from "./whatsapp-triggers";
 import { postPosSaleJournal } from "./accounts-ledger";
@@ -257,7 +258,11 @@ export async function createPosOrder(tx: Executor, actor: Identity, branchId: st
   // Discount never changes COGS — it only reduces the selling price.
   const cogs = await computeOrderCogs(tx, branchId, lines);
   const now = new Date();
-  const orderNumber = `ORD-${Date.now()}-${orderId.slice(0, 4)}`;
+  // Dec 2026 (Owner request): simple per-branch sequential order number
+  // ("0001", "0002"...) staff can actually read/call out, replacing the
+  // old `ORD-<timestamp>-<suffix>` display value. `orderId` (the real
+  // system id used everywhere internally/in the API) is untouched.
+  const orderNumber = await nextDisplayNumber(tx, branchId, "ORDER");
   const pickupToken = await allocatePickupToken(tx, branchId, channel, now, flow);
   await tx.insert(posOrders).values({ id: orderId, branchId, orderNumber, channel, operatingConcept: branch.operatingConcept, tableNo, counterNo, customerPhone, customerName, serviceStatus: "ACTIVE", revision: 1, subtotal: discount.subtotal, discountPercent: discount.discountPercent, discountAmount: discount.discountAmount, discountReason: discount.discountReason, taxAmount: discount.taxAmount, totalAmount: discount.totalAmount, tenderCurrencyCode: payment.tenderCurrencyCode, fxRateToInr: payment.fxRateToInr, tenderCurrencyAmount: payment.tenderCurrencyAmount, tenderType, status: flow === "PRODUCTION_FIRST" ? "OPEN" : "PAID", cashierId: actor.id, shiftRunId, cogsAmount: cogs.cogsAmount, cogsComplete: cogs.complete, stockDeductedAt: now, settledAt: flow === "PAYMENT_FIRST" ? now : null, pickupToken });
   await maybeAlertHighDiscount(tx, branchId, orderId, discount);

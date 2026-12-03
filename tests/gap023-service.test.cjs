@@ -28,6 +28,7 @@ function harness() {
     './pos-payments': { capturePosPayment: async () => ({ payment: null }) },
     // GAP-029 pickup-token allocation is isolated here; its real service runs in gap029-service/gap029-orders-service.
     './pos-tokens': { allocatePickupToken: async (_tx, _branchId, channel) => (channel === 'TAKEAWAY' ? 'T-TEST' : '') },
+    './display-sequences': { nextDisplayNumber: async () => '0001' },
     './whatsapp-triggers': { validOptionalPhone: value => value ?? '' },
     './customers': { findOrCreateCustomer: async () => { throw new Error('customers module should not be reached in this isolated harness'); } },
     './rewards': { earnPoints: async () => { throw new Error('rewards module should not be reached in this isolated harness'); } },
