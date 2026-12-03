@@ -13,6 +13,8 @@ import { PageHeader } from "@/components/page-header";
 import { PendingWorkWidget } from "@/components/pending-work-widget";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { StatCard } from "@/components/dashboard/enhanced-cards";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -22,7 +24,7 @@ import { Select } from "@/components/ui/select";
 import { useConfirm } from "@/components/confirm-dialog";
 import { hasCurrentModule, requestJson, useCurrentUser } from "@/lib/current-user";
 import { useBranches, useSelectedBranchId } from "@/lib/current-branch";
-import { Truck, Warehouse as WarehouseIcon, PackageCheck, Trash2, Pencil } from "lucide-react";
+import { Truck, Warehouse as WarehouseIcon, PackageCheck, Trash2, Pencil, Store, ClipboardList } from "lucide-react";
 
 interface WarehouseRow { id: string; type: "CENTRAL" | "BRANCH" | "BASE_KITCHEN"; branchId: string | null; name: string; createdAt: string; }
 interface Allocation { id: string; batchNo: string; expiryDate: string | null; expiryStatus: string; qtyDispatched: string; qtyReceived: string | null; }
@@ -117,7 +119,7 @@ export default function WarehousePage() {
       ]);
       if (!current() || token !== readVersion.current) return;
       setLoadedScope(scopeKey); setWarehouses(wh.warehouses); setTransfers(tr.stockTransfers); setMaterials(mat.rawMaterials);
-      setCentralRequirements(centralReq.requirements); setBaseKitchenRequirements(bkReq.requirements);
+      setCentralRequirements(centralReq.requirements ?? []); setBaseKitchenRequirements(bkReq.requirements ?? []);
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Load failed"); }
     finally { if (current()) setLoading(false); }
   }, [transfersUrl, scopeKey, allowed]);
@@ -348,10 +350,10 @@ export default function WarehousePage() {
             </Dialog>}</TableCell>
           </TableRow>)}
         </TableBody></Table>}
-        {!loading && !list.length && <p>{uiText("No stock transfers in this scope.")}</p>}
+        {!loading && !list.length && <EmptyState icon={Truck} title={uiText("No stock transfers in this scope.")} />}
       </CardContent></Card>
       {pendingAdHocRequests.filter(canDecideAdHoc).length > 0 && <Card className="mt-4"><CardContent className="pt-5 space-y-3">
-        <h3 className="text-sm font-semibold">{uiText("Ad-hoc Dispatch Approvals Pending", "Pending Ad-hoc Dispatch Approvals")}</h3>
+        <h3 className="flex items-center gap-2 text-sm font-semibold"><ClipboardList className="size-4 text-muted-foreground" />{uiText("Ad-hoc Dispatch Approvals Pending", "Pending Ad-hoc Dispatch Approvals")}</h3>
         <p className="text-xs text-muted-foreground">{uiText("Central Warehouse wants to send your branch stock it did not request — approve only if you actually want it.", "Central Warehouse aapki branch ko aisa stock bhejna chahta hai jo request nahi kiya gaya — tabhi approve karein jab aapko wo chahiye ho.")}</p>
         <Table><TableHeader><TableRow><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Material")}</TableHead><TableHead>{uiText("Qty")}</TableHead><TableHead>{uiText("Reason")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
           {pendingAdHocRequests.filter(canDecideAdHoc).map((r) => <TableRow key={r.id}>
@@ -396,7 +398,7 @@ export default function WarehousePage() {
           <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
             {typeWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
           </TableBody></Table>
-          {!loading && !typeWarehouses.length && <p>{noWarehouseMsg}</p>}
+          {!loading && !typeWarehouses.length && <EmptyState icon={WarehouseIcon} title={noWarehouseMsg} />}
         </CardContent></Card>
       </TabsContent>
       <TabsContent value="transfer">{renderStockTransferTab(type, typeTransfers)}</TabsContent>
@@ -466,8 +468,14 @@ export default function WarehousePage() {
 
     {!allowed ? <p role="alert">{uiText("Inventory permission is required.")}</p> : <>
       {error && <p role="alert" className="mb-4 text-destructive">{uiText(error)}</p>}{message && <p role="status" className="mb-4">{uiText(message)}</p>}
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label={uiText("Warehouses")} value={String(warehouses.length)} icon={WarehouseIcon} accent="primary" hint={uiText("Central + Base Kitchen + Branch")} loading={loading} />
+        <StatCard label={uiText("Branch Stores")} value={String(branchWarehouses.length)} icon={Store} accent="chart-2" loading={loading} />
+        <StatCard label={uiText("Stock Transfers")} value={String(transfers.length)} icon={Truck} accent="chart-1" hint={uiText("in current scope")} loading={loading} />
+        <StatCard label={uiText("Pending Requests")} value={String(centralRequirements.length + baseKitchenRequirements.length)} icon={ClipboardList} accent="chart-4" loading={loading} />
+      </div>
       <Tabs defaultValue="central-warehouse">
-        <TabsList><TabsTrigger value="central-warehouse">{uiText("Central Warehouse")}</TabsTrigger><TabsTrigger value="base-kitchen">{uiText("Base Kitchen")}</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="central-warehouse" className="gap-1.5"><WarehouseIcon className="size-4" />{uiText("Central Warehouse")}</TabsTrigger><TabsTrigger value="base-kitchen" className="gap-1.5"><Store className="size-4" />{uiText("Base Kitchen")}</TabsTrigger></TabsList>
         <TabsContent value="central-warehouse">{renderWarehouseTypeWorkspace("CENTRAL")}</TabsContent>
         <TabsContent value="base-kitchen">{renderWarehouseTypeWorkspace("BASE_KITCHEN")}</TabsContent>
       </Tabs>
@@ -477,11 +485,11 @@ export default function WarehousePage() {
           its own small section below so Owner can still rename/delete one
           if needed. */}
       <Card className="mt-4"><CardContent className="pt-5 space-y-3">
-        <h3 className="text-sm font-semibold">{uiText("Branch Stores")} ({branchWarehouses.length})</h3>
+        <h3 className="flex items-center gap-2 text-sm font-semibold"><Store className="size-4 text-muted-foreground" />{uiText("Branch Stores")} ({branchWarehouses.length})</h3>
         <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
           {branchWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
         </TableBody></Table>
-        {!loading && !branchWarehouses.length && <p>{uiText("No branch stores yet — create a BRANCH warehouse per branch.", "Abhi tak koi branch store nahi — har branch ke liye BRANCH warehouse banao.")}</p>}
+        {!loading && !branchWarehouses.length && <EmptyState icon={Store} title={uiText("No branch stores yet — create a BRANCH warehouse per branch.", "Abhi tak koi branch store nahi — har branch ke liye BRANCH warehouse banao.")} />}
       </CardContent></Card>
     </>}
   </AppShell>;
@@ -496,8 +504,8 @@ export default function WarehousePage() {
 function PendingRequirementsPanel({ requirements, label, onDispatch }: { requirements: PendingRequirementRow[]; label: string; onDispatch: (req: PendingRequirementRow) => void; }) {
   const uiText = useUiCopy();
   return <Card className="mb-4"><CardContent className="pt-5 space-y-3">
-    <h3 className="text-sm font-semibold">{label}</h3>
-    {!requirements.length ? <p className="text-muted-foreground">{uiText("No pending requests from branches right now.", "Abhi branches se koi pending request nahi hai.")}</p> : <Table><TableHeader><TableRow><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Material")}</TableHead><TableHead>{uiText("Requested")}</TableHead><TableHead>{uiText("Issued so far")}</TableHead><TableHead>{uiText("Remaining")}</TableHead><TableHead>{uiText("Source")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
+    <h3 className="flex items-center gap-2 text-sm font-semibold"><ClipboardList className="size-4 text-muted-foreground" />{label}</h3>
+    {!requirements.length ? <EmptyState icon={ClipboardList} title={uiText("No pending requests from branches right now.", "Abhi branches se koi pending request nahi hai.")} /> : <Table><TableHeader><TableRow><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Material")}</TableHead><TableHead>{uiText("Requested")}</TableHead><TableHead>{uiText("Issued so far")}</TableHead><TableHead>{uiText("Remaining")}</TableHead><TableHead>{uiText("Source")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
       {requirements.map((r) => <TableRow key={`${r.kind}-${r.lineId}`}>
         <TableCell>{r.branchName}</TableCell>
         <TableCell>{r.materialName} <span className="text-muted-foreground text-xs">({r.unit})</span></TableCell>

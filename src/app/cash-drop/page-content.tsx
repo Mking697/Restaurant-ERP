@@ -7,8 +7,10 @@ import { PageHeader } from "@/components/page-header";
 import { PendingWorkWidget } from "@/components/pending-work-widget";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { formatInr } from "@/lib/utils";
-import { CheckCircle2 } from "lucide-react";
+import { CheckCircle2, Wallet, Lock, Banknote, Coins, Building2, AlertTriangle, ShieldAlert } from "lucide-react";
 import { hasCurrentModule, requestJson, RequestJsonError, useCurrentUser } from "@/lib/current-user";
 import { useSelectedBranchId } from "@/lib/current-branch";
 import { useShiftStatus, ShiftHandoverGate, useShiftWriteGuard } from "@/lib/shift-gate";
@@ -147,7 +149,10 @@ function ScopedCashDrop() {
       />
 
       <PendingWorkWidget />
-      <p className="mb-4 text-sm text-muted-foreground">{uiText("Actual cash reconciliation includes all real sales, including Owner-only orders. It is not the access-filtered sales view.", "Actual cash reconciliation mein sabhi real sales, Owner-only orders bhi included hain. Yeh access-filtered sales view nahi hai.")}</p>
+      <div className="mb-4 flex items-start gap-2.5 rounded-lg border border-border/70 bg-muted/40 px-3.5 py-2.5 text-sm text-muted-foreground">
+        <ShieldAlert className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <p>{uiText("Actual cash reconciliation includes all real sales, including Owner-only orders. It is not the access-filtered sales view.", "Actual cash reconciliation mein sabhi real sales, Owner-only orders bhi included hain. Yeh access-filtered sales view nahi hai.")}</p>
+      </div>
       {actor.role === "SUPER_ADMIN" && <HoCashDispatchPanel />}
       <ShiftSummaryPanel branchId={branchId} allowed={allowed} refreshToken={summaryToken} />
       {!allowed ? <p role="alert">{uiText("Cash Drop permission is required.")}</p> : !branchId ? (
@@ -156,7 +161,7 @@ function ScopedCashDrop() {
         <div className="space-y-4">
           {submitted && (
             <Card className="min-w-0">
-                <CardHeader><CardTitle>{uiText("Result")}</CardTitle></CardHeader>
+                <CardHeader><CardTitle className="flex items-center gap-2"><CheckCircle2 className="size-4.5 text-success" aria-hidden="true" />{uiText("Result")}</CardTitle></CardHeader>
                 <CardContent>
                     <div className="space-y-3">
                       <div className="flex items-center gap-3 rounded-lg border border-success/40 bg-success/10 p-4">
@@ -167,17 +172,17 @@ function ScopedCashDrop() {
                         </div>
                       </div>
                       <div className="grid grid-cols-2 gap-3">
-                        <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{uiText("Cash")}</p><p className="break-words font-semibold">{formatInr(Number(submitted.handover.cashAmount))}</p></div>
-                        <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{uiText("Card")}</p><p className="break-words font-semibold">{formatInr(Number(submitted.handover.cardAmount))}</p></div>
-                        <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{uiText("Mobile Money")}</p><p className="break-words font-semibold">{formatInr(Number(submitted.handover.upiAmount))}</p></div>
-                        <div className="rounded-md bg-muted p-3"><p className="text-xs text-muted-foreground">{uiText("Other")}</p><p className="break-words font-semibold">{formatInr(Number(submitted.handover.otherAmount))}</p></div>
+                        <div className="rounded-md border border-border/70 bg-muted/60 p-3 transition-colors hover:bg-muted"><p className="text-xs text-muted-foreground">{uiText("Cash")}</p><p className="break-words font-mono font-semibold tabular-nums">{formatInr(Number(submitted.handover.cashAmount))}</p></div>
+                        <div className="rounded-md border border-border/70 bg-muted/60 p-3 transition-colors hover:bg-muted"><p className="text-xs text-muted-foreground">{uiText("Card")}</p><p className="break-words font-mono font-semibold tabular-nums">{formatInr(Number(submitted.handover.cardAmount))}</p></div>
+                        <div className="rounded-md border border-border/70 bg-muted/60 p-3 transition-colors hover:bg-muted"><p className="text-xs text-muted-foreground">{uiText("Mobile Money")}</p><p className="break-words font-mono font-semibold tabular-nums">{formatInr(Number(submitted.handover.upiAmount))}</p></div>
+                        <div className="rounded-md border border-border/70 bg-muted/60 p-3 transition-colors hover:bg-muted"><p className="text-xs text-muted-foreground">{uiText("Other")}</p><p className="break-words font-mono font-semibold tabular-nums">{formatInr(Number(submitted.handover.otherAmount))}</p></div>
                       </div>
                     </div>
                 </CardContent>
               </Card>)}
           {dispatched && (
             <Card className="min-w-0">
-                <CardHeader><CardTitle>{uiText("Head Office dispatch result", "Head Office dispatch result")}</CardTitle></CardHeader>
+                <CardHeader><CardTitle className="flex items-center gap-2"><Building2 className="size-4.5 text-success" aria-hidden="true" />{uiText("Head Office dispatch result", "Head Office dispatch result")}</CardTitle></CardHeader>
                 <CardContent>
                     <div className="flex items-center gap-3 rounded-lg border border-success/40 bg-success/10 p-4">
                       <CheckCircle2 className="size-5 text-success" />
@@ -190,20 +195,30 @@ function ScopedCashDrop() {
                     </div>
                 </CardContent>
               </Card>)}
-          {writeGuard.blocked && !busy && <p role="alert" className="text-destructive">{uiText("A shift change has an unconfirmed outcome, or browser storage is unavailable. Further changes are blocked in this tab. Ask an administrator to verify saved records. Reloading status never retries or unlocks this change.")}</p>}
-          {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+          {writeGuard.blocked && !busy && (
+            <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+              <Lock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <p>{uiText("A shift change has an unconfirmed outcome, or browser storage is unavailable. Further changes are blocked in this tab. Ask an administrator to verify saved records. Reloading status never retries or unlocks this change.")}</p>
+            </div>
+          )}
+          {error && (
+            <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <p>{uiText(error)}</p>
+            </div>
+          )}
           <Button variant="outline" disabled={busy || shiftStatus.loading} onClick={() => { void shiftStatus.reload(); }}>{uiText("Reload shift status")}</Button>
           <ShiftHandoverGate branchId={branchId} pendingHandover={shiftStatus.pendingHandover} loading={shiftStatus.loading} error={shiftStatus.error} onRetry={shiftStatus.reload} onAccepted={shiftStatus.reload}>
           {!shiftStatus.run ? (
             <Card>
-              <CardHeader><CardTitle>{uiText("No active shift")}</CardTitle></CardHeader>
+              <CardHeader><CardTitle className="flex items-center gap-2"><Lock className="size-4.5 text-muted-foreground" aria-hidden="true" />{uiText("No active shift")}</CardTitle></CardHeader>
               <CardContent className="space-y-3">
                 <p className="text-sm text-muted-foreground">{uiText("No shift is open for this branch. Start one below, or ask an administrator to configure shift windows first.", "Is branch mein koi shift open nahi hai. Neeche start karo ya admin se pehle shift windows configure karwao.")}</p>
-                {canRecordOpeningFloat && <div className="space-y-2 rounded-md border p-3">
-                  <p className="text-sm font-medium">{uiText("Opening cash float (optional)", "Opening cash float (optional)")}</p>
+                {canRecordOpeningFloat && <div className="space-y-2 rounded-lg border border-border/80 bg-muted/30 p-3">
+                  <p className="flex items-center gap-1.5 text-sm font-medium"><Wallet className="size-4 text-muted-foreground" aria-hidden="true" />{uiText("Opening cash float (optional)", "Opening cash float (optional)")}</p>
                   <p className="text-xs text-muted-foreground">{uiText("Only record this for a branch's first-ever shift — records the cash already in the drawer so it is not counted as an unexplained excess at close. Leave blank if this is not the first shift.", "Sirf branch ki pehli shift ke liye bharo — jo cash drawer mein already hai wo record hoga, taaki shift-end par galat excess na dikhe. Agar pehli shift nahi hai to khali chhodo.")}</p>
-                  <input type="number" min={0} step="0.01" placeholder={uiText("Amount (TSh)")} value={openingFloat} onChange={(e) => setOpeningFloat(e.target.value)} disabled={!canWrite} className="w-full rounded-md border border-input bg-card px-3 py-2 text-sm" />
-                  <input type="text" maxLength={200} placeholder={uiText("Source / reference (e.g. Owner cash box)")} value={openingFloatReference} onChange={(e) => setOpeningFloatReference(e.target.value)} disabled={!canWrite} className="w-full rounded-md border border-input bg-card px-3 py-2 text-sm" />
+                  <Input type="number" min={0} step="0.01" placeholder={uiText("Amount (TSh)")} value={openingFloat} onChange={(e) => setOpeningFloat(e.target.value)} disabled={!canWrite} className="w-full" />
+                  <Input type="text" maxLength={200} placeholder={uiText("Source / reference (e.g. Owner cash box)")} value={openingFloatReference} onChange={(e) => setOpeningFloatReference(e.target.value)} disabled={!canWrite} className="w-full" />
                 </div>}
                 <Button disabled={!canWrite} onClick={startShift}>{busy ? uiText("Starting…") : uiText("Start Shift")}</Button>
               </CardContent>
@@ -212,29 +227,32 @@ function ScopedCashDrop() {
             <div className="max-w-2xl space-y-4">
               <Card>
                 <CardHeader>
-                  <CardTitle>{uiText("Denomination count — ")}{shiftStatus.run.label} {uiText("closing")}</CardTitle>
+                  <CardTitle className="flex items-center gap-2"><Banknote className="size-4.5 text-primary" aria-hidden="true" />{uiText("Denomination count — ")}{shiftStatus.run.label} {uiText("closing")}</CardTitle>
                   <CardDescription>{uiText("Note ki ginti bharo. Expected amount submit ke baad hi dikhega.")}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   {DENOMS.map((d) => (
-                    <div key={d} className="flex items-center justify-between gap-3">
-                      <label htmlFor={`note-${d}`} className="text-sm font-medium">TSh {d}{uiText(" notes")}</label>
-                      <input id={`note-${d}`} type="number" min={0} step={1} value={counts[d]} onChange={(e) => setCounts((c) => ({ ...c, [d]: Math.max(0, Number(e.target.value) || 0) }))} inputMode="decimal" disabled={!canWrite} className="w-28 min-w-0 rounded-md border border-input bg-card px-3 py-1.5 text-right text-base sm:text-sm" />
+                    <div key={d} className="flex items-center justify-between gap-3 rounded-md px-1 py-0.5 transition-colors hover:bg-muted/40">
+                      <label htmlFor={`note-${d}`} className="flex items-center gap-2 text-sm font-medium">
+                        <Badge variant="outline" className="font-mono tabular-nums">TSh {d}</Badge>
+                        {uiText(" notes")}
+                      </label>
+                      <Input id={`note-${d}`} type="number" min={0} step={1} value={counts[d]} onChange={(e) => setCounts((c) => ({ ...c, [d]: Math.max(0, Number(e.target.value) || 0) }))} inputMode="decimal" disabled={!canWrite} className="w-28 min-w-0 text-right text-base sm:text-sm" />
                     </div>
                   ))}
-                  <div className="flex items-center justify-between gap-3 border-t pt-3">
-                    <label htmlFor="coins-inr" className="text-sm font-medium">{uiText("Coins (TSh)")}</label>
-                    <input id="coins-inr" type="number" min={0} step="0.01" value={coins} onChange={(e) => setCoins(Math.max(0, Number(e.target.value) || 0))} inputMode="decimal" disabled={!canWrite} className="w-28 min-w-0 rounded-md border border-input bg-card px-3 py-1.5 text-right text-base sm:text-sm" />
+                  <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-3">
+                    <label htmlFor="coins-inr" className="flex items-center gap-2 text-sm font-medium"><Coins className="size-4 text-muted-foreground" aria-hidden="true" />{uiText("Coins (TSh)")}</label>
+                    <Input id="coins-inr" type="number" min={0} step="0.01" value={coins} onChange={(e) => setCoins(Math.max(0, Number(e.target.value) || 0))} inputMode="decimal" disabled={!canWrite} className="w-28 min-w-0 text-right text-base sm:text-sm" />
                   </div>
-                  <div className="flex items-center justify-between rounded-lg border border-primary/25 bg-primary/5 p-3">
-                    <span className="text-sm font-medium">{uiText("Counted total")}</span>
+                  <div className="flex items-center justify-between rounded-lg border border-primary/25 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent p-3.5">
+                    <span className="flex items-center gap-2 text-sm font-medium"><Wallet className="size-4 text-primary" aria-hidden="true" />{uiText("Counted total")}</span>
                     <span className="font-mono text-lg font-bold text-primary">{formatInr(countedCashInr)}</span>
                   </div>
                   <Button className="w-full" disabled={!canWrite} onClick={endShift}>{busy ? uiText("Ending Shift…") : uiText(" End Shift & Handover ", " Shift End aur Handover Karo ")}</Button>
-                  {canRecordOpeningFloat && <div className="space-y-2 rounded-md border p-3">
-                    <p className="text-sm font-medium">{uiText("Or: this is the final shift of the day — dispatch to Head Office", "Ya: aaj ki aakhri shift hai — Head Office ko dispatch karo")}</p>
+                  {canRecordOpeningFloat && <div className="space-y-2 rounded-lg border border-border/80 bg-muted/30 p-3">
+                    <p className="flex items-center gap-1.5 text-sm font-medium"><Building2 className="size-4 text-muted-foreground" aria-hidden="true" />{uiText("Or: this is the final shift of the day — dispatch to Head Office", "Ya: aaj ki aakhri shift hai — Head Office ko dispatch karo")}</p>
                     <p className="text-xs text-muted-foreground">{uiText("No new shift opens. Enter how much cash stays at the branch (optional) — the rest is dispatched to HO for acceptance.", "Koi nayi shift nahi khulegi. Branch mein kitna cash rakhna hai likho (optional) — baaki HO ko dispatch hoga, jo wahan accept hoga.")}</p>
-                    <input type="number" min={0} step="0.01" placeholder={uiText("Retained float for tomorrow (TSh, optional)")} value={retainedFloat} onChange={(e) => setRetainedFloat(e.target.value)} disabled={!canWrite} className="w-full rounded-md border border-input bg-card px-3 py-2 text-sm" />
+                    <Input type="number" min={0} step="0.01" placeholder={uiText("Retained float for tomorrow (TSh, optional)")} value={retainedFloat} onChange={(e) => setRetainedFloat(e.target.value)} disabled={!canWrite} className="w-full" />
                     <Button variant="destructive" className="w-full" disabled={!canWrite} onClick={dispatchToHo}>{busy ? uiText("Dispatching…") : uiText("Dispatch to Head Office", "Head Office ko dispatch karo")}</Button>
                   </div>}
                 </CardContent>

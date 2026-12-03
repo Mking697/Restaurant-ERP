@@ -3,6 +3,10 @@ import * as React from "react";
 import { useUiCopy } from "@/lib/ui-copy";
 import { hasCurrentModule, requestJson, useCurrentUser } from "@/lib/current-user";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ClipboardList, ClipboardCheck } from "lucide-react";
 
 type CountLine = { id: string; rawMaterialId: string; name: string; unit: string; expectedQty: string | null; physicalQty: string | null };
 type CountDetail = { id: string; branchId: string; status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED"; startedById: string; submittedById: string | null; approvedById: string | null; reviewNote: string; lines: CountLine[] };
@@ -99,13 +103,16 @@ export function StockCountPanel({ branchId, refreshToken = 0 }: { branchId: stri
 
   return <section className="my-6 space-y-3" aria-label={uiText("Physical stock counts")}>
     <div className="flex items-center justify-between">
-      <h2 className="font-semibold">{uiText("Physical stock counts")}</h2>
+      <div className="flex items-center gap-2">
+        <ClipboardList className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+        <h2 className="font-semibold">{uiText("Physical stock counts")}</h2>
+      </div>
       {allowed && !starting && <Button onClick={() => { setError(""); setDetail(null); setPicked(new Set()); setStarting(true); }}>{uiText("Start Count")}</Button>}
     </div>
-    <p className="text-sm">{uiText("A started count is blind: you will not see the system's expected quantity until after you submit your physical count. A different Branch Manager/Owner must review and approve or reject before stock changes.")}</p>
+    <p className="text-sm text-muted-foreground">{uiText("A started count is blind: you will not see the system's expected quantity until after you submit your physical count. A different Branch Manager/Owner must review and approve or reject before stock changes.")}</p>
     {error && <p role="alert">{uiText(error)}</p>}
 
-    {starting && <form onSubmit={startCount}><fieldset disabled={busy} className="space-y-3 rounded border p-3">
+    {starting && <form onSubmit={startCount}><fieldset disabled={busy} className="space-y-3 rounded-xl border bg-card p-4 sm:p-5">
       <h3>{uiText("Select raw materials to count")}</h3>
       <div className="grid gap-1" role="group" aria-label={uiText("Raw materials to count")}>
         {materials.map((material) => <label key={material.id} className="flex items-center gap-2">
@@ -118,14 +125,17 @@ export function StockCountPanel({ branchId, refreshToken = 0 }: { branchId: stri
     </fieldset></form>}
 
     {!counts ? <p>{uiText("Loading counts…")}</p> : <div className="space-y-2">
-      {counts.map((count) => <article key={count.id} className="flex items-center justify-between rounded border p-3">
-        <span>{uiText(count.status)} — {new Date(count.startedAt).toLocaleString()}</span>
-        <Button variant="outline" onClick={() => openDetail(count.id)}>{uiText("Open")}</Button>
-      </article>)}
-      {!counts.length && <p>{uiText("No stock counts in this scope.")}</p>}
+      {counts.map((count) => <Card key={count.id} className="hover:-translate-y-0 hover:shadow-sm"><CardContent className="flex items-center justify-between gap-3 pt-5">
+        <span className="flex items-center gap-2">
+          <Badge variant={count.status === "APPROVED" ? "success" : count.status === "REJECTED" ? "destructive" : count.status === "SUBMITTED" ? "warning" : "outline"}>{uiText(count.status)}</Badge>
+          <span className="text-sm text-muted-foreground">{new Date(count.startedAt).toLocaleString()}</span>
+        </span>
+        <Button size="sm" variant="outline" onClick={() => openDetail(count.id)}>{uiText("Open")}</Button>
+      </CardContent></Card>)}
+      {!counts.length && <EmptyState icon={ClipboardCheck} title={uiText("No stock counts in this scope.")} description={uiText("Start a count to record a physical check against the system balance.")} />}
     </div>}
 
-    {detail && <div className="space-y-3 rounded border p-3">
+    {detail && <div className="space-y-3 rounded-xl border bg-card p-4 sm:p-5">
       <h3>{uiText("Count")} {detail.id.slice(0, 8)} — {uiText(detail.status)}</h3>
       {detail.status === "DRAFT" ? <form onSubmit={submitCount}><fieldset disabled={busy} className="space-y-2">
         {detail.lines.map((line) => <label className="flex items-center justify-between gap-2" key={line.id}>

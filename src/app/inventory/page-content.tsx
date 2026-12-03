@@ -10,12 +10,14 @@ import { PageHeader } from "@/components/page-header";
 import { PendingWorkWidget } from "@/components/pending-work-widget";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { StatCard, DataCard } from "@/components/dashboard/enhanced-cards";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Package, AlertTriangle, PackagePlus, PackageSearch } from "lucide-react";
 import { hasCurrentModule, requestJson, useCurrentUser } from "@/lib/current-user";
 import { useBranches, useSelectedBranchId } from "@/lib/current-branch";
 interface StockRow { id: string; branchId: string; rawMaterialId: string; name: string; unit: string; qtyOnHand: string; minStockLevel: string; maxStockLevel: string; isHighValue: boolean; }
@@ -105,9 +107,14 @@ export default function InventoryPage() {
     <PendingWorkWidget />
     {!allowed ? <p role="alert">{uiText("Inventory permission is required.")}</p> : <>
       {(error || branchError) && <p role="alert" className="mb-4 text-destructive">{uiText(error || branchError)}</p>}{message && <p role="status" className="mb-4">{uiText(message)}</p>}
-      <Card><CardContent className="pt-5">{loading ? <TableSkeleton cols={6} /> : <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Qty on hand")}</TableHead><TableHead>{uiText("Min / Max")}</TableHead><TableHead>{uiText("Next expiry")}</TableHead><TableHead>{uiText("Flags")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
+      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <StatCard label={uiText("Total items")} value={String(visibleRows.length)} icon={Package} loading={loading} />
+        <StatCard label={uiText("Low stock")} value={String(low)} icon={AlertTriangle} accent={low > 0 ? "destructive" : "chart-2"} loading={loading} />
+        <StatCard label={uiText("Overstock")} value={String(over)} icon={PackagePlus} accent={over > 0 ? "chart-3" : "chart-2"} loading={loading} />
+      </div>
+      <DataCard title={uiText("Stock levels")} description={uiText("Persisted branch stock, min/max thresholds and expiry status.")}>{loading ? <TableSkeleton cols={6} /> : <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Qty on hand")}</TableHead><TableHead>{uiText("Min / Max")}</TableHead><TableHead>{uiText("Next expiry")}</TableHead><TableHead>{uiText("Flags")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
         {visibleRows.map(row => { const expiry = nextExpiry[rawExpiryKey(row.rawMaterialId, row.branchId)]; const lowStock = Number(row.qtyOnHand) < Number(row.minStockLevel); const overStock = Number(row.maxStockLevel) > 0 && Number(row.qtyOnHand) > Number(row.maxStockLevel); return <TableRow key={row.id} className={lowStock ? "border-l-2 border-l-destructive" : overStock ? "border-l-2 border-l-warning" : undefined}><TableCell>{row.name}</TableCell><TableCell>{branches.find(branch => branch.id === row.branchId)?.name ?? uiText("Own branch")}</TableCell><TableCell>{row.qtyOnHand} {row.unit}</TableCell><TableCell>{row.minStockLevel} / {row.maxStockLevel} {row.unit}</TableCell><TableCell>{expiryRead.scope !== scopeKey ? <span className="text-muted-foreground">{uiText("Loading expiry…", "Expiry load ho rahi hai…")}</span> : expiryRead.error ? <span className="text-destructive">{uiText("Expiry unavailable", "Expiry uplabdh nahi hai")}</span> : !expiry ? <span className="text-muted-foreground">{uiText("No batch yet")}</span> : expiry.expired ? <Badge variant="destructive">{uiText("Expired stock", "Expired stock")}</Badge> : expiry.nonExpiring ? <span>{uiText("Verified non-expiring", "Verified non-expiring")}</span> : expiry.held ? <Badge variant="warning">{uiText("Unknown (HELD)", "Unknown (HELD)")}</Badge> : expiry.date ? expiry.date.slice(0, 10) : <Badge variant="warning">{uiText("Unknown (HELD)", "Unknown (HELD)")}</Badge>}</TableCell><TableCell className="flex flex-wrap gap-1">{lowStock && <Badge variant="destructive">{uiText("Low stock")}</Badge>}{overStock && <Badge variant="warning">{uiText("Overstock")}</Badge>}{row.isHighValue && <Badge variant="outline">{uiText("High value")}</Badge>}</TableCell><TableCell><Button size="sm" variant="outline" onClick={() => { setEditTarget(row); setEditMin(row.minStockLevel); setEditMax(row.maxStockLevel); setError(""); }}>{uiText("Edit Min/Max")}</Button></TableCell></TableRow>; })}
-      </TableBody></Table>}{!loading && !error && !visibleRows.length && <p>{uiText("No inventory in this scope.")}</p>}</CardContent></Card>
+      </TableBody></Table>}{!loading && !error && !visibleRows.length && <EmptyState icon={PackageSearch} title={uiText("No inventory in this scope.")} description={uiText("Add an item or switch branch to see stock here.")} />}</DataCard>
       <BatchPanel branchId={selected} refreshToken={batchRefresh} />
       <StockCountPanel branchId={selected} refreshToken={batchRefresh} />
       {selected !== "all" && <ReorderSuggestionsPanel key={selected} branchId={selected} />}

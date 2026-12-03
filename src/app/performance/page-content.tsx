@@ -8,11 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { StatCard } from "@/components/dashboard/enhanced-cards";
+import { EmptyState } from "@/components/ui/empty-state";
 import { MisLeaderboardChart } from "@/components/charts/charts";
 import { formatPercent } from "@/lib/utils";
 import { misCalendarWindow } from "@/lib/mis-period";
 import { downloadCsv } from "@/lib/csv-export";
-import { Download, Calculator } from "lucide-react";
+import { Download, Calculator, Trophy, Medal, Award, Users, BarChart3, ClipboardList } from "lucide-react";
 import { hasCurrentModule, useCurrentUser } from "@/lib/current-user";
 import { useBranches, useSelectedBranchId } from "@/lib/current-branch";
 import { ActionState, Field, LoadState, Panel, post, useAction, useResource } from "../workforce/live-ui";
@@ -113,9 +115,33 @@ function PerformanceScope({ selected }: { selected: string }) {
       </PageHeader>
       {branchError && <p role="alert" className="mb-3 text-destructive">{branchError}</p>}
 
+      {!resource.loading && !resource.error && rows.length > 0 && (
+        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <StatCard
+            label={uiText("Branches Scored")}
+            value={String(rows.length)}
+            icon={Users}
+            accent="primary"
+          />
+          <StatCard
+            label={uiText("Top Performer")}
+            value={rows[0].branchName}
+            hint={`${formatPercent(Number(rows[0].totalScore))} ${uiText("MIS score")}`}
+            icon={Trophy}
+            accent="chart-4"
+          />
+          <StatCard
+            label={uiText("Period")}
+            value={`${periodStart} → ${periodEnd}`}
+            icon={BarChart3}
+            accent="chart-2"
+          />
+        </div>
+      )}
+
       <Card className="mb-4">
         <CardHeader>
-          <CardTitle>{uiText("Period & Compute")}</CardTitle>
+          <CardTitle className="flex items-center gap-2"><ClipboardList className="size-4 text-primary" />{uiText("Period & Compute")}</CardTitle>
           <CardDescription>{uiText("A branch with zero real rows for every component in this window is skipped, not scored at 0% or 100%.", "Jis branch ke is window mein har component ke liye zero real rows hain use skip kiya jata hai, 0% ya 100% nahi diya jata.")}</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap items-end gap-3">
@@ -136,11 +162,14 @@ function PerformanceScope({ selected }: { selected: string }) {
 
       <Card className="mb-4">
         <CardHeader>
-          <CardTitle>{uiText("Score by branch")}</CardTitle>
+          <CardTitle className="flex items-center gap-2"><BarChart3 className="size-4 text-primary" />{uiText("Score by branch")}</CardTitle>
           <CardDescription>{uiText("Base weights: tasks 40%, delegation 30%, inventory variance 20%, cashier 10%. Missing components are excluded; remaining weights are re-normalized to 100%.", "Base weights: tasks 40%, delegation 30%, inventory variance 20%, cashier 10%. Missing components hatakar baaki weights ko 100% kiya jata hai.")}</CardDescription>
         </CardHeader>
         <CardContent>
-          <LoadState loading={resource.loading} error={resource.error} empty={!rows.length} reload={resource.reload} />
+          <LoadState loading={resource.loading} error={resource.error} reload={resource.reload} />
+          {!resource.loading && !resource.error && rows.length === 0 && (
+            <EmptyState icon={BarChart3} title={uiText("No records in this scope.", "Is branch/date mein koi record nahi hai.")} description={uiText("Compute MIS for this period, or widen the date range / branch filter.", "Is period ke liye MIS compute karo, ya date range/branch filter badalo.")} />
+          )}
           {!resource.loading && !resource.error && rows.length > 0 && (
             <MisLeaderboardChart data={rows.map((r) => ({ name: r.branchName, totalScore: Number(r.totalScore) }))} />
           )}
@@ -149,7 +178,11 @@ function PerformanceScope({ selected }: { selected: string }) {
 
       {!resource.loading && !resource.error && rows.length > 0 && (
         <Card>
-          <CardContent className="pt-5">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><Trophy className="size-4 text-primary" />{uiText("Leaderboard")}</CardTitle>
+            <CardDescription>{uiText("Ranked by MIS score, highest first.", "MIS score ke hisaab se ranked, highest pehle.")}</CardDescription>
+          </CardHeader>
+          <CardContent className="pt-0">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -163,31 +196,39 @@ function PerformanceScope({ selected }: { selected: string }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((r) => (
-                  <TableRow key={r.id} className={r.rank === 1 ? "bg-chart-4/10" : undefined}>
-                    <TableCell className="font-medium">
-                      {r.rank <= 3 ? (
-                        <span className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-primary-foreground ${r.rank === 1 ? "bg-chart-4" : r.rank === 2 ? "bg-muted-foreground" : "bg-chart-1"}`}>#{r.rank}</span>
-                      ) : `#${r.rank}`}
-                    </TableCell>
-                    <TableCell className="font-medium">{r.branchName}</TableCell>
-                    <TableCell className="text-center">{r.onTimeCount}</TableCell>
-                    <TableCell className="text-center">{r.delayCount}</TableCell>
-                    <TableCell className="text-center">{r.notDoneCount}</TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1">
-                        {r.componentsUsed.length === 4
-                          ? <Badge variant="outline">{uiText("All 4")}</Badge>
-                          : r.componentsUsed.map((c) => <Badge key={c} variant="outline">{c.replace("Score", "")}</Badge>)}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <Badge variant={Number(r.totalScore) >= 85 ? "success" : Number(r.totalScore) >= 70 ? "warning" : "destructive"}>
-                        {formatPercent(Number(r.totalScore))}
-                      </Badge>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {rows.map((r) => {
+                  const RankIcon = r.rank === 1 ? Trophy : r.rank === 2 ? Medal : r.rank === 3 ? Award : null;
+                  return (
+                    <TableRow key={r.id} className={r.rank === 1 ? "bg-chart-4/10" : undefined}>
+                      <TableCell className="font-medium">
+                        {RankIcon ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className={`inline-flex h-6 w-6 items-center justify-center rounded-full text-primary-foreground ${r.rank === 1 ? "bg-chart-4" : r.rank === 2 ? "bg-muted-foreground" : "bg-chart-1"}`} aria-hidden="true">
+                              <RankIcon className="size-3.5" />
+                            </span>
+                            #{r.rank}
+                          </span>
+                        ) : `#${r.rank}`}
+                      </TableCell>
+                      <TableCell className="font-medium">{r.branchName}</TableCell>
+                      <TableCell className="text-center">{r.onTimeCount}</TableCell>
+                      <TableCell className="text-center">{r.delayCount}</TableCell>
+                      <TableCell className="text-center">{r.notDoneCount}</TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap gap-1">
+                          {r.componentsUsed.length === 4
+                            ? <Badge variant="outline">{uiText("All 4")}</Badge>
+                            : r.componentsUsed.map((c) => <Badge key={c} variant="outline">{c.replace("Score", "")}</Badge>)}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Badge variant={Number(r.totalScore) >= 85 ? "success" : Number(r.totalScore) >= 70 ? "warning" : "destructive"}>
+                          {formatPercent(Number(r.totalScore))}
+                        </Badge>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
               </TableBody>
             </Table>
           </CardContent>

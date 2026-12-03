@@ -6,7 +6,8 @@ import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/page-header";
 import { PendingWorkWidget } from "@/components/pending-work-widget";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { DataCard, StatCard } from "@/components/dashboard/enhanced-cards";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -20,7 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { useToast } from "@/components/toast";
 import { useConfirm } from "@/components/confirm-dialog";
-import { Plus, Check, X, Trash2 } from "lucide-react";
+import { Plus, Check, X, Trash2, ClipboardList, Clock, CheckCircle2, PackageCheck } from "lucide-react";
 import { requestJson, RequestJsonError, useCurrentUser } from "@/lib/current-user";
 import { useBranches } from "@/lib/current-branch";
 
@@ -192,6 +193,14 @@ export default function PurchasePage() {
     }
   }
 
+  const indentStats = React.useMemo(() => {
+    const total = indents.length;
+    const pendingApproval = indents.filter((i) => i.status === "PENDING_APPROVAL").length;
+    const approved = indents.filter((i) => i.status === "APPROVED").length;
+    const fulfilled = indents.filter((i) => i.status === "FULFILLED").length;
+    return { total, pendingApproval, approved, fulfilled };
+  }, [indents]);
+
   return (
     <AppShell activeHref="/purchase">
       <PageHeader
@@ -310,8 +319,14 @@ export default function PurchasePage() {
       </PageHeader>
       <PendingWorkWidget />
 
-      <Card>
-        <CardContent className="pt-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard label={uiText("Total Indents")} value={String(indentStats.total)} icon={ClipboardList} accent="primary" />
+        <StatCard label={uiText("Pending Approval")} value={String(indentStats.pendingApproval)} icon={Clock} accent="chart-3" />
+        <StatCard label={uiText("Approved")} value={String(indentStats.approved)} icon={CheckCircle2} accent="chart-2" />
+        <StatCard label={uiText("Fulfilled")} value={String(indentStats.fulfilled)} icon={PackageCheck} accent="chart-1" />
+      </div>
+
+      <DataCard title={uiText("Indents")}>
           <Table>
             <TableHeader>
               <TableRow>
@@ -405,9 +420,14 @@ export default function PurchasePage() {
               })}
             </TableBody>
           </Table>
-          {!indents.length && <p className="pt-3 text-muted-foreground">{uiText("No indents yet — raise one above.", "Abhi koi indent nahi — upar se ek raise karein.")}</p>}
-        </CardContent>
-      </Card>
+          {!indents.length && (
+            <EmptyState
+              icon={ClipboardList}
+              title={uiText("No indents yet — raise one above.", "Abhi koi indent nahi — upar se ek raise karein.")}
+              className="mt-3"
+            />
+          )}
+      </DataCard>
 
       <ToastHost />
       <ConfirmHost />

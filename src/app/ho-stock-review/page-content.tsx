@@ -4,7 +4,7 @@ import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/page-header";
 import { PendingWorkWidget } from "@/components/pending-work-widget";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { RequestJsonError, requestJson } from "@/lib/current-user";
 import { useUiCopy } from "@/lib/ui-copy";
@@ -96,12 +96,40 @@ export default function HoStockReviewPage() {
     } finally { inFlight.current = false; setBusy(false); }
   }
 
+  const exceptionBadgeClass = "inline-flex items-center rounded-full border border-transparent px-2.5 py-0.5 text-xs font-medium";
+  const resolutionBadgeClass = "inline-flex items-center gap-1 rounded-full border border-transparent px-2.5 py-0.5 text-xs font-medium";
+
   return <AppShell activeHref="/ho-stock-review"><PageHeader title={t("HO stock review")} description={t("Audited cross-branch queue for finalized GRNs/shortages and explicitly submitted EOD report revisions. Up to 300 subjects are loaded; resolve and reload to work through older unresolved subjects.")} />
     <ConfirmHost />
     <ToastHost />
     <PendingWorkWidget />
-    <div className="mb-4 flex flex-wrap items-end gap-3"><label className="text-sm">{t("Branch")}<select disabled={busy || Boolean(uncertainId)} className="ml-2 rounded border bg-card p-2" value={branchId} onChange={e => { setBranchId(e.target.value); setRows([]); }}><option value="">{t("Select branch")}</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.code} — {branch.name}</option>)}</select></label><label className="text-sm"><input type="checkbox" disabled={busy || Boolean(uncertainId)} checked={unresolvedOnly} onChange={e => { setUnresolvedOnly(e.target.checked); setRows([]); }} /> {t("Unresolved only")}</label><Button disabled={busy || !branchId} onClick={load}>{busy ? t("Working…") : t("Load queue")}</Button></div>
-    {error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}{message && <p role="status" className="mb-3 text-sm">{message}</p>}
-    <Card><CardContent className="pt-5">{rows.length ? <Table><TableHeader><TableRow><TableHead>{t("Subject")}</TableHead><TableHead>{t("Revision")}</TableHead><TableHead>{t("Exception")}</TableHead><TableHead>{t("Submitted")}</TableHead><TableHead>{t("Resolution")}</TableHead><TableHead>{t("Action")}</TableHead></TableRow></TableHeader><TableBody>{rows.map(row => <TableRow key={row.id}><TableCell>{row.subjectType} · {row.sourceId}<pre className="mt-1 max-w-md whitespace-pre-wrap text-xs text-muted-foreground">{JSON.stringify(row.summaryJson)}</pre></TableCell><TableCell>r{row.sourceRevision}</TableCell><TableCell>{row.exception ? t("Yes") : t("No")}</TableCell><TableCell>{new Date(row.submittedAt).toLocaleString("en-TZ", { timeZone: "Africa/Dar_es_Salaam" })}</TableCell><TableCell>{row.latestEvent ? `${row.latestEvent.action} · ${row.latestEvent.actorName}${row.latestEvent.reason ? ` · ${row.latestEvent.reason}` : ""}` : t("Unresolved")}</TableCell><TableCell>{!row.acknowledged && <div className="space-y-2"><input disabled={busy || Boolean(uncertainId)} aria-label={`Escalation reason ${row.id}`} className="w-full rounded border bg-card p-2 text-xs" placeholder={t("Reason required for escalation")} value={reasons[row.id] ?? ""} onChange={e => setReasons(current => ({ ...current, [row.id]: e.target.value }))} /><div className="flex flex-wrap gap-2"><Button size="sm" disabled={busy || Boolean(uncertainId)} onClick={() => act(row, "ACKNOWLEDGE")}>{t("Acknowledge")}</Button><Button size="sm" variant="destructive" disabled={busy || Boolean(uncertainId) || !(reasons[row.id] ?? "").trim()} onClick={() => act(row, "ESCALATE")}>{t("Escalate")}</Button></div>{uncertainId === row.id && <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy} onClick={load}>{t("Check saved queue")}</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => { const intent = intents.current.get(row.id); if (intent) void act(row, intent.action, true); }}>{t("Replay exact action")}</Button></div>}</div>}</TableCell></TableRow>)}</TableBody></Table> : <p>{t("No loaded review subjects for this branch/filter.")}</p>}</CardContent></Card>
+    <div className="space-y-6">
+      <Card>
+        <CardHeader className="pb-4">
+          <CardTitle className="text-base font-semibold text-foreground">{t("Queue filters")}</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-end gap-4 pt-0">
+          <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground">
+            {t("Branch")}
+            <select disabled={busy || Boolean(uncertainId)} className="h-9 min-w-[220px] rounded-md border border-input bg-card px-3 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50" value={branchId} onChange={e => { setBranchId(e.target.value); setRows([]); }}><option value="">{t("Select branch")}</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.code} — {branch.name}</option>)}</select>
+          </label>
+          <label className="flex h-9 cursor-pointer items-center gap-2 rounded-md border border-input bg-card px-3 text-sm font-medium text-foreground select-none">
+            <input type="checkbox" disabled={busy || Boolean(uncertainId)} checked={unresolvedOnly} onChange={e => { setUnresolvedOnly(e.target.checked); setRows([]); }} className="h-4 w-4 rounded border-input accent-primary" /> {t("Unresolved only")}
+          </label>
+          <Button disabled={busy || !branchId} onClick={load}>{busy ? t("Working…") : t("Load queue")}</Button>
+        </CardContent>
+      </Card>
+
+      {error && <p role="alert" className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-2.5 text-sm font-medium text-destructive">{error}</p>}
+      {message && <p role="status" className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-4 py-2.5 text-sm font-medium text-success">{message}</p>}
+
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-4">
+          <CardTitle className="text-base font-semibold text-foreground">{t("Review queue")}</CardTitle>
+          {rows.length > 0 && <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">{rows.length}</span>}
+        </CardHeader>
+        <CardContent className="pt-0">{rows.length ? <Table><TableHeader><TableRow><TableHead>{t("Subject")}</TableHead><TableHead>{t("Revision")}</TableHead><TableHead>{t("Exception")}</TableHead><TableHead>{t("Submitted")}</TableHead><TableHead>{t("Resolution")}</TableHead><TableHead>{t("Action")}</TableHead></TableRow></TableHeader><TableBody>{rows.map(row => <TableRow key={row.id}><TableCell><div className="flex items-center gap-2"><span className="rounded-md bg-muted px-2 py-0.5 text-xs font-semibold text-foreground">{row.subjectType}</span><span className="font-mono text-xs text-muted-foreground">{row.sourceId}</span></div><pre className="mt-1.5 max-w-md whitespace-pre-wrap rounded-md bg-muted/50 px-2 py-1 text-[11px] text-muted-foreground">{JSON.stringify(row.summaryJson)}</pre></TableCell><TableCell><span className="font-mono text-xs text-muted-foreground">r{row.sourceRevision}</span></TableCell><TableCell>{row.exception ? <span className={`${exceptionBadgeClass} bg-destructive/15 text-destructive`}>{t("Yes")}</span> : <span className={`${exceptionBadgeClass} border-border text-muted-foreground`}>{t("No")}</span>}</TableCell><TableCell><span className="text-xs text-muted-foreground tabular-nums">{new Date(row.submittedAt).toLocaleString("en-TZ", { timeZone: "Africa/Dar_es_Salaam" })}</span></TableCell><TableCell>{row.latestEvent ? <span className={`${resolutionBadgeClass} bg-success/15 text-success`}>{`${row.latestEvent.action} · ${row.latestEvent.actorName}${row.latestEvent.reason ? ` · ${row.latestEvent.reason}` : ""}`}</span> : <span className={`${resolutionBadgeClass} bg-warning/20 text-warning`}>{t("Unresolved")}</span>}</TableCell><TableCell>{!row.acknowledged && <div className="space-y-2 rounded-md border border-border/60 bg-muted/30 p-3"><input disabled={busy || Boolean(uncertainId)} aria-label={`Escalation reason ${row.id}`} className="w-full rounded-md border border-input bg-card px-2.5 py-1.5 text-xs shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50" placeholder={t("Reason required for escalation")} value={reasons[row.id] ?? ""} onChange={e => setReasons(current => ({ ...current, [row.id]: e.target.value }))} /><div className="flex flex-wrap gap-2"><Button size="sm" disabled={busy || Boolean(uncertainId)} onClick={() => act(row, "ACKNOWLEDGE")}>{t("Acknowledge")}</Button><Button size="sm" variant="destructive" disabled={busy || Boolean(uncertainId) || !(reasons[row.id] ?? "").trim()} onClick={() => act(row, "ESCALATE")}>{t("Escalate")}</Button></div>{uncertainId === row.id && <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={busy} onClick={load}>{t("Check saved queue")}</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => { const intent = intents.current.get(row.id); if (intent) void act(row, intent.action, true); }}>{t("Replay exact action")}</Button></div>}</div>}</TableCell></TableRow>)}</TableBody></Table> : <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border/80 px-6 py-10 text-center"><p className="text-sm font-medium text-foreground">{t("No loaded review subjects for this branch/filter.")}</p></div>}</CardContent>
+      </Card>
+    </div>
   </AppShell>;
 }

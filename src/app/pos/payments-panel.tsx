@@ -5,9 +5,12 @@ import type { PaymentOrderSummary } from "@/lib/pos-payments";
 import { PosDocumentPreview } from "@/components/pos-document-preview";
 import { DateRangeFilter } from "@/components/date-range-filter";
 
+import { History } from "lucide-react";
+
 type Listing = { orders: PaymentOrderSummary[]; visibilityScope: "actual" | "access-filtered"; limit: number; truncated: boolean; legacyNotice: string };
 type Props = { branchId: string; branchName: string; identity: string; allowed: boolean; refreshToken?: number };
-const buttonClass = "rounded-md border px-3 py-2 text-sm disabled:opacity-50";
+const buttonClass = "rounded-md border px-3 py-2 text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50";
+const STATUS_PILL: Record<string, string> = { CAPTURED: "bg-emerald-100 text-emerald-800", LEGACY: "bg-muted text-muted-foreground", OPEN: "bg-amber-100 text-amber-800", UNAVAILABLE: "bg-destructive/10 text-destructive" };
 const nonempty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const money = (value: unknown): value is string => typeof value === "string" && /^\d+(?:\.\d{1,2})?$/.test(value) && Number.isFinite(Number(value));
 const cents = (value: string) => { const [whole, fraction = ""] = value.split("."); return BigInt(whole) * BigInt(100) + BigInt(fraction.padEnd(2, "0")); };
@@ -57,28 +60,31 @@ export function PosPaymentsPanel(props: Props) {
   }, [context, allowed, props.branchId, range]);
   React.useEffect(() => { void reload(); return () => { generation.current++; }; }, [reload]);
   if (!allowed) return <p role="alert">POS / Cashier permission is required for payment history.</p>;
-  return <section aria-label="Payment and order history" className="my-4 space-y-3 rounded-md border p-4">
-    <h2 className="text-lg font-semibold">Payment / order history</h2>
-    <p>Branch: {props.branchName || "All authorized branches"}. Read-only history; use the existing order controls for full settlement. Standalone proformas are not debt.</p>
+  return <section aria-label="Payment and order history" className="my-4 space-y-3 rounded-xl border bg-card p-4 shadow-sm shadow-black/5">
+    <h2 className="flex items-center gap-2 text-lg font-semibold"><History className="size-4 text-muted-foreground" aria-hidden /> Payment / order history</h2>
+    <p className="text-sm text-muted-foreground">Branch: {props.branchName || "All authorized branches"}. Read-only history; use the existing order controls for full settlement. Standalone proformas are not debt.</p>
     <button className={buttonClass} disabled={loading} onClick={() => reload()}>Reload payment history</button>
     {loading && <p role="status">Loading payment history…</p>}
     {error && <p role="alert">{error}</p>}
-    {data && <><p>{data.visibilityScope === "actual" ? "Actual scope" : "Access-filtered scope — not actual branch totals"}. History bound: {data.limit}. {data.truncated ? "Results truncated; narrow branch scope. These rows are not complete totals." : "No history truncation reported."}</p><p>{data.legacyNotice}</p></>}
+    {data && <><p className="text-sm text-muted-foreground">{data.visibilityScope === "actual" ? "Actual scope" : "Access-filtered scope — not actual branch totals"}. History bound: {data.limit}. {data.truncated ? "Results truncated; narrow branch scope. These rows are not complete totals." : "No history truncation reported."}</p><p className="text-sm text-muted-foreground">{data.legacyNotice}</p></>}
     <DateRangeFilter from={range?.from ?? null} to={range?.to ?? null} disabled={loading} onApply={setRange} />
-    {data?.orders.map(order => <article key={order.id} className="space-y-1 rounded border p-3">
-      <h3>{order.orderNumber} — {order.status} / {order.coverage}</h3>
-      <p>Branch {order.branchId}; order {order.id}</p>
+    {data?.orders.map(order => <article key={order.id} className="space-y-2 rounded-xl border bg-card p-4 text-sm shadow-sm shadow-black/5 transition-shadow hover:shadow-md hover:shadow-black/10">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-lg font-bold">{order.orderNumber}</h3>
+        <span className={`rounded-full px-3 py-1 text-xs font-semibold ${STATUS_PILL[order.coverage] ?? "bg-muted text-muted-foreground"}`}>{order.status} / {order.coverage}</span>
+      </div>
+      <p className="text-muted-foreground">Branch {order.branchId}; order {order.id}</p>
       <p>Billed: TZS {order.totalAmount}; Collected: {order.collectedAmount === null ? "Unavailable" : `TZS ${order.collectedAmount}`}; Outstanding: {order.outstandingAmount === null ? "Unavailable" : `TZS ${order.outstandingAmount}`}</p>
-      {order.coverage === "OPEN" && <p>Unpaid OPEN order; collection has not been recorded.</p>}
-      {order.coverage === "LEGACY" && <p>Legacy recorded paid amount: TZS {order.legacyRecordedAmount}. Historical collection / collector evidence unavailable; not a fresh verified collection or unpaid debt.</p>}
+      {order.coverage === "OPEN" && <p className="text-muted-foreground">Unpaid OPEN order; collection has not been recorded.</p>}
+      {order.coverage === "LEGACY" && <p className="text-muted-foreground">Legacy recorded paid amount: TZS {order.legacyRecordedAmount}. Historical collection / collector evidence unavailable; not a fresh verified collection or unpaid debt.</p>}
       {order.coverage === "UNAVAILABLE" && <p role="alert">Collection evidence unavailable: {order.unavailableReason}. No paid or zero-balance projection is assumed.</p>}
       {order.payment && <><p>Original receipt: {order.payment.receiptNumber} ({order.payment.receiptId}); payment {order.payment.id}; allocation {order.payment.allocation.id}</p>
-        <p>Actual collector: {order.payment.collectorName} ({order.payment.collectorId}); collecting shift: {order.payment.shiftRunId}; collected at {order.payment.collectedAt}; source {order.payment.sourceAction}</p>
-        <p>Saved tender: {order.payment.tenderType}; {order.payment.tenderCurrencyCode === "INR" ? "TZS (saved currency code INR)" : order.payment.tenderCurrencyCode} {order.payment.tenderCurrencyAmount}; saved FX: 1 tender unit = TZS {order.payment.fxRateToInr}</p>
-        {order.payment.finalDocumentId ? <button className={buttonClass} onClick={() => { if (current()) setDocumentId(order.payment!.finalDocumentId); }}>View original FINAL {order.payment.finalDocumentNumber}</button> : <p>Original FINAL unavailable; existing receipt and collection remain linked. No document is invented.</p>}
+        <p className="text-muted-foreground">Actual collector: {order.payment.collectorName} ({order.payment.collectorId}); collecting shift: {order.payment.shiftRunId}; collected at {order.payment.collectedAt}; source {order.payment.sourceAction}</p>
+        <p className="text-muted-foreground">Saved tender: {order.payment.tenderType}; {order.payment.tenderCurrencyCode === "INR" ? "TZS (saved currency code INR)" : order.payment.tenderCurrencyCode} {order.payment.tenderCurrencyAmount}; saved FX: 1 tender unit = TZS {order.payment.fxRateToInr}</p>
+        {order.payment.finalDocumentId ? <button className={buttonClass} onClick={() => { if (current()) setDocumentId(order.payment!.finalDocumentId); }}>View original FINAL {order.payment.finalDocumentNumber}</button> : <p className="text-muted-foreground">Original FINAL unavailable; existing receipt and collection remain linked. No document is invented.</p>}
       </>}
     </article>)}
-    {data && !data.orders.length && <p>No eligible payment / order history in this scope.</p>}
+    {data && !data.orders.length && <p className="text-sm text-muted-foreground">No eligible payment / order history in this scope.</p>}
     <PosDocumentPreview documentId={data ? documentId : null} onClose={() => setDocumentId(null)} />
   </section>;
 }

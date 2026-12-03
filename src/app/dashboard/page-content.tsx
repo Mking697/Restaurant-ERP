@@ -9,10 +9,11 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BranchRevenueBarChart } from "@/components/charts/charts";
 import { StatCard, RevenueOverviewCard, SalesByCategoryCard, DataCard } from "@/components/dashboard/enhanced-cards";
+import { EmptyState } from "@/components/ui/empty-state";
 import { useSelectedBranchId } from "@/lib/current-branch";
 import { hasCurrentModule, requestJson, RequestJsonError, useCurrentUser } from "@/lib/current-user";
 import { formatInr, formatPercent } from "@/lib/utils";
-import { TrendingUp, TrendingDown, AlertTriangle, Trophy, Boxes, BookOpenCheck, ArrowRight, Activity, CheckCircle2, Circle, X } from "lucide-react";
+import { TrendingUp, TrendingDown, AlertTriangle, Trophy, Boxes, BookOpenCheck, ArrowRight, Activity, CheckCircle2, Circle, X, ShieldCheck, BarChart3, Building2, ListTree, Sparkles } from "lucide-react";
 import { MyPerformanceCard } from "@/components/my-performance-card";
 
 interface BranchKpi {
@@ -170,7 +171,7 @@ function DashboardContent() {
       <div className="mb-6 grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader>
-            <CardTitle>{isSingleBranch ? uiText("Revenue today") : uiText("Revenue today by branch")}</CardTitle>
+            <CardTitle className="flex items-center gap-2"><BarChart3 className="size-4 text-primary" />{isSingleBranch ? uiText("Revenue today") : uiText("Revenue today by branch")}</CardTitle>
           </CardHeader>
           <CardContent>
             <BranchRevenueBarChart data={branches.map((b) => ({ branchName: b.branchName, revenueToday: Number(b.revenueTodayInr) }))} />
@@ -178,23 +179,23 @@ function DashboardContent() {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>{uiText("Pilferage watch")}</CardTitle>
+            <CardTitle className="flex items-center gap-2"><ShieldCheck className="size-4 text-primary" />{uiText("Pilferage watch")}</CardTitle>
             <CardDescription>{uiText("Night variance flags — trailing 30 days")}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             {branches
               .filter((b) => b.pilferageFlags > 0)
               .map((b) => (
-                <div key={b.branchId} className="flex items-center justify-between rounded-lg border p-3">
-                  <div>
-                    <div className="text-sm font-medium">{b.branchName}</div>
+                <div key={b.branchId} className="flex items-center justify-between rounded-lg border border-destructive/20 bg-destructive/5 p-3 transition-colors hover:bg-destructive/10">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium">{b.branchName}</div>
                     <div className="text-xs text-muted-foreground">{uiText("Cash variance: ")}{b.cashVarianceInr === null ? "—" : formatInr(b.cashVarianceInr)}</div>
                   </div>
-                  <Badge variant="destructive">{b.pilferageFlags} {uiText(" flag(s)")}</Badge>
+                  <Badge variant="destructive" className="shrink-0">{b.pilferageFlags} {uiText(" flag(s)")}</Badge>
                 </div>
               ))}
             {branches.length > 0 && branches.every((b) => b.pilferageFlags === 0) && (
-              <p className="text-sm text-muted-foreground">{uiText("No pilferage flags recorded in the trailing 30 days.")}</p>
+              <EmptyState icon={ShieldCheck} title={uiText("No pilferage flags recorded in the trailing 30 days.")} />
             )}
           </CardContent>
         </Card>
@@ -202,7 +203,7 @@ function DashboardContent() {
 
       <Card>
         <CardHeader>
-          <CardTitle>{isSingleBranch ? uiText("Branch detail") : uiText("Branch drill-down")}</CardTitle>
+          <CardTitle className="flex items-center gap-2"><Building2 className="size-4 text-primary" />{isSingleBranch ? uiText("Branch detail") : uiText("Branch drill-down")}</CardTitle>
           <CardDescription>
             {isSingleBranch
               ? uiText("Yeh branch sirf apna data dekh rahi hai — doosri branches ki rows yahan bilkul nahi aa rahin.")
@@ -285,7 +286,7 @@ function DashboardContent() {
               </Table>
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">{uiText(kpis ? "No activity recorded in the last 7 days." : "Loading real records…")}</p>
+            <EmptyState icon={ListTree} title={uiText(kpis ? "No activity recorded in the last 7 days." : "Loading real records…")} />
           )}
         </CardContent>
       </Card>
@@ -325,11 +326,16 @@ function OnboardingChecklistCard({ uiText }: { uiText: ReturnType<typeof useUiCo
   if (steps.every(s => s.done)) return null;
   const doneCount = steps.filter(s => s.done).length;
   return (
-    <Card className="mb-6 border-primary/30 bg-primary/5">
+    <Card className="mb-6 overflow-hidden border-primary/30 bg-primary/5">
       <CardHeader className="flex-row items-center justify-between gap-3 space-y-0">
-        <div>
-          <CardTitle className="text-base">{uiText(`Getting started (${doneCount}/${steps.length})`, `Shuruwaat karo (${doneCount}/${steps.length})`)}</CardTitle>
-          <CardDescription>{uiText("First-time setup — real checks, not a demo tour.", "Pehli baar ka setup — real checks, demo tour nahi.")}</CardDescription>
+        <div className="flex items-center gap-3">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary" aria-hidden="true">
+            <Sparkles className="size-4" />
+          </div>
+          <div>
+            <CardTitle className="text-base">{uiText(`Getting started (${doneCount}/${steps.length})`, `Shuruwaat karo (${doneCount}/${steps.length})`)}</CardTitle>
+            <CardDescription>{uiText("First-time setup — real checks, not a demo tour.", "Pehli baar ka setup — real checks, demo tour nahi.")}</CardDescription>
+          </div>
         </div>
         <button
           type="button"
@@ -340,7 +346,10 @@ function OnboardingChecklistCard({ uiText }: { uiText: ReturnType<typeof useUiCo
           <X className="size-4" />
         </button>
       </CardHeader>
-      <CardContent className="grid gap-2 sm:grid-cols-2">
+      <div className="h-1 w-full bg-primary/10" aria-hidden="true">
+        <div className="h-full bg-primary transition-all" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
+      </div>
+      <CardContent className="grid gap-2 pt-4 sm:grid-cols-2">
         {steps.map(step => (
           <a key={step.href} href={step.href} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-muted">
             {step.done ? <CheckCircle2 className="size-4 shrink-0 text-success" /> : <Circle className="size-4 shrink-0 text-muted-foreground" />}

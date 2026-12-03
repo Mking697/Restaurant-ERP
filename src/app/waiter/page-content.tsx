@@ -14,7 +14,10 @@ import { PwaInstall } from "@/components/pwa-install";
 import { useToast } from "@/components/toast";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/ui/empty-state";
 import { WaiterTableStatusBoard } from "./table-status-board";
+import { ClipboardList, UtensilsCrossed, Users, Phone, Hash, CheckCircle2, ListOrdered, Send } from "lucide-react";
 
 interface MenuItemRow { id: string; branchId: string; name: string; price: string; category?: string; isActive: boolean; isSellable: boolean; imageUrl?: string | null; }
 interface OrderRow { id: string; branchId: string; orderNumber: string; channel: string; operatingConcept: "FAST_FOOD" | "CONVENTIONAL"; tableNo: string; status: string; totalAmount: string; createdAt: string; }
@@ -123,41 +126,43 @@ function WaiterScreen() {
       {error && <p role="alert" className="mb-3 text-destructive">{uiText(error)}</p>}
       {menuError && <p role="alert" className="mb-3 text-destructive">{uiText(menuError)}</p>}
       {ordersError && <p role="alert" className="mb-3 text-destructive">{uiText(ordersError)}</p>}
-      {result && <Card className="mb-4 border-chart-2/40 bg-chart-2/5"><CardContent className="pt-4 space-y-2">
-        <p className="flex items-center gap-2 font-medium text-chart-2"><span className="inline-flex h-2 w-2 shrink-0 rounded-full bg-chart-2" aria-hidden="true" />{uiText("Sent to kitchen", "Kitchen ko bhej diya")} — {uiText("Order", "Order")} {result.order.orderNumber}{result.order.tableNo ? ` · ${uiText("Table", "Table")} ${result.order.tableNo}` : ""}</p>
-        {result.tickets?.map(ticket => <div key={ticket.ticketNumber}><p className="text-sm font-medium">{ticket.ticketType} — {ticket.ticketNumber}</p><ul className="list-disc pl-5 text-sm">{ticket.lines.map((line, i) => <li key={i}>{line.name} × {line.qty}</li>)}</ul></div>)}
-        {!result.tickets?.length && !!result.kot?.length && <ul className="list-disc pl-5 text-sm">{result.kot.map((k, i) => <li key={i}>{k.name} × {k.qty}</li>)}</ul>}
+      {result && <Card className="mb-4 relative overflow-hidden border-chart-2/40 bg-chart-2/5"><span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-chart-2/60 via-chart-2/20 to-transparent" /><CardContent className="pt-4 space-y-3">
+        <p className="flex items-center gap-2 text-base font-semibold text-chart-2"><CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />{uiText("Sent to kitchen", "Kitchen ko bhej diya")}</p>
+        <p className="text-sm text-foreground">{uiText("Order", "Order")} <span className="font-mono font-semibold">{result.order.orderNumber}</span>{result.order.tableNo ? <> · {uiText("Table", "Table")} <span className="font-mono font-semibold">{result.order.tableNo}</span></> : ""}</p>
+        {result.tickets?.map(ticket => <div key={ticket.ticketNumber} className="rounded-lg border border-chart-2/20 bg-card/60 p-3"><p className="flex items-center gap-2 text-sm font-semibold"><Badge variant="success">{ticket.ticketType}</Badge>{ticket.ticketNumber}</p><ul className="mt-2 list-disc space-y-0.5 pl-5 text-sm">{ticket.lines.map((line, i) => <li key={i}>{line.name} × {line.qty}</li>)}</ul></div>)}
+        {!result.tickets?.length && !!result.kot?.length && <ul className="list-disc space-y-0.5 pl-5 text-sm">{result.kot.map((k, i) => <li key={i}>{k.name} × {k.qty}</li>)}</ul>}
       </CardContent></Card>}
 
-      <Card className="mb-4 relative overflow-hidden"><span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-primary/50 via-primary/15 to-transparent" /><CardContent className="pt-4 space-y-3">
+      <Card className="mb-4 relative overflow-hidden"><span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-primary/50 via-primary/15 to-transparent" /><CardContent className="pt-5 space-y-4">
+        <p className="flex items-center gap-2 text-sm font-semibold text-foreground"><UtensilsCrossed className="h-4 w-4 text-primary" aria-hidden="true" />{uiText("New Order", "Naya Order")}</p>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Open table (add items)", "Khula table (items add karo)")}</span>
+          <label className="block space-y-1.5 text-xs font-medium"><span className="flex items-center gap-1.5 text-muted-foreground"><ListOrdered className="h-3.5 w-3.5" aria-hidden="true" />{uiText("Open table (add items)", "Khula table (items add karo)")}</span>
             <Select value={targetOrderId} disabled={busy || !!attempt.current} onChange={e => { setTargetOrderId(e.target.value); setLines([]); setResult(null); setError(""); }}>
               <option value="">{uiText("— New table —", "— Naya table —")}</option>
               {openOrders.map(o => <option key={o.id} value={o.id}>{uiText("Table", "Table")} {o.tableNo || o.orderNumber}</option>)}
             </Select>
           </label>
-          {!targetOrderId && <label className="block space-y-1 text-xs font-medium"><span>{uiText("Table no.", "Table no.")}</span>
+          {!targetOrderId && <label className="block space-y-1.5 text-xs font-medium"><span className="flex items-center gap-1.5 text-muted-foreground"><Hash className="h-3.5 w-3.5" aria-hidden="true" />{uiText("Table no.", "Table no.")}</span>
             <Input value={tableNo} disabled={busy || !!attempt.current} onChange={e => setTableNo(e.target.value)} placeholder="T-12" />
           </label>}
         </div>
         {!targetOrderId && <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Customer name (optional)", "Customer ka naam (optional)")}</span>
+          <label className="block space-y-1.5 text-xs font-medium"><span className="flex items-center gap-1.5 text-muted-foreground"><Users className="h-3.5 w-3.5" aria-hidden="true" />{uiText("Customer name (optional)", "Customer ka naam (optional)")}</span>
             <Input value={customerName} disabled={busy || !!attempt.current} onChange={e => setCustomerName(e.target.value)} placeholder={uiText("Rahul")} />
           </label>
-          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Customer mobile (optional)", "Customer ka mobile (optional)")}</span>
+          <label className="block space-y-1.5 text-xs font-medium"><span className="flex items-center gap-1.5 text-muted-foreground"><Phone className="h-3.5 w-3.5" aria-hidden="true" />{uiText("Customer mobile (optional)", "Customer ka mobile (optional)")}</span>
             <Input value={customerPhone} disabled={busy || !!attempt.current} onChange={e => setCustomerPhone(e.target.value)} placeholder="712 345 678" />
           </label>
         </div>}
         <MenuTilePicker items={menuOptions} lines={lines} setLines={setLines} disabled={busy || !!attempt.current || !menuOptions.length} view={view} onViewChange={setView} />
-        {!menuOptions.length && !menuLoading && <p className="text-xs text-muted-foreground">{uiText("No sellable menu items in this branch.", "Is branch mein koi sellable menu item nahi hai.")}</p>}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-3">
-          <p className="text-sm">{uiText("Running total (tell the customer):", "Running total (customer ko batao):")} <strong className="font-mono text-base text-foreground">{formatInr(runningTotal)}</strong></p>
-          <Button disabled={!canSend} onClick={send}>{busy ? uiText("Sending…", "Bheja ja raha hai…") : uiText(attempt.current ? "Replay exact request" : "Send to Kitchen", attempt.current ? "Replay exact request" : "Kitchen ko bhejo")}</Button>
+        {!menuOptions.length && !menuLoading && <EmptyState icon={ClipboardList} title={uiText("No sellable menu items in this branch.", "Is branch mein koi sellable menu item nahi hai.")} />}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-4">
+          <p className="text-sm text-foreground">{uiText("Running total (tell the customer):", "Running total (customer ko batao):")} <strong className="font-mono text-lg text-foreground">{formatInr(runningTotal)}</strong></p>
+          <Button size="lg" disabled={!canSend} onClick={send} className="min-w-[180px] gap-2 text-base"><Send className="h-4 w-4" aria-hidden="true" />{busy ? uiText("Sending…", "Bheja ja raha hai…") : uiText(attempt.current ? "Replay exact request" : "Send to Kitchen", attempt.current ? "Replay exact request" : "Kitchen ko bhejo")}</Button>
         </div>
       </CardContent></Card>
 
-      <p className="text-xs text-muted-foreground">{uiText("Open tables: ", "Khule tables: ")}{ordersLoading ? uiText("loading…", "load ho raha hai…") : openOrders.length}</p>
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Users className="h-3.5 w-3.5" aria-hidden="true" />{uiText("Open tables: ", "Khule tables: ")}{ordersLoading ? uiText("loading…", "load ho raha hai…") : <Badge variant="secondary">{openOrders.length}</Badge>}</p>
       <WaiterTableStatusBoard branchId={branchId} allowed={allowed} refreshToken={boardRefresh} />
     </></ShiftHandoverGate>}
   </AppShell>;

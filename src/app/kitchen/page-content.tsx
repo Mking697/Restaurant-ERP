@@ -1,5 +1,6 @@
 "use client";
 import * as React from "react";
+import { ChefHat, Martini, Clock, Flame, CheckCircle2, UtensilsCrossed, XCircle, RefreshCw, Receipt, AlertTriangle, Filter } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { PendingWorkWidget } from "@/components/pending-work-widget";
 import { PosTicketPreview, type PosTicket, type TicketAction } from "@/components/pos-ticket-preview";
@@ -21,9 +22,10 @@ const nextStatus: Record<TicketAction, PosTicket["status"]> = { START: "PREPARIN
 // `button(tree, 'Start preparation')` lookup. Hand-rolled classes instead.
 const STATUS_LABEL: Record<string, string> = { SENT: "Sent to kitchen", PREPARING: "Preparing", READY: "Ready to serve", SERVED: "Served", CANCELLED: "Cancelled" };
 const STATUS_CLASS: Record<string, string> = { SENT: "bg-warning/20 text-warning ring-1 ring-warning/30", PREPARING: "bg-info/15 text-info ring-1 ring-info/30", READY: "bg-success/15 text-success ring-1 ring-success/30", SERVED: "bg-secondary text-secondary-foreground ring-1 ring-border", CANCELLED: "bg-destructive/15 text-destructive ring-1 ring-destructive/30" };
+const STATUS_ICON: Record<string, typeof Clock> = { SENT: Clock, PREPARING: Flame, READY: CheckCircle2, SERVED: UtensilsCrossed, CANCELLED: XCircle };
 const STATUS_BORDER: Record<string, string> = { SENT: "border-l-warning", PREPARING: "border-l-info", READY: "border-l-success", SERVED: "border-l-border", CANCELLED: "border-l-destructive" };
-const actionButtonClass = "rounded-md bg-gradient-to-b from-primary to-[var(--primary-glow)] px-3 py-2 text-sm font-medium text-primary-foreground shadow-sm shadow-primary/30 transition-all hover:shadow-md hover:shadow-primary/40 hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-50";
-const ghostButtonClass = "rounded-md border px-3 py-2 text-sm transition-colors hover:bg-accent hover:text-accent-foreground hover:border-primary/40 disabled:pointer-events-none disabled:opacity-50";
+const actionButtonClass = "inline-flex items-center gap-2 rounded-lg bg-gradient-to-b from-primary to-[var(--primary-glow)] px-5 py-3 text-base font-semibold text-primary-foreground shadow-sm shadow-primary/30 transition-all hover:shadow-md hover:shadow-primary/40 hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-50";
+const ghostButtonClass = "inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground hover:border-primary/40 disabled:pointer-events-none disabled:opacity-50";
 export default function KitchenPage() {
   const actor = useCurrentUser();
   const selected = useSelectedBranchId();
@@ -118,39 +120,46 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
   return <AppShell activeHref="/kitchen">
     <div className="space-y-5">
       <ToastHost />
-      <header className="border-l-4 border-primary pl-3"><h1 className="text-2xl font-semibold">Kitchen / bar preparation</h1><p className="text-sm text-muted-foreground">Saved preparation tickets only. Financial and preparation status are separate.</p><div className="pt-2"><PwaInstall scope="/kitchen/" /></div></header>
+      <header className="flex flex-wrap items-center gap-3 border-l-4 border-primary pl-4">
+        <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><ChefHat className="h-6 w-6" /></span>
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight">Kitchen / bar preparation</h1>
+          <p className="text-sm text-muted-foreground">Saved preparation tickets only. Financial and preparation status are separate.</p>
+          <div className="pt-2"><PwaInstall scope="/kitchen/" /></div>
+        </div>
+      </header>
       <PendingWorkWidget />
       {!allowed ? <p role="alert">Kitchen or cashier access is required.</p> : <>
         <div className="relative flex flex-wrap items-center gap-4 overflow-hidden rounded-xl border bg-card p-4 shadow-sm shadow-black/5">
           <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-primary/50 via-primary/15 to-transparent" />
-          <label className="flex items-center gap-2 text-sm">Station <select value={station} disabled={locked} onChange={event => { if (intent.current || inFlight.current) return; setQueue(null); setPreviewId(null); setStation(event.target.value); }} className="rounded-full border bg-background px-3 py-1.5 text-sm"><option value="ALL">All stations</option><option value="KITCHEN">Kitchen</option><option value="BAR">Bar</option></select></label>
+          <label className="flex items-center gap-2 text-sm font-medium"><Filter className="h-4 w-4 text-muted-foreground" aria-hidden="true" />Station <select value={station} disabled={locked} onChange={event => { if (intent.current || inFlight.current) return; setQueue(null); setPreviewId(null); setStation(event.target.value); }} className="rounded-full border bg-background px-3 py-1.5 text-sm"><option value="ALL">All stations</option><option value="KITCHEN">Kitchen</option><option value="BAR">Bar</option></select></label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includeServed} disabled={locked} onChange={event => { if (intent.current || inFlight.current) return; setQueue(null); setPreviewId(null); setIncludeServed(event.target.checked); }} />Include served / cancelled history</label>
           <button type="button" disabled={loading || locked} onClick={() => { void reload(); }} className={ghostButtonClass}>Refresh</button>
           <p className="text-sm text-muted-foreground">Branch scope: {selected === "all" ? "All authorized branches" : selected}</p>
         </div>
         {requestedSelection !== selected && <p role="alert">Pending action remains in branch scope {selected}. Resolve the exact request before switching to {requestedSelection}.</p>}
         {message && <p role="status">{message}</p>}
-        {pending && <div className="space-y-2 rounded-lg border p-4"><p>Pending {pending.action} · {pending.ticketNumber} · Branch {pending.branchId} · Revision {pending.expectedRevision}</p><p className="break-all text-sm">Request key: {pending.requestKey}</p><button type="button" disabled={busy} onClick={() => perform()} className={actionButtonClass}>Replay exact request</button></div>}
-        {loading && <p role="status">Loading preparation queue…</p>}
-        {error && <p role="alert">{error} Use Refresh to retry loading.</p>}
+        {pending && <div className="space-y-2 rounded-lg border border-warning/30 bg-warning/5 p-4"><p className="flex items-center gap-2 font-medium"><AlertTriangle className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />Pending {pending.action} · {pending.ticketNumber} · Branch {pending.branchId} · Revision {pending.expectedRevision}</p><p className="break-all text-sm text-muted-foreground">Request key: {pending.requestKey}</p><button type="button" disabled={busy} onClick={() => perform()} className={actionButtonClass}>Replay exact request</button></div>}
+        {loading && <p role="status" className="flex items-center gap-2 text-base text-muted-foreground"><RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />Loading preparation queue…</p>}
+        {error && <p role="alert" className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive"><AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />{error} Use Refresh to retry loading.</p>}
         {queue && <>
           <p className="text-sm text-muted-foreground">{queue.tickets.length} returned · Limit {queue.limit}. Station, history and branch filters are applied by the server before the limit. Unresolved overnight work remains included. {queue.truncated ? "Results truncated: more matching tickets exist. Narrow branch or station and refresh." : "Not truncated."}</p>
-          {!queue.tickets.length && <p role="status">No tickets match these filters.</p>}
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{queue.tickets.map(ticket => <article key={ticket.id} className={`space-y-3 rounded-xl border border-l-4 bg-card p-4 shadow-sm shadow-black/5 transition-shadow hover:shadow-md hover:shadow-black/10 ${STATUS_BORDER[ticket.status] ?? "border-l-border"}`}>
+          {!queue.tickets.length && <p role="status" className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border/80 px-6 py-10 text-center text-base text-muted-foreground"><CheckCircle2 className="h-8 w-8 text-muted-foreground/60" aria-hidden="true" />No tickets match these filters.</p>}
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{queue.tickets.map(ticket => { const StatusIcon = STATUS_ICON[ticket.status] ?? Clock; const StationIcon = ticket.station === "BAR" ? Martini : ChefHat; return <article key={ticket.id} className={`space-y-3 rounded-xl border border-l-[6px] bg-card p-5 shadow-sm shadow-black/5 transition-shadow hover:shadow-md hover:shadow-black/10 ${STATUS_BORDER[ticket.status] ?? "border-l-border"}`}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h2 className="font-semibold">{ticket.ticketNumber}</h2>
-                <p className="text-xs text-muted-foreground">{ticket.station === "BAR" ? "Bar station" : "Kitchen station"}</p>
+                <h2 className="text-2xl font-bold tracking-tight">{ticket.ticketNumber}</h2>
+                <p className="flex items-center gap-1 text-xs text-muted-foreground"><StationIcon className="h-3.5 w-3.5" aria-hidden="true" />{ticket.station === "BAR" ? "Bar station" : "Kitchen station"}</p>
               </div>
-              <span title={ticket.status} className={`rounded-full px-3 py-1 text-xs font-semibold ${STATUS_CLASS[ticket.status] ?? "bg-muted text-muted-foreground"}`}>{STATUS_LABEL[ticket.status] ?? ticket.status}</span>
+              <span title={ticket.status} className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-bold ${STATUS_CLASS[ticket.status] ?? "bg-muted text-muted-foreground"}`}><StatusIcon className="h-4 w-4" aria-hidden="true" />{STATUS_LABEL[ticket.status] ?? ticket.status}</span>
             </div>
-            <p className="text-sm">Order {ticket.orderNumber} · Table {ticket.tableNo || "—"}</p>
-            {ticket.snapshotAvailable ? <ul className="space-y-1 rounded-md bg-muted/50 p-2 text-sm">{ticket.lines.map((line, index) => <li key={line.orderLineId ?? index} className="flex items-center justify-between"><span>{line.name}</span><span className="font-medium">× {line.qty}</span></li>)}</ul> : <p className="text-sm text-muted-foreground">Legacy ticket: saved snapshot unavailable.</p>}
+            <p className="text-base font-medium">Order {ticket.orderNumber} · Table {ticket.tableNo || "—"}</p>
+            {ticket.snapshotAvailable ? <ul className="space-y-1.5 rounded-md bg-muted/50 p-3 text-base">{ticket.lines.map((line, index) => <li key={line.orderLineId ?? index} className="flex items-center justify-between"><span>{line.name}</span><span className="font-bold tabular-nums">× {line.qty}</span></li>)}</ul> : <p className="text-sm text-muted-foreground">Legacy ticket: saved snapshot unavailable.</p>}
             <div className="flex flex-wrap gap-2">{(["START", "READY", "SERVE"] as TicketAction[]).filter(action => canAct(ticket, action)).map(action => <button type="button" key={action} disabled={locked} onClick={() => perform(ticket, action)} className={actionButtonClass}>{actionLabel[action]}</button>)}
-              <button type="button" disabled={locked} onClick={() => { if (!intent.current && !inFlight.current) setPreviewId(ticket.id); }} className={ghostButtonClass}>Snapshot / history / print</button>
+              <button type="button" disabled={locked} onClick={() => { if (!intent.current && !inFlight.current) setPreviewId(ticket.id); }} className={ghostButtonClass}><Receipt className="h-4 w-4" aria-hidden="true" />Snapshot / history / print</button>
             </div>
             <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Technical details</summary>Revision {ticket.revision}; branch {ticket.branchId}; created {ticket.createdAt}.</details>
-          </article>)}</div>
+          </article>; })}</div>
         </>}
         <PosTicketPreview ticketId={previewId} onClose={() => setPreviewId(null)} />
       </>}

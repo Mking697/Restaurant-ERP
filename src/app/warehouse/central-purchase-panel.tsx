@@ -4,6 +4,7 @@ import { useUiCopy } from "@/lib/ui-copy";
 import { hasCurrentModule, requestJson, useCurrentUser } from "@/lib/current-user";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -12,6 +13,7 @@ import { TableSkeleton } from "@/components/ui/skeleton";
 import { StepIndicator } from "@/components/step-indicator";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/toast";
+import { Users, FileText, PackagePlus, PackageCheck, ShieldCheck } from "lucide-react";
 
 const PIPELINE_STEPS = [
   { label: "Request" }, { label: "Approval" }, { label: "PO" }, { label: "Bill" },
@@ -204,7 +206,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
 
     <Card>
-      <CardHeader><CardTitle>{uiText("0. Vendors")}</CardTitle></CardHeader>
+      <CardHeader><CardTitle className="flex items-center gap-2"><Users className="size-4 text-muted-foreground" />{uiText("0. Vendors")}</CardTitle></CardHeader>
       <CardContent className="space-y-3">
         <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Phone")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
           {vendors.map((v) => <TableRow key={v.id}>
@@ -213,7 +215,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
             <TableCell>{v.status === "DRAFT" && isOwner && <Button size="sm" disabled={!!approveBusyId} onClick={() => approveVendor(v.id)}>{approveBusyId === v.id ? uiText("Approving…") : uiText("Approve")}</Button>}</TableCell>
           </TableRow>)}
         </TableBody></Table>
-        {!vendors.length && <p className="text-sm text-muted-foreground">{uiText("No vendors yet — add one below.", "Abhi koi vendor nahi — neeche ek add karein.")}</p>}
+        {!vendors.length && <EmptyState icon={Users} title={uiText("No vendors yet — add one below.", "Abhi koi vendor nahi — neeche ek add karein.")} />}
         {vendorFormOpen ? <form onSubmit={createVendor}><fieldset disabled={vendorBusy} className="flex flex-wrap items-end gap-2 rounded-lg border p-3">
           <label className="block space-y-1 text-xs font-medium"><span>{uiText("Vendor name")}</span><Input required value={newVendorName} onChange={(e) => setNewVendorName(e.target.value)} /></label>
           <label className="block space-y-1 text-xs font-medium"><span>{uiText("Phone (e.g. +255XXXXXXXXX)")}</span><Input required value={newVendorPhone} onChange={(e) => setNewVendorPhone(e.target.value)} /></label>
@@ -224,7 +226,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     </Card>
 
     <Card>
-      <CardHeader><CardTitle>{uiText(`1. Raise a ${warehouseTypeLabel ?? "Central"} Purchase Request`)}</CardTitle></CardHeader>
+      <CardHeader><CardTitle className="flex items-center gap-2"><FileText className="size-4 text-muted-foreground" />{uiText(`1. Raise a ${warehouseTypeLabel ?? "Central"} Purchase Request`)}</CardTitle></CardHeader>
       <CardContent>
         <p className="mb-3 text-sm text-muted-foreground">{uiText("Above the Owner's indent value threshold, this needs Owner approval before a Purchase Order can be created. Below threshold, it auto-approves.")}</p>
         <form onSubmit={submitRequest}><fieldset disabled={busy} className="space-y-3">
@@ -255,9 +257,9 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     </Card>}
 
     <Card>
-      <CardHeader><CardTitle>{uiText("2. Approved requests — create Purchase Order")}</CardTitle></CardHeader>
+      <CardHeader><CardTitle className="flex items-center gap-2"><PackagePlus className="size-4 text-muted-foreground" />{uiText("2. Approved requests — create Purchase Order")}</CardTitle></CardHeader>
       <CardContent>
-        {!approvedUnconsumed.length ? <p className="text-sm text-muted-foreground">{uiText("No approved, unconsumed requests.")}</p> :
+        {!approvedUnconsumed.length ? <EmptyState icon={PackagePlus} title={uiText("No approved, unconsumed requests.")} /> :
           <Table><TableHeader><TableRow><TableHead>{uiText("Vendor")}</TableHead><TableHead>{uiText("Value (TSh)")}</TableHead><TableHead>{uiText("Lines")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
             {approvedUnconsumed.map((r) => <TableRow key={r.id}>
               <TableCell>{r.vendor}</TableCell><TableCell>{r.valueTsh}</TableCell>
@@ -269,7 +271,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     </Card>
 
     <Card>
-      <CardHeader><CardTitle>{uiText("3. Purchase Orders")}</CardTitle></CardHeader>
+      <CardHeader><CardTitle className="flex items-center gap-2"><PackageCheck className="size-4 text-muted-foreground" />{uiText("3. Purchase Orders")}</CardTitle></CardHeader>
       <CardContent>
         {loading ? <TableSkeleton cols={6} /> : <Table><TableHeader><TableRow><TableHead>{uiText("PO #")}</TableHead><TableHead>{uiText("Vendor")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead>{uiText("Bill")}</TableHead><TableHead>{uiText("Received")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
           {orders.map((o) => <TableRow key={o.id}>
@@ -280,12 +282,12 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
             <TableCell><InvoiceInline po={o} canPay={canPay} onApprovePayment={approvePayment} onMarkPaid={markPaid} onDone={load} busy={busy} uiText={uiText} /></TableCell>
           </TableRow>)}
         </TableBody></Table>}
-        {!loading && !orders.length && <p className="text-sm text-muted-foreground">{uiText("No Central purchase orders yet.")}</p>}
+        {!loading && !orders.length && <EmptyState icon={PackageCheck} title={uiText("No Central purchase orders yet.")} />}
       </CardContent>
     </Card>
 
     {openGrns.length > 0 && <Card>
-      <CardHeader><CardTitle>{uiText("4. Quality check — material received, awaiting decision")}</CardTitle></CardHeader>
+      <CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheck className="size-4 text-muted-foreground" />{uiText("4. Quality check — material received, awaiting decision")}</CardTitle></CardHeader>
       <CardContent>
         {openGrns.map((g) => <div key={g.id} className="mb-3 rounded border p-3">
           <p className="mb-2 text-sm font-medium">{uiText("Received by")}: {g.receivedBy}</p>

@@ -1,10 +1,14 @@
 "use client";
 import * as React from "react";
+import { UtensilsCrossed, ChefHat, Package, Pencil, Eye, Trash2, ClipboardList, FlaskConical } from "lucide-react";
 import { useUiCopy } from "@/lib/ui-copy";
 import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { DataCard } from "@/components/dashboard/enhanced-cards";
+import { StatCard } from "@/components/dashboard/enhanced-cards";
+import { EmptyState } from "@/components/ui/empty-state";
+import { TableSkeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { hasCurrentModule, requestJson, useCurrentUser } from "@/lib/current-user";
@@ -118,66 +122,76 @@ export default function MenuWorkspace() {
       "Dishes, Semi-FG bases and their recipe tree. Saving a recipe never touches stock — production and sale do.",
       "Dishes, Semi-FG bases aur unki recipe. Recipe save karne se stock nahi badalta — production aur sale se badalta hai."
     )}>
-      {allowed && <Button size="sm" onClick={() => openBuilder(null)}>{uiText("Recipe Builder", "Recipe banayein")}</Button>}
+      {allowed && <Button size="sm" onClick={() => openBuilder(null)}><Pencil className="h-4 w-4" />{uiText("Recipe Builder", "Recipe banayein")}</Button>}
     </PageHeader>
     {!allowed ? <p role="alert">{uiText("Menu & BOM permission is required.", "Menu & BOM ki permission chahiye.")}</p> : <>
-      {(error || branchError) && <p role="alert" className="mb-4 text-destructive">{error || branchError}</p>}
-      {message && <p role="status" className="mb-4">{message}</p>}
-      <Card><CardContent className="pt-5">
-        {loading ? <p>{uiText("Loading menu…", "Menu load ho raha hai…")}</p> : <Table><TableHeader><TableRow>
+      {(error || branchError) && <p role="alert" className="mb-4 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error || branchError}</p>}
+      {message && <p role="status" className="mb-4 rounded-md border border-success/30 bg-success/10 px-3 py-2 text-sm text-success">{message}</p>}
+
+      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <StatCard label={uiText("Menu items", "Menu items")} value={String(visibleItems.length)} icon={UtensilsCrossed} accent="primary" loading={loading} />
+        <StatCard label={uiText("Semi-FG bases", "Semi-FG bases")} value={String(visibleItems.filter(i => i.isSemiFg).length)} icon={ChefHat} accent="chart-2" loading={loading} />
+        <StatCard label={uiText("Raw materials tracked", "Raw materials tracked")} value={String(materials.length)} icon={Package} accent="chart-3" loading={loading} />
+      </div>
+
+      <DataCard
+        title={uiText("Menu items", "Menu items")}
+        description={uiText("Dishes and Semi-FG bases in the current branch scope.", "Current branch scope ke dishes aur Semi-FG bases.")}
+        bodyClassName="p-0"
+      >
+        {loading ? <div className="p-5"><TableSkeleton rows={5} cols={6} /></div> : visibleItems.length ? <Table><TableHeader><TableRow>
           <TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Branch")}</TableHead>
           <TableHead>{uiText("Price (incl. VAT)", "Price (VAT included)")}</TableHead><TableHead>{uiText("Output unit", "Output unit")}</TableHead>
           <TableHead>{uiText("Flags")}</TableHead><TableHead></TableHead>
         </TableRow></TableHeader><TableBody>
           {visibleItems.map(item => <TableRow key={item.id} className={item.id === activeItemId ? "bg-accent/40" : ""}>
-            <TableCell>{item.name}</TableCell>
-            <TableCell>{branches.find(b => b.id === item.branchId)?.name ?? uiText("Own branch", "Apni branch")}</TableCell>
-            <TableCell>TSh {item.price}</TableCell>
-            <TableCell>{item.outputUnit}</TableCell>
+            <TableCell className="font-medium">{item.name}</TableCell>
+            <TableCell className="text-muted-foreground">{branches.find(b => b.id === item.branchId)?.name ?? uiText("Own branch", "Apni branch")}</TableCell>
+            <TableCell className="font-mono tabular-nums">TSh {item.price}</TableCell>
+            <TableCell className="text-muted-foreground">{item.outputUnit}</TableCell>
             <TableCell className="flex flex-wrap gap-1">
               {item.isSemiFg && <Badge variant="outline">{uiText("Semi-FG")}</Badge>}
               {!item.isSellable && <Badge variant="outline">{uiText("Not sellable", "Nahi bikta")}</Badge>}
               {branches.find(b => b.id === item.branchId)?.operatingConcept === "FAST_FOOD" && <Badge variant="secondary" title={uiText("Editing the recipe here updates every other Fast Food branch too. Only price and Active/Inactive stay separate per branch.", "Yahan recipe badlne se har Fast Food branch bhi badal jaati hai. Sirf price aur Active/Inactive branch-wise alag rehta hai.")}>{uiText("Shared · Fast Food", "Shared · Fast Food")}</Badge>}
             </TableCell>
             <TableCell className="flex gap-2">
-              <Button size="sm" variant="outline" onClick={() => openRecipe(item.id)}>{uiText("View recipe", "Recipe dekhein")}</Button>
-              <Button size="sm" variant="outline" onClick={() => openBuilder(item)}>{uiText("Edit recipe", "Recipe badlein")}</Button>
-              {owner && <Button size="sm" variant="destructive" disabled={deletingId === item.id} onClick={() => deleteItem(item)}>{deletingId === item.id ? uiText("Deleting…", "Delete ho raha…") : uiText("Delete", "Delete")}</Button>}
+              <Button size="sm" variant="outline" onClick={() => openRecipe(item.id)}><Eye className="h-3.5 w-3.5" />{uiText("View recipe", "Recipe dekhein")}</Button>
+              <Button size="sm" variant="outline" onClick={() => openBuilder(item)}><Pencil className="h-3.5 w-3.5" />{uiText("Edit recipe", "Recipe badlein")}</Button>
+              {owner && <Button size="sm" variant="destructive" disabled={deletingId === item.id} onClick={() => deleteItem(item)}><Trash2 className="h-3.5 w-3.5" />{deletingId === item.id ? uiText("Deleting…", "Delete ho raha…") : uiText("Delete", "Delete")}</Button>}
             </TableCell>
           </TableRow>)}
-        </TableBody></Table>}
-        {!loading && !error && !visibleItems.length && <p>{uiText("No menu items in this scope.", "Is scope mein koi menu item nahi hai.")}</p>}
-      </CardContent></Card>
+        </TableBody></Table> : !error && <EmptyState icon={UtensilsCrossed} title={uiText("No menu items in this scope.", "Is scope mein koi menu item nahi hai.")} />}
+      </DataCard>
 
-      {activeItem && <Card className="mt-4"><CardContent className="pt-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-semibold">{uiText("Recipe for", "Recipe —")} {activeItem.name}</h3>
-          <Badge variant="outline">{uiText("Per 1", "Har 1 ke liye")} {activeItem.outputUnit}</Badge>
-        </div>
-        {recipeLoading ? <p>{uiText("Loading recipe…", "Recipe load ho rahi hai…")}</p> : <Table><TableHeader><TableRow>
+      {activeItem && <DataCard
+        className="mt-4"
+        title={<span className="flex items-center gap-2"><ClipboardList className="h-4 w-4 text-muted-foreground" />{uiText("Recipe for", "Recipe —")} {activeItem.name}</span>}
+        action={<Badge variant="outline">{uiText("Per 1", "Har 1 ke liye")} {activeItem.outputUnit}</Badge>}
+      >
+        <div className="space-y-4">
+        {recipeLoading ? <TableSkeleton rows={3} cols={4} /> : recipe.length ? <Table><TableHeader><TableRow>
           <TableHead>{uiText("Component")}</TableHead><TableHead>{uiText("Type")}</TableHead>
           <TableHead>{uiText("Qty per unit", "Qty per unit")}</TableHead><TableHead>{uiText("Locked")}</TableHead>
         </TableRow></TableHeader><TableBody>
           {recipe.map(row => <TableRow key={row.id}>
-            <TableCell>{row.componentType === "RAW_MATERIAL" ? materialName(row.rawMaterialId!) : itemName(row.componentMenuItemId!)}</TableCell>
-            <TableCell>{row.componentType === "SEMI_FG" ? <Badge variant="outline">{uiText("Semi-FG")}</Badge> : uiText("Raw material", "Raw material")}</TableCell>
-            <TableCell>{row.qtyPerUnit}</TableCell>
-            <TableCell>{row.lockedByHq ? <Badge variant="outline">{uiText("HQ locked", "HQ locked")}</Badge> : ""}</TableCell>
+            <TableCell className="font-medium">{row.componentType === "RAW_MATERIAL" ? materialName(row.rawMaterialId!) : itemName(row.componentMenuItemId!)}</TableCell>
+            <TableCell>{row.componentType === "SEMI_FG" ? <Badge variant="outline">{uiText("Semi-FG")}</Badge> : <span className="text-muted-foreground">{uiText("Raw material", "Raw material")}</span>}</TableCell>
+            <TableCell className="font-mono tabular-nums">{row.qtyPerUnit}</TableCell>
+            <TableCell>{row.lockedByHq ? <Badge variant="secondary">{uiText("HQ locked", "HQ locked")}</Badge> : ""}</TableCell>
           </TableRow>)}
-        </TableBody></Table>}
-        {!recipeLoading && !recipe.length && <p>{uiText("No recipe saved yet — use Edit recipe to add ingredients.", "Abhi recipe save nahi hui — ingredients add karne ke liye Edit recipe use karein.")}</p>}
+        </TableBody></Table> : <EmptyState icon={ClipboardList} title={uiText("No recipe saved yet — use Edit recipe to add ingredients.", "Abhi recipe save nahi hui — ingredients add karne ke liye Edit recipe use karein.")} />}
 
         <div className="flex flex-wrap items-end gap-2 border-t pt-4">
           <label className="block space-y-1 text-xs font-medium"><span>{uiText("Qty ordered", "Kitni qty")}</span>
             <input type="number" min="1" step="1" className="w-28 rounded-md border border-input bg-background px-3 py-2 text-sm" value={explodeQty} onChange={e => setExplodeQty(e.target.value)} />
           </label>
-          <Button size="sm" variant="outline" disabled={explodeBusy || !recipe.length} onClick={explode}>{explodeBusy ? uiText("Checking…", "Check ho raha hai…") : uiText("Preview stock & cost", "Stock & cost dekhein")}</Button>
+          <Button size="sm" variant="outline" disabled={explodeBusy || !recipe.length} onClick={explode}><FlaskConical className="h-3.5 w-3.5" />{explodeBusy ? uiText("Checking…", "Check ho raha hai…") : uiText("Preview stock & cost", "Stock & cost dekhein")}</Button>
         </div>
         {explodeResult && <div className="space-y-3">
           <div className="rounded-md border border-primary/20 bg-primary/5 p-3 text-sm space-y-2">
             <p className="font-medium">{uiText("Theoretical raw requirement (costing only):", "Theoretical raw requirement (sirf costing ke liye):")}</p>
-            <ul className="list-disc pl-5">{explodeResult.requirements.map(req => <li key={req.rawMaterialId}>{req.name}: {req.qty} {req.unit}{!req.rateAvailable && <span className="text-destructive"> ({uiText("no vendor rate", "vendor rate nahi hai")})</span>}</li>)}</ul>
-            <p>{uiText("Estimated cost:", "Andaazan cost:")} {explodeResult.estimatedCost !== null ? `TSh ${explodeResult.estimatedCost}` : uiText("unavailable", "available nahi")}
+            <ul className="list-disc pl-5">{explodeResult.requirements.map(req => <li key={req.rawMaterialId}>{req.name}: {req.qty} {req.unit}{!req.rateAvailable && <Badge variant="warning" className="ml-1">{uiText("no vendor rate", "vendor rate nahi hai")}</Badge>}</li>)}</ul>
+            <p>{uiText("Estimated cost:", "Andaazan cost:")} <span className="font-mono tabular-nums">{explodeResult.estimatedCost !== null ? `TSh ${explodeResult.estimatedCost}` : uiText("unavailable", "available nahi")}</span>
               {explodeResult.estimatedCost !== null && <> · {uiText("Food cost", "Food cost")} {(() => { const pct = foodCostPercent(explodeResult.estimatedCost, activeItem.price, explodeQty); return pct === null ? "—" : `${pct.toFixed(1)}%`; })()}</>}
             </p>
             <p className="text-xs text-muted-foreground">{explodeResult.costNote}</p>
@@ -190,14 +204,15 @@ export default function MenuWorkspace() {
             </TableRow></TableHeader><TableBody>
               {explodeResult.consumption.map(row => <TableRow key={row.type + ":" + row.id}>
                 <TableCell>{row.name} {row.type === "SEMI_FG" && <Badge variant="outline">{uiText("Semi-FG")}</Badge>}</TableCell>
-                <TableCell>{row.required} {row.unit}</TableCell><TableCell>{row.available} {row.unit}</TableCell>
-                <TableCell>{row.shortage > 0 ? <span className="text-destructive">{row.shortage} {row.unit}</span> : "—"}</TableCell>
+                <TableCell className="font-mono tabular-nums">{row.required} {row.unit}</TableCell><TableCell className="font-mono tabular-nums">{row.available} {row.unit}</TableCell>
+                <TableCell>{row.shortage > 0 ? <Badge variant="destructive">{row.shortage} {row.unit}</Badge> : "—"}</TableCell>
               </TableRow>)}
             </TableBody></Table>
             <p className="text-xs text-muted-foreground">{explodeResult.consumptionNote}</p>
           </div>
         </div>}
-      </CardContent></Card>}
+        </div>
+      </DataCard>}
 
       {actor.branchId && <ProductionPanel branchId={actor.branchId} identity={actor.id} items={visibleItems} />}
       {!actor.branchId && selected !== "all" && <ProductionPanel branchId={selected} identity={actor.id} items={visibleItems} />}

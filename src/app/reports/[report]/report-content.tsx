@@ -6,6 +6,11 @@ import { ExportButton } from "@/components/export-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/ui/empty-state";
+import { TableSkeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
+import { AlertTriangle, CalendarRange, FileSearch, Info, Loader2, PackageSearch } from "lucide-react";
 
 import { REPORT_DEFS, reportReadModule, type ReportSlug } from "@/lib/reports";
 import { misCalendarWindow } from "@/lib/mis-period";
@@ -31,7 +36,17 @@ export default function ReportDetailContent({ slug }: { slug: ReportSlug }) {
   const user = useCurrentUser();
   const t = useUiCopy();
   const required = reportReadModule(slug);
-  if (!hasCurrentModule(user, required)) return <AppShell activeHref="/reports"><p role="alert">{t(`Requires ${required} access. Ask an administrator to grant it.`, `${required} access chahiye. Administrator se grant maango.`)}</p></AppShell>;
+  if (!hasCurrentModule(user, required))
+    return (
+      <AppShell activeHref="/reports">
+        <div role="alert">
+          <EmptyState
+            icon={AlertTriangle}
+            title={t(`Requires ${required} access. Ask an administrator to grant it.`, `${required} access chahiye. Administrator se grant maango.`)}
+          />
+        </div>
+      </AppShell>
+    );
   // Remount synchronously on identity/scope/grant changes: stale results and
   // CSV exports cannot survive a branch switch before effect cleanup runs.
   return <ReportView key={`${slug}:${branch}:${user.id}:${user.role}:${user.moduleAccess.join(",")}`} slug={slug} branch={branch} />;
@@ -44,14 +59,22 @@ function ReportView({ slug, branch }: { slug: ReportSlug; branch: string }) {
   const [from, setFrom] = React.useState(() => slug === "eod-stock" ? latestCompletedEodDate() : istDate(new Date(Date.now() - 30 * 86400000)));
   const [to, setTo] = React.useState(() => istDate(new Date()));
   const period = ["food-cost", "aggregator-recon"].includes(slug) ? month : slug === "sales-trend" ? days : slug === "eod-stock" ? from : `${from}:${to}`;
+  const fieldClass = "mt-1 block rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const labelClass = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
   return <AppShell activeHref="/reports">
     <PageHeader title={t(def.title)} description={t("Real database rows. Unavailable metrics show — with a reason; recipe costs use current vendor rates, not historical posted COGS.")} />
-    <div className="mb-4 flex flex-wrap gap-3">
-      {["food-cost", "aggregator-recon"].includes(slug) ? <label className="text-sm">{t("Month (EAT)")}<input className="mt-1 block rounded border bg-background px-3 py-2" aria-label="Month" type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
-      : slug === "sales-trend" ? <label className="text-sm">{t("Days (1–90)")}<input className="mt-1 block rounded border bg-background px-3 py-2" aria-label="Days" type="number" min="1" max="90" value={days} onChange={(e) => setDays(e.target.value)} /></label>
-      : slug === "eod-stock" ? <label className="text-sm">{t("Report date (EAT)")}<input className="mt-1 block rounded border bg-background px-3 py-2" aria-label="Report date" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-      : <><label className="text-sm">{t("From (EAT)")}<input className="mt-1 block rounded border bg-background px-3 py-2" aria-label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label><label className="text-sm">{t("To (EAT, inclusive)")}<input className="mt-1 block rounded border bg-background px-3 py-2" aria-label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label></>}
-    </div>
+    <Card className="mb-4">
+      <CardContent className="flex flex-wrap items-end gap-4 pt-5">
+        <div className="flex shrink-0 items-center gap-2 self-center text-muted-foreground" aria-hidden="true">
+          <CalendarRange className="h-4 w-4" />
+          <span className="text-xs font-semibold uppercase tracking-wide">{t("Filters")}</span>
+        </div>
+        {["food-cost", "aggregator-recon"].includes(slug) ? <label className={labelClass}>{t("Month (EAT)")}<input className={fieldClass} aria-label="Month" type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
+        : slug === "sales-trend" ? <label className={labelClass}>{t("Days (1–90)")}<input className={fieldClass} aria-label="Days" type="number" min="1" max="90" value={days} onChange={(e) => setDays(e.target.value)} /></label>
+        : slug === "eod-stock" ? <label className={labelClass}>{t("Report date (EAT)")}<input className={fieldClass} aria-label="Report date" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        : <><label className={labelClass}>{t("From (EAT)")}<input className={fieldClass} aria-label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label><label className={labelClass}>{t("To (EAT, inclusive)")}<input className={fieldClass} aria-label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label></>}
+      </CardContent>
+    </Card>
     {slug === "eod-stock" ? <EodStockReportBlock key={`${branch}:${from}`} branch={branch} reportDate={from} /> : <LoadedReport key={period} {...{ slug, branch, month, days, from, to }} />}
   </AppShell>;
 }
@@ -112,14 +135,18 @@ function LoadedReport({ slug, branch, month, days, from, to }: { slug: ReportSlu
   }, [slug, branch, month, days, from, to]);
   return <>
     <div className="mb-4 flex gap-3"><ExportButton filename={slug} rows={error || loading ? [] : rows} />{summary.length > 0 && <ExportButton filename={`${slug}-branch-summary`} rows={summary} />}</div>
-    {loading && <p role="status">{t("Loading real records…")}</p>}
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    {notes.map((note) => <p key={note} className="mb-2 text-xs text-muted-foreground">{t(note)}</p>)}
+    {loading && <Card><CardContent className="pt-5"><p role="status" className="mb-3 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />{t("Loading real records…")}</p><TableSkeleton rows={5} cols={4} /></CardContent></Card>}
+    {error && <p role="alert" className="mb-4 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{error}</p>}
+    {notes.length > 0 && (
+      <div className="mb-4 space-y-1.5 rounded-lg border border-info/20 bg-info/5 px-4 py-3">
+        {notes.map((note) => <p key={note} className="flex items-start gap-2 text-xs text-muted-foreground"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-info" aria-hidden="true" />{t(note)}</p>)}
+      </div>
+    )}
     {summary.length > 0 && <Card className="mb-4"><CardHeader><CardTitle>{t(slug === "aggregator-recon" ? "Month totals" : slug === "inventory-variance" ? "Variance & wastage summary" : "Per-branch food cost summary")}</CardTitle></CardHeader><CardContent><RowsTable rows={summary} /></CardContent></Card>}
     {!error && !loading && <Card><CardContent className="pt-5">
       {slug === "sales-trend" && <RevenueChart data={rows.map((r) => ({ date: String(r.Date), revenue: Number(r.RevenueTSh) }))} />}
       {slug === "mis-scorecard" && rows.length > 0 && <MisLeaderboardChart data={rows.map((r) => ({ name: `${r.Branch} (${r.PeriodStart} – ${r.PeriodEnd})`, totalScore: Number(r.Score) }))} />}
-      {rows.length ? <RowsTable rows={rows} /> : <p className="text-sm text-muted-foreground">{t("No real rows in this scope/period. No values have been invented.")}</p>}
+      {rows.length ? <RowsTable rows={rows} /> : <EmptyState icon={FileSearch} title={t("No real rows in this scope/period. No values have been invented.")} />}
     </CardContent></Card>}
   </>;
 }
@@ -175,7 +202,7 @@ function EodStockReportBlock({ branch, reportDate }: { branch: string; reportDat
     finally { setSubmittingHo(false); }
   }
 
-  if (branch === "all" || branch === "__no_branch__") return <p className="text-sm text-muted-foreground">{t("Select one branch to generate its end-of-day report.", "Ek branch chunein EOD report banane ke liye.")}</p>;
+  if (branch === "all" || branch === "__no_branch__") return <EmptyState icon={PackageSearch} title={t("Select one branch to generate its end-of-day report.", "Ek branch chunein EOD report banane ke liye.")} />;
 
   const snapshot = report?.snapshotJson ?? null;
   const summaryExport: Row = { ReportDate: snapshot?.reportDate ?? null, Revision: report?.revision ?? null, Source: report?.generationSource ?? null, CutoffAtEAT: snapshot?.cutoffAt ?? null, CapturedAtEAT: snapshot?.capturedAt ?? null, InboundCapturedAtEAT: snapshot?.inboundCapturedAt ?? null, PreparedLow: snapshot?.preparedLowStockCount ?? null, PreparedHigh: snapshot?.preparedHighStockCount ?? null, PreparedUnconfigured: snapshot?.preparedUnconfiguredCount ?? null, PreparedUnavailable: snapshot?.preparedUnavailableCount ?? null, ExpiredBatches: snapshot?.expiredBatchCount ?? null, ExpiringSoonBatches: snapshot?.expiringSoonBatchCount ?? null, UnknownExpiryBatches: snapshot?.unknownExpiryBatchCount ?? null };
@@ -188,26 +215,26 @@ function EodStockReportBlock({ branch, reportDate }: { branch: string; reportDat
       {report && <Button type="button" disabled={busy || loading || submittingHo} onClick={() => generate(true)}>{t("Regenerate report", "Report regenerate karein")}</Button>}
       {report && <Button type="button" disabled={submittingHo || busy || loading} variant="outline" onClick={submitToHo}>{submittingHo ? t("Submitting to HO…") : t("Submit this revision to HO")}</Button>}
       {exportRows.length > 0 && <ExportButton filename={`eod-stock-${branch}-${reportDate}-r${report?.revision ?? 1}`} rows={exportRows} />}
-      {report && <span className="text-xs text-muted-foreground">r{report.revision} · {report.generationSource} · captured {new Date(report.capturedAt).toLocaleString("en-TZ", { timeZone: "Africa/Dar_es_Salaam" })}</span>}
+      {report && <Badge variant="outline" className="font-mono">r{report.revision} · {report.generationSource} · captured {new Date(report.capturedAt).toLocaleString("en-TZ", { timeZone: "Africa/Dar_es_Salaam" })}</Badge>}
     </div>
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    {hoMessage && <p role="status" className="text-sm">{hoMessage}</p>}
-    {loading && <p role="status">{t("Loading report…")}</p>}
-    {!loading && !report && !error && <p className="text-sm text-muted-foreground">{t("No report generated yet for this branch/date.", "Is branch/date ke liye abhi koi report nahi bani.")}</p>}
+    {error && <p role="alert" className="mb-4 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{error}</p>}
+    {hoMessage && <p role="status" className="mb-4 flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-4 py-3 text-sm text-success">{hoMessage}</p>}
+    {loading && <p role="status" className="mb-4 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />{t("Loading report…")}</p>}
+    {!loading && !report && !error && <EmptyState icon={FileSearch} title={t("No report generated yet for this branch/date.", "Is branch/date ke liye abhi koi report nahi bani.")} />}
     {snapshot && <>
       <div className="mb-4 flex flex-wrap gap-2 text-sm">
-        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1">{t("Prepared low-stock:", "Prepared low-stock:")} <strong className={snapshot.preparedLowStockCount ? "text-warning" : undefined}>{snapshot.preparedLowStockCount ?? "—"}</strong></span>
-        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1">{t("Prepared high-stock:", "Prepared high-stock:")} <strong>{snapshot.preparedHighStockCount ?? "—"}</strong></span>
-        <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 ${snapshot.expiredBatchCount ? "bg-destructive/15 text-destructive" : "bg-muted"}`}>{t("Expired batches:", "Expired batches:")} <strong>{snapshot.expiredBatchCount ?? "—"}</strong></span>
-        <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 ${snapshot.expiringSoonBatchCount ? "bg-warning/15 text-warning" : "bg-muted"}`}>{t("Expiring within 7 days:", "Agle 7 din mein expiry:")} <strong>{snapshot.expiringSoonBatchCount ?? "—"}</strong></span>
-        <span className={`inline-flex items-center gap-1 rounded-full px-3 py-1 ${snapshot.unknownExpiryBatchCount ? "bg-warning/15 text-warning" : "bg-muted"}`}>{t("Unknown expiry (held):", "Expiry maloom nahi (held):")} <strong>{snapshot.unknownExpiryBatchCount ?? "—"}</strong></span>
-        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1">{t("Prepared unconfigured:")} <strong>{snapshot.preparedUnconfiguredCount}</strong></span>
-        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-3 py-1">{t("Prepared unavailable:")} <strong>{snapshot.preparedUnavailableCount}</strong></span>
+        <Badge variant="secondary">{t("Prepared low-stock:", "Prepared low-stock:")} <strong className={cn("ml-1", snapshot.preparedLowStockCount ? "text-warning" : undefined)}>{snapshot.preparedLowStockCount ?? "—"}</strong></Badge>
+        <Badge variant="secondary">{t("Prepared high-stock:", "Prepared high-stock:")} <strong className="ml-1">{snapshot.preparedHighStockCount ?? "—"}</strong></Badge>
+        <Badge variant={snapshot.expiredBatchCount ? "destructive" : "secondary"}>{t("Expired batches:", "Expired batches:")} <strong className="ml-1">{snapshot.expiredBatchCount ?? "—"}</strong></Badge>
+        <Badge variant={snapshot.expiringSoonBatchCount ? "warning" : "secondary"}>{t("Expiring within 7 days:", "Agle 7 din mein expiry:")} <strong className="ml-1">{snapshot.expiringSoonBatchCount ?? "—"}</strong></Badge>
+        <Badge variant={snapshot.unknownExpiryBatchCount ? "warning" : "secondary"}>{t("Unknown expiry (held):", "Expiry maloom nahi (held):")} <strong className="ml-1">{snapshot.unknownExpiryBatchCount ?? "—"}</strong></Badge>
+        <Badge variant="secondary">{t("Prepared unconfigured:")} <strong className="ml-1">{snapshot.preparedUnconfiguredCount}</strong></Badge>
+        <Badge variant="secondary">{t("Prepared unavailable:")} <strong className="ml-1">{snapshot.preparedUnavailableCount}</strong></Badge>
       </div>
       <p className="mb-4 text-xs text-muted-foreground">Cutoff: {new Date(snapshot.cutoffAt).toLocaleString("en-TZ", { timeZone: "Africa/Dar_es_Salaam" })}. Inbound captured: {new Date(snapshot.inboundCapturedAt).toLocaleString("en-TZ", { timeZone: "Africa/Dar_es_Salaam" })}. {snapshot.thresholdHistoryLimitation}</p>
-      {snapshot.rawMaterials.some((r) => !r.reconciled) && <p role="alert" className="mb-4 text-sm text-destructive">{t("Reconciliation required: one or more materials did not tie out — see Reconciled=false rows.", "Reconciliation required: kuch materials tie out nahi hue \u2014 Reconciled=false rows dekhein.")}</p>}
-      {snapshot.rawMaterials.length ? <Card><CardContent className="pt-5"><RowsTable rows={exportRows} /></CardContent></Card> : <p className="text-sm text-muted-foreground">{t("No raw-material stock rows for this branch.", "Is branch ke liye koi raw-material stock row nahi hai.")}</p>}
-      <Card className="mt-4"><CardHeader><CardTitle>{t("Prepared stock at cutoff")}</CardTitle></CardHeader><CardContent>{snapshot.preparedRows.length ? <RowsTable rows={snapshot.preparedRows.map((r) => ({ Item: r.name, Unit: r.unit, Closing: r.closingQty, Min: r.minStockLevel, Max: r.maxStockLevel, Status: r.status, UnavailableReason: r.unavailableReason }))} /> : <p className="text-sm text-muted-foreground">No prepared rows.</p>}</CardContent></Card>
+      {snapshot.rawMaterials.some((r) => !r.reconciled) && <p role="alert" className="mb-4 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{t("Reconciliation required: one or more materials did not tie out — see Reconciled=false rows.", "Reconciliation required: kuch materials tie out nahi hue \u2014 Reconciled=false rows dekhein.")}</p>}
+      {snapshot.rawMaterials.length ? <Card><CardContent className="pt-5"><RowsTable rows={exportRows} /></CardContent></Card> : <EmptyState icon={PackageSearch} title={t("No raw-material stock rows for this branch.", "Is branch ke liye koi raw-material stock row nahi hai.")} />}
+      <Card className="mt-4"><CardHeader><CardTitle>{t("Prepared stock at cutoff")}</CardTitle></CardHeader><CardContent>{snapshot.preparedRows.length ? <RowsTable rows={snapshot.preparedRows.map((r) => ({ Item: r.name, Unit: r.unit, Closing: r.closingQty, Min: r.minStockLevel, Max: r.maxStockLevel, Status: r.status, UnavailableReason: r.unavailableReason }))} /> : <EmptyState icon={PackageSearch} title="No prepared rows." />}</CardContent></Card>
     </>}
   </>;
 }

@@ -10,6 +10,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { BatchPanel } from "../inventory/batch-panel";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PackageSearch } from "lucide-react";
 const UNITS = ["kg", "g", "ltr", "ml", "pcs", "box", "pack"];
 interface Balance { rawMaterialId: string; qtyOnHand: string; minStockLevel: string; maxStockLevel: string; }
 type BatchRow = RawExpiryBatch;
@@ -139,7 +141,7 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
           <TableCell><Button size="sm" variant="outline" onClick={() => { setEditTarget(row); setEditMin(row.minStockLevel); setEditMax(row.maxStockLevel); setError(""); }}>{uiText("Edit Min/Max")}</Button></TableCell>
         </TableRow>; })}
       </TableBody></Table>}
-      {loaded === scope && !balances.length && <p>{uiText("No stock yet in this warehouse.")}</p>}
+      {loaded === scope && !balances.length && <EmptyState icon={PackageSearch} title={uiText("No stock yet in this warehouse.")} />}
       {actor.role === "SUPER_ADMIN" && <details className="rounded-lg border p-3">
         <summary className="cursor-pointer text-sm font-medium">{uiText("Raw material catalog (Owner) — delete an unused item", "Raw material catalog (Owner) — bekaar item delete karein")}</summary>
         <p className="mt-2 text-xs text-muted-foreground">{uiText("Delete only works if this material is not referenced anywhere at all — any stock (even zero), recipe, purchase or transfer history blocks it.", "Delete tabhi hoga jab yeh material kahin bhi reference na ho — koi bhi stock (zero bhi), recipe, purchase ya transfer history isse block kar degi.")}</p>

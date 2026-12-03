@@ -15,7 +15,9 @@ import { hasCurrentModule, requestJson, RequestJsonError, useCurrentUser } from 
 import { useBranches, useSelectedBranchId } from "@/lib/current-branch";
 import { formatInr } from "@/lib/utils";
 import { useShiftStatus, ShiftHandoverGate } from "@/lib/shift-gate";
-import { Plus, MessageCircle } from "lucide-react";
+import { Plus, MessageCircle, ShoppingCart, FileText, CreditCard, TrendingUp, Receipt, Wallet, Eye, Lock, ClipboardList } from "lucide-react";
+import { StatCard } from "@/components/dashboard/enhanced-cards";
+import { EmptyState } from "@/components/ui/empty-state";
 import { PosLifecyclePanel, type LifecyclePending } from "./lifecycle-panel";
 import { PosDocumentsPanel, type DocumentPending } from "./documents-panel";
 import { PosPaymentsPanel } from "./payments-panel";
@@ -458,9 +460,9 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
         {pendingScopeMessage && <p role="alert">{uiText(pendingScopeMessage)}</p>}
         {menuError && <p role="alert" className="mb-4 text-destructive">{uiText(menuError)} {uiText("Reload the page to reload the branch menu.")}</p>}
         {error && !open && <p role="alert" className="mb-4 text-destructive">{uiText(error)}</p>}
-            {result && <div role="status" className="mt-3 space-y-3 rounded-md border border-l-4 border-l-chart-2 bg-chart-2/5 p-3 text-sm">
-              <p className="font-medium">{uiText("Order")} {result.order.orderNumber} {result.order.status === "OPEN" ? uiText("opened and sent to production.") : uiText("confirmed.")}</p>
-              {result.order.pickupToken && <p role="status" className="text-lg font-bold">{uiText("Pickup token:")} {result.order.pickupToken}</p>}
+            {result && <div role="status" className="mt-3 space-y-3 rounded-xl border border-chart-2/30 bg-chart-2/5 p-4 text-sm shadow-sm shadow-black/5">
+              <p className="flex items-center gap-2 font-semibold text-foreground"><Receipt className="size-4 shrink-0 text-chart-2" aria-hidden /> {uiText("Order")} {result.order.orderNumber} {result.order.status === "OPEN" ? uiText("opened and sent to production.") : uiText("confirmed.")}</p>
+              {result.order.pickupToken && <p role="status" className="inline-flex items-center gap-1.5 rounded-full border border-chart-2/40 bg-card px-3 py-1 text-lg font-bold">{uiText("Pickup token:")} {result.order.pickupToken}</p>}
               {result.finalDocument && <p>INTERNAL SALES DOCUMENT — NOT A FISCAL RECEIPT. Final {result.finalDocument.number}; receipt {result.finalDocument.receiptNumber || "none"}; applicable proforma {result.finalDocument.proformaId || "none"}. View / print the immutable final in document history above; kitchen tickets are separate.</p>}
               {result.documentUnavailableReason && <p role="status">Immutable final document unavailable: {result.documentUnavailableReason}. Existing receipt/payment is unchanged; missing legacy snapshots are not fabricated.</p>}
               {result.tickets?.map(ticket => <div key={ticket.ticketNumber}><p className="font-medium">{ticket.ticketType} — {ticket.ticketNumber}{ticket.pickupToken ? ` (${uiText("Pickup")} ${ticket.pickupToken})` : ""}</p><ul className="list-disc pl-5">{ticket.lines.map((line, i) => <li key={i}>{line.name} × {line.qty}</li>)}</ul></div>)}
@@ -540,10 +542,10 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
             unaffected (they were never part of the scroll problem). */}
         <Tabs defaultValue="orders" className="mt-4">
           <TabsList>
-            <TabsTrigger value="orders">{uiText("Tables & Service", "Tables & Service")}</TabsTrigger>
-            <TabsTrigger value="documents">{uiText("Documents", "Documents")}</TabsTrigger>
-            <TabsTrigger value="payments">{uiText("Payments & Void", "Payments & Void")}</TabsTrigger>
-            <TabsTrigger value="sales">{uiText("Today's Sales", "Today ki Sales")}</TabsTrigger>
+            <TabsTrigger value="orders" className="gap-1.5"><ShoppingCart className="size-4" aria-hidden /> {uiText("Tables & Service", "Tables & Service")}</TabsTrigger>
+            <TabsTrigger value="documents" className="gap-1.5"><FileText className="size-4" aria-hidden /> {uiText("Documents", "Documents")}</TabsTrigger>
+            <TabsTrigger value="payments" className="gap-1.5"><CreditCard className="size-4" aria-hidden /> {uiText("Payments & Void", "Payments & Void")}</TabsTrigger>
+            <TabsTrigger value="sales" className="gap-1.5"><TrendingUp className="size-4" aria-hidden /> {uiText("Today's Sales", "Today ki Sales")}</TabsTrigger>
           </TabsList>
           <TabsContent value="orders">
             <PosLifecyclePanel refreshToken={lifecycleRefreshToken} branchId={orderBranchId} branchName={branches.find(branch => branch.id === orderBranchId)?.name ?? orderBranchId} operatingConcept={operatingConcept} identity={identity} allowed={allowed} canMutate={canOrder && !busy && !visibilityBusy && !visibilityInFlight.current && !visibilityUnknown && !orderAttempt.current && !openOrderAttempt.current && !pendingDocuments.current} menuOptions={menuOptions} menuLoading={menuLoading} menuError={menuError} currencyCodes={["INR", ...currencyRates.map(rate => rate.currencyCode).filter(code => code !== "INR")]} pendingIntent={pendingLifecycle} acquireMutation={kind => {
@@ -570,16 +572,16 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
             </div>
             <DateRangeFilter from={salesRange?.from ?? null} to={salesRange?.to ?? null} disabled={loading} onApply={setSalesRange} />
             {!loading && !ordersError && !visibilityUnknown && salesSummary && <div className="mb-4 grid gap-3 sm:grid-cols-3">
-              {isOwner && <Card className="relative overflow-hidden border-t-2 border-t-chart-1"><CardContent className="pt-4"><p className="text-sm text-muted-foreground">{uiText("Actual sales")}</p><strong className="font-mono text-lg">{formatInr(Number(salesSummary.actualTotal))}</strong></CardContent></Card>}
-              <Card className="relative overflow-hidden border-t-2 border-t-chart-2"><CardContent className="pt-4"><p className="text-sm text-muted-foreground">{uiText(isOwner ? "Staff-visible sales" : "Visible sales — access-filtered")}</p><strong className="font-mono text-lg">{formatInr(Number(salesSummary.visibleTotal))}</strong></CardContent></Card>
-              {isOwner && <Card className="relative overflow-hidden border-t-2 border-t-chart-4"><CardContent className="pt-4"><p className="text-sm text-muted-foreground">{uiText("Private sales")}</p><strong className="font-mono text-lg">{formatInr(Number(salesSummary.privateTotal))}</strong></CardContent></Card>}
+              {isOwner && <StatCard label={uiText("Actual sales")} value={formatInr(Number(salesSummary.actualTotal))} icon={Wallet} accent="chart-1" />}
+              <StatCard label={uiText(isOwner ? "Staff-visible sales" : "Visible sales — access-filtered")} value={formatInr(Number(salesSummary.visibleTotal))} icon={Eye} accent="chart-2" />
+              {isOwner && <StatCard label={uiText("Private sales")} value={formatInr(Number(salesSummary.privateTotal))} icon={Lock} accent="chart-4" />}
             </div>}
             <Card>
               <CardContent className="pt-5">
                 {loading ? <TableSkeleton cols={6} /> : ordersError || visibilityUnknown ? <p>{uiText("Order list unavailable. Reload orders to verify current access.")}</p> : <Table>
                   <TableHeader><TableRow><TableHead>{uiText("Order #")}</TableHead><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Channel")}</TableHead><TableHead>{uiText("Counter")}</TableHead><TableHead>{uiText("Table")}</TableHead><TableHead>{uiText("Amount")}</TableHead><TableHead>{uiText("Tender")}</TableHead><TableHead>{uiText("Time")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead>{uiText("Actions")}</TableHead>{isOwner && <TableHead>{uiText("Visibility")}</TableHead>}</TableRow></TableHeader>
                   <TableBody>
-                    {orders.map((o) => <TableRow key={o.id}>
+                    {orders.map((o) => <TableRow key={o.id} className="hover:bg-muted/40">
                       <TableCell className="font-medium">{o.orderNumber}</TableCell>
                       <TableCell>{branches.find((b) => b.id === o.branchId)?.name ?? uiText("Own branch")}</TableCell>
                       <TableCell><Badge variant={CHANNEL_VARIANT[o.channel]}>{o.channel.replace(/_/g, " ")}</Badge></TableCell>
@@ -594,7 +596,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
                     </TableRow>)}
                   </TableBody>
                 </Table>}
-                {!loading && !ordersError && !visibilityUnknown && !orders.length && <p>{uiText("No orders today in this scope.")}</p>}
+                {!loading && !ordersError && !visibilityUnknown && !orders.length && <EmptyState icon={ClipboardList} title={uiText("No orders today in this scope.")} />}
               </CardContent>
             </Card>
           </TabsContent>

@@ -57,7 +57,13 @@ export default function ReportsPage() {
                 <div className={cn("flex shrink-0 items-center justify-center rounded-lg border p-2.5", styles.badge)} aria-hidden="true">
                   {granted ? <Icon className={cn("h-5 w-5", styles.text)} /> : <Lock className="h-5 w-5 text-muted-foreground" />}
                 </div>
-                {granted && <ArrowRight className="size-4 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-foreground" />}
+                {granted ? (
+                  <ArrowRight className="size-4 text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-foreground" />
+                ) : (
+                  <span className="inline-flex items-center rounded-full border border-border/80 bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                    {uiText("Locked", "Locked")}
+                  </span>
+                )}
               </div>
               <div className="min-w-0">
                 <h3 className="text-[15px] font-semibold tracking-tight text-foreground">{uiText(r.title)}</h3>
