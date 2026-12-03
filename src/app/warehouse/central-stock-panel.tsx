@@ -58,6 +58,7 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
   const [note, setNote] = React.useState("");
   const [balances, setBalances] = React.useState<Balance[]>([]);
   const [nextExpiry, setNextExpiry] = React.useState<Record<string, { date: string | null; held: boolean }>>({});
+  const [expiryRead, setExpiryRead] = React.useState({ scope: "", error: "" });
   const [editTarget, setEditTarget] = React.useState<Balance | null>(null);
   const [editMin, setEditMin] = React.useState("0");
   const [editMax, setEditMax] = React.useState("0");
@@ -78,7 +79,8 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
   }, [scope, refresh, allowed, url, warehouseId]);
   React.useEffect(() => {
     let active = true;
-    if (!allowed || !warehouseId) { setNextExpiry({}); return; }
+    setNextExpiry({}); setExpiryRead({ scope: "", error: "" });
+    if (!allowed || !warehouseId) return;
     requestJson<{ batches: BatchRow[] }>(`/api/inventory/batches?warehouseId=${encodeURIComponent(warehouseId)}`).then(data => {
       if (!active || !current()) return;
       const next: Record<string, { date: string | null; held: boolean }> = {};
@@ -88,8 +90,10 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
         if (!existing) { next[b.rawMaterialId] = { date: b.expiryDate, held: b.held }; continue; }
         if (existing.date === null && b.expiryDate !== null) next[b.rawMaterialId] = { date: b.expiryDate, held: b.held };
       }
-      setNextExpiry(next);
-    }).catch(() => { if (active && current()) setNextExpiry({}); });
+      setNextExpiry(next); setExpiryRead({ scope, error: "" });
+    }).catch(err => {
+      if (active && current()) { setNextExpiry({}); setExpiryRead({ scope, error: err instanceof Error ? err.message : "Could not load warehouse expiry." }); }
+    });
     return () => { active = false; };
   }, [allowed, warehouseId, scope, refresh]);
   async function save(e: React.FormEvent) {
@@ -129,13 +133,14 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
     <label className="block space-y-1 text-xs font-medium max-w-xs"><span>{uiText("Warehouse")}</span><Select aria-label="Central stock warehouse" value={warehouseId} onChange={e => setWarehouseId(e.target.value)}><option value="">{uiText("Select warehouse")}</option>{warehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</Select></label>
     {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
     {deleteError && <p role="alert" className="text-destructive">{uiText(deleteError)}</p>}
+    {expiryRead.scope === scope && expiryRead.error && <p role="alert" className="text-destructive">{uiText("Expiry unavailable — reload to check lots.", "Expiry load nahi hui — lots check karne ke liye reload karein.")} {uiText(expiryRead.error)}</p>}
     {warehouseId && allowed && <>
       {loaded === scope && !!balances.length && <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Qty on hand")}</TableHead><TableHead>{uiText("Min / Max")}</TableHead><TableHead>{uiText("Next expiry")}</TableHead><TableHead>{uiText("Flags")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
         {balances.map(row => { const material = materials.find(m => m.id === row.rawMaterialId); const expiry = nextExpiry[row.rawMaterialId]; return <TableRow key={row.rawMaterialId}>
           <TableCell>{material?.name ?? row.rawMaterialId}</TableCell>
           <TableCell>{row.qtyOnHand} {material?.unit}</TableCell>
           <TableCell>{row.minStockLevel} / {row.maxStockLevel} {material?.unit}</TableCell>
-          <TableCell>{!expiry ? <span className="text-muted-foreground">{uiText("No batch yet")}</span> : expiry.date ? expiry.date.slice(0, 10) : <Badge variant="warning">{uiText("Unknown (HELD)")}</Badge>}</TableCell>
+          <TableCell>{expiryRead.scope !== scope ? <span className="text-muted-foreground">{uiText("Loading expiry…", "Expiry load ho rahi hai…")}</span> : expiryRead.error ? <span className="text-destructive">{uiText("Expiry unavailable", "Expiry uplabdh nahi hai")}</span> : !expiry ? <span className="text-muted-foreground">{uiText("No batch yet")}</span> : expiry.date ? expiry.date.slice(0, 10) : <Badge variant="warning">{uiText("Unknown (HELD)")}</Badge>}</TableCell>
           <TableCell className="flex flex-wrap gap-1">{Number(row.qtyOnHand) < Number(row.minStockLevel) && <Badge variant="destructive">{uiText("Low stock")}</Badge>}{Number(row.maxStockLevel) > 0 && Number(row.qtyOnHand) > Number(row.maxStockLevel) && <Badge variant="warning">{uiText("Overstock")}</Badge>}</TableCell>
           <TableCell><Button size="sm" variant="outline" onClick={() => { setEditTarget(row); setEditMin(row.minStockLevel); setEditMax(row.maxStockLevel); setError(""); }}>{uiText("Edit Min/Max")}</Button></TableCell>
         </TableRow>; })}

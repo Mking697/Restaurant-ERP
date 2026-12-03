@@ -3,9 +3,10 @@ import { db } from "@/db/client";
 import { stockBatches, inventoryStock } from "@/db/schema/inventory";
 import { warehouseStock } from "@/db/schema/warehouse-stock";
 import { rawMaterials } from "@/db/schema/menu";
+import { warehouses } from "@/db/schema/warehouses";
 import { requireIdentity } from "@/lib/server/auth";
 import { api, json } from "@/lib/server/http";
-import { assertModule, assertOwner, branchScope, HttpError } from "@/lib/server/permissions";
+import { assertAnyWarehouseManagerRole, assertModule, assertOwner, assertWarehouseManagerAccess, branchScope, HttpError } from "@/lib/server/permissions";
 import { readBusinessPolicy } from "@/lib/server/business-policy";
 import { businessDateString } from "@/lib/server/business-calendar";
 import { batchDisposition } from "@/lib/server/batch-policy";
@@ -14,9 +15,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // GAP-006: lot detail + expiry exception view, plus aggregate/lot
-// reconciliation. branchId and warehouseId are mutually exclusive — a
-// CENTRAL warehouse's lots are Owner-only (branch lots stay INVENTORY-
-// module-gated like every other branch inventory read).
+// reconciliation. Warehouse managers can read only their own warehouse TYPE;
+// verification/reconciliation writes remain Owner-only. Branch reads retain
+// their INVENTORY grant and branch isolation.
 export async function GET(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
@@ -26,12 +27,17 @@ export async function GET(request: Request) {
     if (branchParam && warehouseParam) throw new HttpError(400, "Supply branchId or warehouseId, not both");
     const rawMaterialId = url.searchParams.get("rawMaterialId");
 
+    assertModule(actor, "INVENTORY");
     let scope: { branchId?: string; warehouseId?: string };
     if (warehouseParam) {
-      assertOwner(actor);
+      assertAnyWarehouseManagerRole(actor);
+      const [warehouse] = await db.select({ type: warehouses.type }).from(warehouses).where(eq(warehouses.id, warehouseParam)).limit(1);
+      if (!warehouse) throw new HttpError(404, "Warehouse not found");
+      if (warehouse.type === "CENTRAL" || warehouse.type === "BASE_KITCHEN") assertWarehouseManagerAccess(actor, warehouse.type);
+      else assertOwner(actor);
       scope = { warehouseId: warehouseParam };
     } else {
-      assertModule(actor, "INVENTORY");
+      if (actor.role === "CENTRAL_STORE_MGR" || actor.role === "BASE_KITCHEN_MGR") throw new HttpError(403, "Select your own warehouse to view RAW batches");
       const branchScoped = branchScope(actor, branchParam);
       scope = branchScoped ? { branchId: branchScoped } : {};
     }

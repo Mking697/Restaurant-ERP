@@ -10,9 +10,9 @@ import { Select } from "@/components/ui/select";
 
 interface PreparedStatus { id: string; menuItemId: string; menuItemName: string; outputUnit: string; qtyOnHand: string; minStockLevel: string; maxStockLevel: string; breach: "LOW" | "HIGH" | "OK" | "UNCONFIGURED"; }
 
-// GAP-012 — prepared-stock (Semi-FG) min/max par levels. SCOPED THIS PASS
-// to threshold-based low/high alerting only (no expiry tracking — that is
-// explicitly deferred, see src/lib/server/prepared-stock-thresholds.ts).
+// GAP-012 — prepared-stock (Semi-FG) min/max par levels. This panel handles
+// threshold alerts; dated lots and usable/HELD stock are shown separately
+// in Prepared lots, expiry & reconciliation.
 // MENU_BOM-authorized (same module gate as raw-material par levels), not
 // Owner-exclusive. The threshold belongs to the item's shared stock
 // balance — it cannot be split "only Actual Cutting's share" since the
@@ -49,7 +49,7 @@ export function PreparedStockThresholdsPanel({ branchId, items }: { branchId: st
 
   return <section className="space-y-4 rounded-xl border bg-card p-4 sm:p-5">
     <div><h3 className="font-semibold">{uiText("Prepared-stock min/max par levels", "Prepared-stock min/max par levels")}</h3>
-      <p className="mt-1 text-xs text-muted-foreground">{uiText("Threshold alerting only this pass — expiry/near-expiry tracking for prepared stock is a separate future gap.", "Sirf threshold alerting is pass mein \u2014 prepared stock ki expiry tracking alag future gap hai.")}</p></div>
+      <p className="mt-1 text-xs text-muted-foreground">{uiText("Set min/max stock alerts here. For batch expiry and usable/HELD stock, see Prepared lots, expiry & reconciliation.", "Yahan min/max stock alerts set karein. Batch expiry aur usable/HELD stock ke liye Prepared lots, expiry & reconciliation panel dekhein.")}</p></div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}{message && <p role="status" className="text-sm">{message}</p>}
 
     <form onSubmit={submit}><fieldset disabled={busy} className="flex flex-wrap items-end gap-2">

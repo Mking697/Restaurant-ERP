@@ -85,9 +85,9 @@ export function BatchPanel({ branchId, warehouseId, refreshToken = 0 }: { branch
   return <section className="my-6 space-y-3" aria-label={uiText("Expiry batches and exceptions")}>
     <h2 className="font-semibold">{uiText("Expiry batches and exceptions")}</h2>
     <p className="text-sm">{uiText("HELD / unknown-expiry and expired stock cannot be consumed or dispatched. No expiry date never means infinite shelf life. Dispatch uses FEFO and preserves original lots.")}</p>
-    <p className="text-sm">{uiText("Near-expiry warning days")}: {visible?.policy.nearExpiryWarningDays ?? uiText("Disabled — Owner has not configured a warning")}</p>
+    <p className="text-sm">{uiText("Near-expiry warning days")}: {visible ? visible.policy.nearExpiryWarningDays ?? uiText("Disabled — Owner has not configured a warning") : uiText(error ? "Expiry policy unavailable" : "Loading expiry policy…")}</p>
     {error && <p role="alert">{uiText(error)}</p>}
-    {!visible ? <p>{uiText("Loading batches…")}</p> : <>
+    {!visible ? <p>{uiText(error ? "Batches unavailable — reload to retry." : "Loading batches…")}</p> : <>
       {visible.batches.map(batch => <article key={batch.id} className="rounded border p-3">
         <p>{batch.name} — {batch.batchNo || uiText("Unknown reference")} — {batch.qtyRemaining} {batch.unit}</p>
         <p>{uiText("Original expiry")}: {batch.expiryDate?.slice(0, 10) ?? (batch.expiryStatus === "NON_EXPIRING" ? uiText("Verified non-expiring") : uiText("Unknown"))} · {uiText(batch.held ? "HELD" : batch.expired ? "EXPIRED" : batch.nearExpiry ? "NEAR EXPIRY" : "Eligible")}</p>
