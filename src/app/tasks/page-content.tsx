@@ -12,9 +12,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { hasCurrentModule, requestJson, useCurrentUser } from "@/lib/current-user";
 import { useBranches, useSelectedBranchId } from "@/lib/current-branch";
 import { useTranslation } from "@/lib/i18n";
-import { Plus, Repeat, UserCheck, Paperclip, CheckCircle2 } from "lucide-react";
+import { Plus, Repeat, UserCheck, Paperclip, CheckCircle2, ClipboardList, CheckSquare, Clock } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import {
   ActionState, DataTable, Field, inputClass, LoadState, Panel, post, query, useAction, useResource,
 } from "../workforce/live-ui";
@@ -29,15 +31,16 @@ const FREQUENCIES = [
   { code: "YEARLY", label: "Yearly" },
 ] as const;
 const PRIORITIES = ["HIGH", "MEDIUM", "LOW"] as const;
-// Plain hand-rolled pills — this page's dedicated test harness
-// (tasks-assignees-ui.test.cjs) mocks only a fixed, exact set of
-// lucide-react/ui imports; adding Badge or a new icon there would throw
-// "Unexpected dependency" before render. Tailwind classes only, no new imports.
-const RECURRING_STATUS_CLASS: Record<string, string> = { Active: "bg-success/15 text-success", Paused: "bg-muted text-muted-foreground" };
-const INSTANCE_STATUS_CLASS: Record<string, string> = { PENDING: "bg-muted text-muted-foreground", IN_PROGRESS: "bg-info/15 text-info", DONE: "bg-success/15 text-success", OVERDUE: "bg-destructive/15 text-destructive", ESCALATED: "bg-destructive/20 text-destructive", SKIPPED: "bg-warning/15 text-warning" };
-const PRIORITY_CLASS: Record<string, string> = { HIGH: "bg-destructive/15 text-destructive", MEDIUM: "bg-warning/15 text-warning", LOW: "bg-muted text-muted-foreground" };
-function statusPill(label: string, cls?: string) {
-  return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${cls ?? "bg-muted text-muted-foreground"}`}>{label}</span>;
+// This page's dedicated test harness (tasks-assignees-ui.test.cjs) hand-mocks
+// a fixed set of lucide-react/ui imports. Badge, Card and the extra icons
+// used below were added to that harness's whitelist alongside this change —
+// see the matching entries near the top of that test file.
+type BadgeVariant = "default" | "secondary" | "success" | "warning" | "destructive" | "info" | "outline";
+const RECURRING_STATUS_VARIANT: Record<string, BadgeVariant> = { Active: "success", Paused: "secondary" };
+const INSTANCE_STATUS_VARIANT: Record<string, BadgeVariant> = { PENDING: "secondary", IN_PROGRESS: "info", DONE: "success", OVERDUE: "destructive", ESCALATED: "destructive", SKIPPED: "warning" };
+const PRIORITY_VARIANT: Record<string, BadgeVariant> = { HIGH: "destructive", MEDIUM: "warning", LOW: "secondary" };
+function statusPill(label: string, variant?: BadgeVariant) {
+  return <Badge variant={variant ?? "secondary"}>{label}</Badge>;
 }
 
 interface RecurringRow {
@@ -120,9 +123,11 @@ function RecurringPanel({ branchId, canManage, branches }: { branchId: string; c
       await resource.reload();
     }, t("Recurring checklist saved.", "Recurring checklist save hui."))) { setEntry(blank()); setOpen(false); }
   }
-  return <div className="space-y-4">
-    <div className="flex items-center justify-between gap-2">
-      <h2 className="font-semibold">{t("Recurring task / checklist definitions", "Recurring task / checklist definitions")}</h2>
+  return <Card className="gap-4 py-5">
+    <CardHeader className="flex-row items-center justify-between gap-2 px-5">
+      <CardTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
+        <ClipboardList className="size-4 text-primary" /> {t("Recurring task / checklist definitions", "Recurring task / checklist definitions")}
+      </CardTitle>
       <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (v) setEntry(blank()); }}>
         <DialogTrigger asChild><Button variant="outline" size="sm"><Repeat /> {t("New Recurring / Checklist", "Naya Recurring / Checklist")}</Button></DialogTrigger>
         <DialogContent>
@@ -144,18 +149,20 @@ function RecurringPanel({ branchId, canManage, branches }: { branchId: string; c
           <ActionState action={action} />
         </DialogContent>
       </Dialog>
-    </div>
+    </CardHeader>
+    <CardContent className="space-y-4 px-5">
     <LoadState {...resource} empty={!resource.data?.recurring.length} />
     {resource.data && <DataTable headers={[t("Task", "Task"), t("Branch", "Branch"), t("Doer", "Doer"), t("Frequency", "Frequency"), t("Shift time", "Shift time"), t("Status", "Status"), ""]}>
       {resource.data.recurring.map((r) => <tr key={r.id}>
         <td className="font-medium">{r.title}</td><td>{r.branchName}</td>
         <td><span className="inline-flex items-center gap-1"><UserCheck className="size-3.5 text-muted-foreground" /> {r.assignedToName}</span></td>
         <td>{t(FREQUENCIES.find((f) => f.code === r.frequency)?.label ?? r.frequency)}</td><td>{r.shiftTime}</td>
-        <td>{statusPill(r.status, RECURRING_STATUS_CLASS[r.status])}</td>
+        <td>{statusPill(r.status, RECURRING_STATUS_VARIANT[r.status])}</td>
         <td><Button variant="outline" size="sm" disabled={action.busy} onClick={() => void action.run(async () => { await post(`/api/tasks/recurring/${encodeURIComponent(r.id)}`, { status: r.status === "Active" ? "Paused" : "Active" }, "PATCH"); await resource.reload(); }, t("Status updated.", "Status update hua."))}>{r.status === "Active" ? t("Pause", "Pause karo") : t("Resume", "Resume karo")}</Button></td>
       </tr>)}
     </DataTable>}
-  </div>;
+    </CardContent>
+  </Card>;
 }
 
 function captureLocation(): Promise<{ lat: number; lng: number } | null> {
@@ -234,9 +241,11 @@ function DelegationPanel({ branchId, canManage, branches }: { branchId: string; 
       await resource.reload();
     }, t("Marked Done.", "Done mark hua."))) { setDoneTask(null); setDonePhoto(null); setGeoStatus("idle"); setGeoCoords(null); }
   }
-  return <div className="space-y-4">
-    <div className="flex items-center justify-between gap-2">
-      <h2 className="font-semibold">{t("One-time delegated tasks", "One-time delegated tasks")}</h2>
+  return <Card className="gap-4 py-5">
+    <CardHeader className="flex-row items-center justify-between gap-2 px-5">
+      <CardTitle className="flex items-center gap-2 text-base font-semibold text-foreground">
+        <CheckSquare className="size-4 text-primary" /> {t("One-time delegated tasks", "One-time delegated tasks")}
+      </CardTitle>
       {canManage && <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (v) setEntry(blank()); }}>
         <DialogTrigger asChild><Button size="sm"><Plus /> {t("Delegate Task", "Task Delegate Karo")}</Button></DialogTrigger>
         <DialogContent>
@@ -256,23 +265,25 @@ function DelegationPanel({ branchId, canManage, branches }: { branchId: string; 
           <ActionState action={action} />
         </DialogContent>
       </Dialog>}
-    </div>
+    </CardHeader>
+    <CardContent className="space-y-4 px-5">
     <LoadState {...resource} empty={!resource.data?.instances.length} />
     {resource.data && <DataTable headers={[t("Task", "Task"), t("Branch", "Branch"), t("Doer", "Doer"), t("Priority", "Priority"), t("Due", "Due"), t("Evidence", "Evidence"), t("Status", "Status"), ""]}>
       {resource.data.instances.map((i) => <tr key={i.id}>
         <td className="font-medium">{i.title}</td><td>{i.branchName}</td>
         <td><span className="inline-flex items-center gap-1"><UserCheck className="size-3.5 text-muted-foreground" /> {i.assignedToName}</span></td>
-        <td>{i.priority ? statusPill(i.priority, PRIORITY_CLASS[i.priority]) : "—"}</td><td className="whitespace-nowrap text-sm text-muted-foreground">{new Date(i.dueAt).toLocaleString()}</td>
+        <td>{i.priority ? statusPill(i.priority, PRIORITY_VARIANT[i.priority]) : "—"}</td><td className="whitespace-nowrap text-sm text-muted-foreground"><span className="inline-flex items-center gap-1"><Clock className="size-3.5" /> {new Date(i.dueAt).toLocaleString()}</span></td>
         <td>{!i.attachmentUrl ? <span className="text-xs text-muted-foreground">—</span>
           : i.attachmentUrl.startsWith("evidence/") || /^https:\/\/[^/]+\.private\.blob\.vercel-storage\.com\//i.test(i.attachmentUrl)
             ? <ViewEvidenceButton instanceId={i.id} />
             // Older completions stored arbitrary text/URL references, not task_proofs.
             // Keep them visible as inert text; never send them to the upload-only reader.
             : <span className="break-all text-xs text-muted-foreground">{i.attachmentUrl}</span>}</td>
-        <td>{statusPill(i.status.replace(/_/g, " "), INSTANCE_STATUS_CLASS[i.status])}</td>
+        <td>{statusPill(i.status.replace(/_/g, " "), INSTANCE_STATUS_VARIANT[i.status])}</td>
         <td>{i.status !== "DONE" && <Button variant="outline" size="sm" onClick={() => { setDoneTask(i); setDonePhoto(null); setGeoStatus("idle"); setGeoCoords(null); }}>{t("Mark Done", "Done karo")}</Button>}</td>
       </tr>)}
     </DataTable>}
+    </CardContent>
     <Dialog open={!!doneTask} onOpenChange={(open) => !open && setDoneTask(null)}>
       <DialogContent>
         <DialogHeader><DialogTitle>{t("Mark Done — ", "Done karo — ")}{doneTask?.title}</DialogTitle>
@@ -296,5 +307,5 @@ function DelegationPanel({ branchId, canManage, branches }: { branchId: string; 
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  </div>;
+  </Card>;
 }

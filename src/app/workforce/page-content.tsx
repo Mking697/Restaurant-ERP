@@ -8,7 +8,9 @@ import { useBranches, useSelectedBranchId } from "@/lib/current-branch";
 import { useTranslation } from "@/lib/i18n";
 import { PendingWorkWidget } from "@/components/pending-work-widget";
 import { Select } from "@/components/ui/select";
-import { Field, Panel } from "./live-ui";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Building2, Users, Clock, CalendarCheck, Wallet } from "lucide-react";
+import { Field } from "./live-ui";
 import EmployeesPanel from "./employees-panel";
 import AttendancePanel from "./attendance-panel";
 import LeavesPanel from "./leaves-panel";
@@ -28,10 +30,13 @@ function WorkforceScope({ selected }: {selected:string}) {
   return <><PageHeader title={t("Workforce", "Staff aur payroll")} description={t("Branch employees, daily attendance, approved leave and monthly payroll records. No automatic holidays or bank transfers.", "Branch employees, roz ki attendance, approved leave aur monthly payroll records. Automatic chhutti ya bank transfer nahi.")} />
     {error && <p role="alert" className="mb-3 text-destructive">{error}</p>}
     {!payroll && !attendance && !leaves ? <p role="alert">{t("Workforce permission is required.", "Workforce permission chahiye.")}</p> : <>
-      <div className="mb-4 max-w-sm rounded-lg border border-primary/20 bg-primary/5 p-3"><Field label={t("Branch", "Branch")}><Select disabled={actor.role !== "SUPER_ADMIN" || selected !== "all"} value={branchId === "__no_branch__" ? "" : branchId} onChange={e => setChoice(e.target.value)}><option value="">{t("Select one branch", "Ek branch chuno")}</option>{branches.map(b => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</Select></Field></div>
+      <div className="mb-4 flex max-w-sm items-start gap-3 rounded-xl border border-primary/20 bg-gradient-to-br from-primary/10 via-primary/5 to-transparent p-3.5 shadow-xs">
+        <div aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary"><Building2 className="h-4.5 w-4.5" /></div>
+        <div className="min-w-0 flex-1"><Field label={t("Branch", "Branch")}><Select disabled={actor.role !== "SUPER_ADMIN" || selected !== "all"} value={branchId === "__no_branch__" ? "" : branchId} onChange={e => setChoice(e.target.value)}><option value="">{t("Select one branch", "Ek branch chuno")}</option>{branches.map(b => <option key={b.id} value={b.id}>{b.code} — {b.name}</option>)}</Select></Field></div>
+      </div>
       <PendingWorkWidget />
-      <Tabs key={branchId} defaultValue={defaultTab}><TabsList>{payroll && <TabsTrigger value="employees">{t("Employees", "Employees")}</TabsTrigger>}{attendance && <TabsTrigger value="attendance">{t("Daily attendance", "Roz ki attendance")}</TabsTrigger>}{leaves && <TabsTrigger value="leaves">{t("Leave requests", "Chhutti requests")}</TabsTrigger>}{payroll && <TabsTrigger value="payroll">{t("Payroll", "Payroll")}</TabsTrigger>}</TabsList>
-        {branchId && branchId !== "__no_branch__" ? <>{payroll && <TabsContent value="employees"><EmployeesPanel branchId={branchId} /></TabsContent>}{attendance && <TabsContent value="attendance"><AttendancePanel branchId={branchId} /></TabsContent>}{leaves && <TabsContent value="leaves"><LeavesPanel branchId={branchId} /></TabsContent>}{payroll && <TabsContent value="payroll"><PayrollPanel branchId={branchId} /></TabsContent>}</> : <Panel>{t("Select a branch to load its records.", "Records load karne ke liye ek branch chuno.")}</Panel>}
+      <Tabs key={branchId} defaultValue={defaultTab}><TabsList>{payroll && <TabsTrigger className="gap-1.5" value="employees">{t("Employees", "Employees")}<Users className="h-3.5 w-3.5" aria-hidden="true" /></TabsTrigger>}{attendance && <TabsTrigger className="gap-1.5" value="attendance">{t("Daily attendance", "Roz ki attendance")}<Clock className="h-3.5 w-3.5" aria-hidden="true" /></TabsTrigger>}{leaves && <TabsTrigger className="gap-1.5" value="leaves">{t("Leave requests", "Chhutti requests")}<CalendarCheck className="h-3.5 w-3.5" aria-hidden="true" /></TabsTrigger>}{payroll && <TabsTrigger className="gap-1.5" value="payroll">{t("Payroll", "Payroll")}<Wallet className="h-3.5 w-3.5" aria-hidden="true" /></TabsTrigger>}</TabsList>
+        {branchId && branchId !== "__no_branch__" ? <>{payroll && <TabsContent value="employees"><EmployeesPanel branchId={branchId} /></TabsContent>}{attendance && <TabsContent value="attendance"><AttendancePanel branchId={branchId} /></TabsContent>}{leaves && <TabsContent value="leaves"><LeavesPanel branchId={branchId} /></TabsContent>}{payroll && <TabsContent value="payroll"><PayrollPanel branchId={branchId} /></TabsContent>}</> : <EmptyState icon={Building2} title={t("Select a branch to load its records.", "Records load karne ke liye ek branch chuno.")} />}
       </Tabs>
     </>}
   </>;
