@@ -3,7 +3,7 @@ import { db } from "@/db/client";
 import { adHocDispatchRequests } from "@/db/schema/warehouses";
 import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json, numeric, string } from "@/lib/server/http";
-import { assertModule, branchScope } from "@/lib/server/permissions";
+import { assertModule, assertAnyWarehouseManagerRole, branchScope } from "@/lib/server/permissions";
 import { createAdHocDispatchRequest } from "@/lib/server/ad-hoc-dispatch";
 
 export const runtime = "nodejs";
@@ -36,6 +36,13 @@ export async function POST(request: Request) {
   return api(async () => {
     const result = await mutate(request, async (tx, actor) => {
       assertModule(actor, "INVENTORY");
+      // Dec 2026 security-audit fix (CRITICAL): this is the Warehouse side's
+      // own proposal ("I want to send this branch X qty of Y") — it must be
+      // restricted to a warehouse manager (or Owner), same as the dispatch
+      // it ultimately authorizes (see stock-transfers/route.ts). Previously
+      // any INVENTORY-module holder, including a plain Branch Manager,
+      // could originate one for an arbitrary branch.
+      assertAnyWarehouseManagerRole(actor);
       const input = await body(request);
       const branchId = string(input.branchId, "branchId");
       const rawMaterialId = string(input.rawMaterialId, "rawMaterialId");

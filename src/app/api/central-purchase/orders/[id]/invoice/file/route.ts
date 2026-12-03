@@ -1,7 +1,7 @@
 import { requireIdentity } from "@/lib/server/auth";
 import { api } from "@/lib/server/http";
 import { assertModule, assertAnyWarehouseManagerRole, HttpError } from "@/lib/server/permissions";
-import { readCentralPoInvoice } from "@/lib/server/central-purchase";
+import { assertCentralPoWarehouseAccess, readCentralPoInvoice } from "@/lib/server/central-purchase";
 import { db } from "@/db/client";
 import { contentTypeFromExt, readPrivateFile } from "@/lib/server/local-storage";
 
@@ -17,6 +17,10 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const actor = await requireIdentity(request);
     assertAnyWarehouseManagerRole(actor);
     assertModule(actor, "PURCHASE_ORDER");
+    // Dec 2026 security-audit fix (HIGH): see assertCentralPoWarehouseAccess
+    // — without this, the actual invoice file bytes of another warehouse
+    // type were downloadable by id.
+    await assertCentralPoWarehouseAccess(db, actor, id);
     const result = await readCentralPoInvoice(db, id);
     if (!result.invoice?.blobPathname) throw new HttpError(404, "No invoice document uploaded for this purchase order");
     const buffer = await readPrivateFile(result.invoice.blobPathname);

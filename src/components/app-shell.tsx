@@ -4,7 +4,7 @@ import { RestaurantBrand } from "@/components/branding-provider";
 import Link from "next/link";
 import { PreferencesControls } from "@/components/preferences-controls";
 import { useTranslation } from "@/lib/i18n";
-import { LayoutDashboard, FileBarChart, Trophy, ListChecks, Boxes, ShoppingCart, CreditCard, Wallet, Landmark, Users, Building2, MessageCircle, BookOpenCheck, ChefHat, Warehouse as WarehouseIcon, Menu, Clock, SlidersHorizontal, KeyRound, ClipboardList, Download, Gift, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, FileBarChart, Trophy, ListChecks, Boxes, ShoppingCart, CreditCard, Wallet, Landmark, Users, Building2, MessageCircle, BookOpenCheck, ChefHat, Warehouse as WarehouseIcon, Menu, Clock, SlidersHorizontal, KeyRound, ClipboardList, Download, Gift, ChevronsLeft, ChevronsRight, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { NAV_ITEMS } from "@/lib/nav";
@@ -12,6 +12,7 @@ import { Sheet, SheetContent, SheetCloseButton } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { clearCurrentUser, hasCurrentModule, refreshCurrentUser, requestJson, useCurrentUser, type CurrentUser } from "@/lib/current-user";
 import { useBranches, useSelectedBranchId, setSelectedBranchId } from "@/lib/current-branch";
+import { usePreferences } from "@/lib/preferences";
 const ICONS: Record<string, LucideIcon> = { LayoutDashboard, FileBarChart, Trophy, ListChecks, Boxes, ShoppingCart, CreditCard, Wallet, Landmark, Users, Building2, MessageCircle, BookOpenCheck, ChefHat, WarehouseIcon, Clock, SlidersHorizontal, ClipboardList, Download, Gift };
 export function canNavigate(user: CurrentUser, href: string, module: string) {
   if (!user.ready || !user.authenticated) return false;
@@ -38,16 +39,18 @@ const NAV_HINGLISH: Record<string, string> = {
   "/workforce": "Staff, Attendance aur Salary", "/pos": "POS / Cashier", "/kitchen": "Kitchen / Bar Queue", "/waiter": "Waiter — Order Lo", "/cash-drop": "Blind Cash Jama", "/accounts": "Hisaab",
   "/admin/settings/restaurant": "Restaurant ki Settings", "/admin/users": "Users aur Permissions", "/admin/branches": "Branches", "/admin/settings/whatsapp": "WhatsApp Settings", "/admin/settings/business-policy": "Business Policy Settings", "/guide": "Guide Book", "/app-downloads": "App Downloads",
 };
-function NavList({ user, activeHref, onNavigate }: { user: CurrentUser; activeHref?: string; onNavigate?: () => void }) {
+function NavList({ user, activeHref, onNavigate, collapsed }: { user: CurrentUser; activeHref?: string; onNavigate?: () => void; collapsed?: boolean }) {
   const { t } = useTranslation();
   const items = [...NAV_ITEMS.filter(item => canNavigate(user, item.href, item.module)), { href: "/app-downloads", label: "App Downloads", icon: "Download" }, { href: "/guide", label: "Guide Book", icon: "BookOpenCheck" }];
   return <nav className="flex-1 space-y-1 overflow-y-auto p-2">{items.map(item => {
     const Icon = ICONS[item.icon];
     const active = activeHref === item.href;
-    return <Link key={item.href} href={item.href} prefetch={false} onClick={onNavigate} className={cn(
+    const label = t(item.label, NAV_HINGLISH[item.href]);
+    return <Link key={item.href} href={item.href} prefetch={false} onClick={onNavigate} title={collapsed ? label : undefined} className={cn(
       "flex items-center gap-2 rounded-md border-l-4 px-3 py-2.5 text-sm font-medium transition-colors",
+      collapsed && "justify-center px-2",
       active ? "border-l-primary bg-sidebar-active text-foreground font-semibold shadow-sm" : "border-l-transparent text-sidebar-foreground/75 hover:border-l-primary/50 hover:bg-sidebar-active/70 hover:text-foreground"
-    )}><Icon className={cn("size-4 shrink-0", active ? "text-primary" : "text-muted-foreground")} />{t(item.label, NAV_HINGLISH[item.href])}</Link>;
+    )}><Icon className={cn("size-4 shrink-0", active ? "text-primary" : "text-muted-foreground")} />{collapsed ? <span className="sr-only">{label}</span> : label}</Link>;
   })}</nav>;
 }
 export function AppShell({ children, activeHref }: { children: React.ReactNode; activeHref?: string }) {
@@ -59,6 +62,7 @@ export function AppShell({ children, activeHref }: { children: React.ReactNode; 
   const [mobileOpen, setMobileOpen] = React.useState(false);
   const [error, setError] = React.useState("");
   const [loggingOut, setLoggingOut] = React.useState(false);
+  const { sidebarCollapsed, setPreferences } = usePreferences();
   React.useEffect(() => {
     // Login handles first-owner setup; do not block on a second setup fetch.
     if (user.ready && !user.authenticated && !user.error) router.replace("/login");
@@ -78,9 +82,18 @@ export function AppShell({ children, activeHref }: { children: React.ReactNode; 
   </main>;
   const owner = user.role === "SUPER_ADMIN";
   return <div className="flex min-h-screen">
-    <aside className="hidden w-64 flex-col border-r bg-sidebar text-sidebar-foreground md:flex">
-      <div className="flex h-14 items-center border-b px-4" style={{ background: "linear-gradient(135deg, color-mix(in oklch, var(--header-accent-from), transparent 70%), color-mix(in oklch, var(--header-accent-to), transparent 82%))" }}><Logo /></div>
-      <NavList user={user} activeHref={activeHref} />
+    <aside className={cn("hidden flex-col border-r bg-sidebar text-sidebar-foreground transition-[width] duration-150 md:flex", sidebarCollapsed ? "w-16" : "w-64")}>
+      <div className="flex h-14 items-center justify-between border-b px-2" style={{ background: "linear-gradient(135deg, color-mix(in oklch, var(--header-accent-from), transparent 70%), color-mix(in oklch, var(--header-accent-to), transparent 82%))" }}>
+        {!sidebarCollapsed && <div className="min-w-0 pl-2"><Logo /></div>}
+        <button
+          type="button"
+          onClick={() => setPreferences({ sidebarCollapsed: !sidebarCollapsed })}
+          aria-label={sidebarCollapsed ? t("Expand sidebar", "Sidebar bada karein") : t("Collapse sidebar", "Sidebar chhota karein")}
+          title={sidebarCollapsed ? t("Expand sidebar", "Sidebar bada karein") : t("Collapse sidebar", "Sidebar chhota karein")}
+          className={cn("flex size-8 shrink-0 items-center justify-center rounded-md text-sidebar-foreground/75 transition-colors hover:bg-sidebar-active/70 hover:text-foreground", sidebarCollapsed && "mx-auto")}
+        >{sidebarCollapsed ? <ChevronsRight className="size-4" /> : <ChevronsLeft className="size-4" />}</button>
+      </div>
+      <NavList user={user} activeHref={activeHref} collapsed={sidebarCollapsed} />
     </aside>
     <Sheet open={mobileOpen} onOpenChange={setMobileOpen}><SheetContent><div className="flex h-14 items-center justify-between border-b px-4"><Logo /><SheetCloseButton /></div><NavList user={user} activeHref={activeHref} onNavigate={() => setMobileOpen(false)} /></SheetContent></Sheet>
     <div className="flex min-w-0 flex-1 flex-col">

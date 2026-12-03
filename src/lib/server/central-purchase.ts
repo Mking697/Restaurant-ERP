@@ -258,6 +258,21 @@ export async function readCentralPoInvoice(tx: Executor, poId: string) {
   return { invoice, match: match ?? null };
 }
 
+// Dec 2026 security-audit fix (HIGH): a shared, reusable per-PO scope guard
+// for GET routes keyed off orders/[id] — resolves the PO's own warehouse and
+// asserts the actor manages THAT warehouse (or is Owner). Without this,
+// assertAnyWarehouseManagerRole alone lets a CENTRAL_STORE_MGR read a Base
+// Kitchen PO's invoice/match/document just by knowing its id.
+export async function assertCentralPoWarehouseAccess(tx: Executor, actor: Identity, poId: string) {
+  const [po] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, poId)).limit(1);
+  if (!po) throw new HttpError(404, "Central purchase order not found");
+  if (actor.role !== "SUPER_ADMIN") {
+    const warehouse = await assertCentralWarehouse(tx, po.warehouseId);
+    assertWarehouseManagerAccess(actor, warehouse.type);
+  }
+  return po;
+}
+
 export async function approveCentralThreeWayPayment(tx: Executor, actor: Identity, poId: string) {
   assertModule(actor, "ACCOUNTS_EXPENSES");
   const [row] = await tx.select().from(centralThreeWayMatch).where(eq(centralThreeWayMatch.poId, poId)).limit(1);

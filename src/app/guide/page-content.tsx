@@ -7,9 +7,20 @@ import { PageHeader } from "@/components/page-header";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useCurrentUser } from "@/lib/current-user";
 import { GUIDE_MODULES, getGuideModules, CAT_LABEL, CAT_CLASS } from "@/lib/guide-content";
+import { NAV_ITEMS } from "@/lib/nav";
 import { useTranslation } from "@/lib/i18n";
 import { getGuideExample } from "@/lib/guide-examples";
 import { BookOpenCheck } from "lucide-react";
+
+// Guide Book cards follow the SAME order as the sidebar (src/lib/nav.ts) so
+// "what's this module" matches "where is it in the menu" — a chapter whose
+// route isn't a top-level nav item (e.g. a tab nested inside an existing
+// page) sorts after every matched one, in its original relative order.
+const NAV_ORDER: string[] = NAV_ITEMS.map((item) => item.href);
+function navRank(route: string) {
+  const index = NAV_ORDER.indexOf(route);
+  return index === -1 ? NAV_ORDER.length : index;
+}
 
 export default function GuideBookPage() {
   const uiText = useUiCopy();
@@ -17,7 +28,9 @@ export default function GuideBookPage() {
   const user = useCurrentUser();
   const [openKey, setOpenKey] = React.useState<number | null>(null);
 
-  const visible = getGuideModules(t).filter((m) => canNavigate(user, m.route, m.module));
+  const visible = getGuideModules(t)
+    .filter((m) => canNavigate(user, m.route, m.module))
+    .sort((a, b) => navRank(a.route) - navRank(b.route));
   const open = openKey !== null ? visible[openKey] : undefined;
   const walkthrough = open ? getGuideExample(open.exampleKey ?? open.route, language) : undefined;
   const hiddenCount = GUIDE_MODULES.length - visible.length;

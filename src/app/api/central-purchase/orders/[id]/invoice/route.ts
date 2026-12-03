@@ -2,7 +2,7 @@ import { HttpError } from "@/lib/server/permissions";
 import { api, json } from "@/lib/server/http";
 import { mutate, requireIdentity } from "@/lib/server/auth";
 import { assertModule, assertAnyWarehouseManagerRole } from "@/lib/server/permissions";
-import { createCentralVendorInvoice, readCentralPoInvoice } from "@/lib/server/central-purchase";
+import { assertCentralPoWarehouseAccess, createCentralVendorInvoice, readCentralPoInvoice } from "@/lib/server/central-purchase";
 import { db } from "@/db/client";
 import {
   deletePurchaseDocument, invoiceDocumentPathname, MAX_DOCUMENT_BYTES,
@@ -64,6 +64,9 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const actor = await requireIdentity(request);
     assertAnyWarehouseManagerRole(actor);
     assertModule(actor, "PURCHASE_ORDER");
+    // Dec 2026 security-audit fix (HIGH): see assertCentralPoWarehouseAccess
+    // — closes the cross-warehouse-type invoice/3-way-match disclosure.
+    await assertCentralPoWarehouseAccess(db, actor, id);
     const result = await readCentralPoInvoice(db, id);
     if (!result.invoice) return json(result);
     const url = result.invoice.blobPathname ? centralInvoiceFileUrl(id) : null;

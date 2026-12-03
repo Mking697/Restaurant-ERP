@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, or } from "drizzle-orm";
 import { branches } from "@/db/schema/platform";
 import { users } from "@/db/schema/auth";
 import {
@@ -81,8 +81,14 @@ export async function listAssignees(tx: Executor, actor: Identity, branchQuery: 
   return { branchId, assignees };
 }
 
-export function canManageTasks(actor: Identity) {
-  return hasModule(actor, "TASKS_RECURRING") || hasModule(actor, "TASKS_DELEGATION") || hasModule(actor, "CHECKLISTS");
+// A task-type-specific grant check: CHECKLISTS currently has no feature of
+// its own (see moduleAccess.ts comment) and must NOT imply visibility into
+// TASKS_DELEGATION/TASKS_RECURRING data — security audit finding, Dec 2026.
+// Holding TASKS_DELEGATION only ever sees ONE_TIME rows; TASKS_RECURRING
+// only ever sees RECURRING rows. An assignee always sees their own task
+// regardless of grants (handled separately by callers).
+export function canSeeTaskType(actor: Identity, type: "ONE_TIME" | "RECURRING") {
+  return hasModule(actor, type === "ONE_TIME" ? "TASKS_DELEGATION" : "TASKS_RECURRING");
 }
 export function assertCanComplete(actor: Identity, row: { assignedToId: string; type: string }) {
   if (row.assignedToId === actor.id) return;
@@ -248,12 +254,23 @@ export async function listInstances(tx: Executor, actor: Identity, branchQuery: 
   const branchId = optionalBranchId(actor, branchQuery);
   const type = typeQuery === null || typeQuery === undefined || typeQuery === "" ? undefined : enumField(typeQuery, "type", taskTypeEnum.enumValues);
   const status = statusQuery === null || statusQuery === undefined || statusQuery === "" ? undefined : enumField(statusQuery, "status", taskStatusEnum.enumValues);
-  const manage = canManageTasks(actor);
+  // Dec 2026 security-audit fix: visibility is now PER ROW TYPE, not a
+  // blanket "any one of the three task grants sees everything" OR — holding
+  // only TASKS_RECURRING (or CHECKLISTS, which has no feature of its own
+  // yet) must never expose ONE_TIME delegation rows, including their
+  // evidence photos/geolocation, and vice versa.
+  const typeVisibility = type
+    ? (canSeeTaskType(actor, type) ? undefined : eq(taskInstances.assignedToId, actor.id))
+    : or(
+        eq(taskInstances.assignedToId, actor.id),
+        canSeeTaskType(actor, "ONE_TIME") ? eq(taskInstances.type, "ONE_TIME") : undefined,
+        canSeeTaskType(actor, "RECURRING") ? eq(taskInstances.type, "RECURRING") : undefined,
+      );
   const condition = and(
     branchId ? eq(taskInstances.branchId, branchId) : undefined,
     type ? eq(taskInstances.type, type) : undefined,
     status ? eq(taskInstances.status, status) : undefined,
-    manage ? undefined : eq(taskInstances.assignedToId, actor.id),
+    typeVisibility,
   );
   const rows = await tx.select(instanceDtoColumns).from(taskInstances)
     .innerJoin(users, eq(users.id, taskInstances.assignedToId))
@@ -299,7 +316,7 @@ export async function loadInstanceForEvidence(tx: Executor, actor: Identity, id:
   if (mode === "write") {
     assertCanComplete(actor, row);
     if (row.status === "DONE") throw new HttpError(409, "Task already marked done; evidence cannot be changed after completion");
-  } else if (row.assignedToId !== actor.id && !canManageTasks(actor)) {
+  } else if (row.assignedToId !== actor.id && !canSeeTaskType(actor, row.type as "ONE_TIME" | "RECURRING")) {
     throw new HttpError(403, "Only the assignee or a grant holder may view this task's evidence");
   }
   return row;

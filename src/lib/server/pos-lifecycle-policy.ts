@@ -8,7 +8,14 @@ export function lifecycleCapabilities(actor: Pick<Identity, "role" | "moduleAcce
   // directly to POS_CASHIER in pos-orders.ts/pos-lifecycle.ts, independent
   // of this flag).
   const canCashier = owner || actor.moduleAccess.includes("POS_CASHIER") || actor.moduleAccess.includes("POS_WAITER");
-  return { canCashier, canPrepare: owner || actor.moduleAccess.includes("POS_KITCHEN"), canCancel: owner || (actor.role === "BRANCH_MANAGER" && canCashier) };
+  // Dec 2026 security-audit fix (HIGH): canCashier above is deliberately
+  // broad (POS_CASHIER OR POS_WAITER) because it is reused for the SERVE
+  // step, which a Waiter must be allowed to do. A financial billing
+  // authority — specifically voiding/cancelling an already-PAID order,
+  // which reverses money/stock/reward state — must require POS_CASHIER
+  // specifically; it must NEVER be satisfiable by a POS_WAITER-only grant.
+  const canBill = owner || actor.moduleAccess.includes("POS_CASHIER");
+  return { canCashier, canPrepare: owner || actor.moduleAccess.includes("POS_KITCHEN"), canCancel: owner || (actor.role === "BRANCH_MANAGER" && canBill) };
 }
 export function revisionGuard(current: number, expected: unknown) {
   if (!Number.isSafeInteger(expected) || Number(expected) < 1) throw new HttpError(400, "expectedRevision must be a positive integer");

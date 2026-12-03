@@ -4,9 +4,9 @@ import { useSyncExternalStore } from "react";
 
 export type Language = "en" | "hinglish";
 export type Theme = "amber" | "dark" | "blue" | "emerald";
-export type Preferences = Readonly<{ language: Language; theme: Theme }>;
+export type Preferences = Readonly<{ language: Language; theme: Theme; sidebarCollapsed: boolean }>;
 export const PREFERENCES_STORAGE_KEY = "restaurant-erp.preferences.v1";
-export const DEFAULT_PREFERENCES: Preferences = Object.freeze({ language: "en", theme: "amber" });
+export const DEFAULT_PREFERENCES: Preferences = Object.freeze({ language: "en", theme: "amber", sidebarCollapsed: false });
 let current: Preferences = DEFAULT_PREFERENCES;
 export const getServerSnapshot = (): Preferences => DEFAULT_PREFERENCES;
 export const getPreferences = (): Preferences => current;
@@ -26,6 +26,7 @@ function readSaved(): Preferences {
     return {
       language: isLanguage(value.language) ? value.language : "en",
       theme: isTheme(value.theme) ? value.theme : "amber",
+      sidebarCollapsed: typeof value.sidebarCollapsed === "boolean" ? value.sidebarCollapsed : false,
     };
   } catch {
     // A malformed value defaults safely; blocked storage keeps this tab usable.
@@ -42,7 +43,7 @@ function publish(next: Preferences) {
     root.classList.toggle("dark", next.theme === "dark");
     root.style.colorScheme = next.theme === "dark" ? "dark" : "light";
   }
-  if (next.language === current.language && next.theme === current.theme) return;
+  if (next.language === current.language && next.theme === current.theme && next.sidebarCollapsed === current.sidebarCollapsed) return;
   current = Object.freeze(next);
   listeners.forEach(listener => listener());
 }
@@ -77,6 +78,7 @@ export function setPreferences(update: Partial<Preferences>): void {
   const next: Preferences = {
     language: isLanguage(update.language) ? update.language : base.language,
     theme: isTheme(update.theme) ? update.theme : base.theme,
+    sidebarCollapsed: typeof update.sidebarCollapsed === "boolean" ? update.sidebarCollapsed : base.sidebarCollapsed,
   };
   try { window.localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(next)); }
   catch { /* Persistence is best-effort; still update the current tab. */ }

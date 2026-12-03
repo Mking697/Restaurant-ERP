@@ -5,7 +5,7 @@ import { users } from "@/db/schema/auth";
 import { vendors } from "@/db/schema/vendors";
 import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json, string } from "@/lib/server/http";
-import { assertModule, assertAnyWarehouseManagerRole, HttpError } from "@/lib/server/permissions";
+import { assertModule, assertAnyWarehouseManagerRole, assertWarehouseManagerAccess, HttpError } from "@/lib/server/permissions";
 import { allowedFields } from "@/lib/server/purchase";
 import { readBusinessPolicy } from "@/lib/server/business-policy";
 import { parseCentralLines, submitCentralPurchaseRequest } from "@/lib/server/central-purchase";
@@ -23,6 +23,16 @@ export async function GET(request: Request) {
     assertAnyWarehouseManagerRole(actor);
     assertModule(actor, "PURCHASE_ORDER");
     const warehouseId = new URL(request.url).searchParams.get("warehouseId");
+    // Dec 2026 security-audit fix (HIGH): assertAnyWarehouseManagerRole only
+    // confirms the actor manages SOME warehouse, not that it's THIS one — a
+    // CENTRAL_STORE_MGR could previously pass an arbitrary BASE_KITCHEN
+    // warehouseId (or omit it) and read the other kitchen's full purchase
+    // request/vendor/value history. Owner only is exempt (sees everything).
+    if (actor.role !== "SUPER_ADMIN") {
+      if (!warehouseId) throw new HttpError(400, "Select your own warehouse to view its purchase requests");
+      const warehouse = await assertCentralWarehouse(db, warehouseId);
+      assertWarehouseManagerAccess(actor, warehouse.type);
+    }
     const rows = await db
       .select({
         id: centralPurchaseRequests.id, warehouseId: centralPurchaseRequests.warehouseId,

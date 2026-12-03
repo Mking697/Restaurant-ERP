@@ -5,7 +5,8 @@ import { rawMaterials } from "@/db/schema/menu";
 import { users } from "@/db/schema/auth";
 import { requireIdentity } from "@/lib/server/auth";
 import { api, json } from "@/lib/server/http";
-import { assertModule, assertAnyWarehouseManagerRole } from "@/lib/server/permissions";
+import { assertModule, assertAnyWarehouseManagerRole, assertWarehouseManagerAccess, HttpError } from "@/lib/server/permissions";
+import { assertCentralWarehouse } from "@/lib/server/warehouse-stock";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,6 +25,14 @@ export async function GET(request: Request) {
     assertAnyWarehouseManagerRole(actor);
     assertModule(actor, "PURCHASE_ORDER");
     const warehouseId = new URL(request.url).searchParams.get("warehouseId");
+    // Dec 2026 security-audit fix (HIGH): see central-purchase/requests for
+    // the same cross-warehouse-type disclosure this closes (GRN quality
+    // result/note and received line qty were readable across warehouse types).
+    if (actor.role !== "SUPER_ADMIN") {
+      if (!warehouseId) throw new HttpError(400, "Select your own warehouse to view its GRNs");
+      const warehouse = await assertCentralWarehouse(db, warehouseId);
+      assertWarehouseManagerAccess(actor, warehouse.type);
+    }
     const rows = await db
       .select({
         id: centralGrns.id, poId: centralGrns.poId, warehouseId: centralGrns.warehouseId,

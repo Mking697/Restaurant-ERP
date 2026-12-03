@@ -44,11 +44,16 @@ test('optionalBranchId lets Owner see all branches but still scopes non-Owner re
   assert.throws(() => optionalBranchId(manager, 'branch-b'), { status: 403 });
 });
 
-test('canManageTasks requires any of the three task-module grants (Owner implicitly included elsewhere)', () => {
-  const { canManageTasks } = load();
-  assert.equal(canManageTasks(kitchen), false);
-  assert.equal(canManageTasks(manager), true);
-  assert.equal(canManageTasks({ ...kitchen, moduleAccess: ['CHECKLISTS'] }), true);
+test('canSeeTaskType grants are per task-type: CHECKLISTS implies neither (Dec 2026 security-audit fix)', () => {
+  const { canSeeTaskType } = load();
+  assert.equal(canSeeTaskType(kitchen, 'ONE_TIME'), false);
+  assert.equal(canSeeTaskType(kitchen, 'RECURRING'), false);
+  assert.equal(canSeeTaskType(manager, 'ONE_TIME'), true);
+  assert.equal(canSeeTaskType(manager, 'RECURRING'), true);
+  assert.equal(canSeeTaskType({ ...kitchen, moduleAccess: ['CHECKLISTS'] }, 'ONE_TIME'), false);
+  assert.equal(canSeeTaskType({ ...kitchen, moduleAccess: ['CHECKLISTS'] }, 'RECURRING'), false);
+  assert.equal(canSeeTaskType(otherBranchStaff, 'ONE_TIME'), true);
+  assert.equal(canSeeTaskType(otherBranchStaff, 'RECURRING'), false);
 });
 
 test('ONE_TIME delegated tasks REQUIRE a non-empty attachment to complete; RECURRING does not', () => {

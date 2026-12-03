@@ -9,7 +9,7 @@ import { posPayments } from "../../db/schema/pos-payments";
 import { posOrderReversals } from "../../db/schema/pos-order-reversals";
 import type { Executor } from "./auth";
 import { assertAllowedFields } from "./pos-order-policy";
-import { HttpError, type Identity } from "./permissions";
+import { HttpError, assertModule, type Identity } from "./permissions";
 import { lifecycleCapabilities } from "./pos-lifecycle-policy";
 import { decimal, directRequirements } from "./production-quantity";
 import { readStockRecipe, lockRecipeStock } from "./production";
@@ -44,6 +44,12 @@ function assertVoidAuthority(actor: Identity, order: { branchId: string; ownerOn
 }
 
 export async function readOrderReversal(tx: Executor, actor: Identity, orderId: string): Promise<OrderReversal | null> {
+  // Dec 2026 security-audit fix (MEDIUM): this read had no module check at
+  // all — any authenticated branch staff (e.g. KITCHEN_STAFF/ACCOUNTANT
+  // with zero POS grants) could read a voided order's refund liability,
+  // COGS-at-void and restocked/wasted line detail. Require the same
+  // billing-capable grant that can actually void an order.
+  assertModule(actor, "POS_CASHIER");
   const [order] = await tx.select({ branchId: posOrders.branchId, ownerOnly: posOrders.ownerOnly }).from(posOrders).where(eq(posOrders.id, orderId)).limit(1);
   if (!order || (order.ownerOnly && actor.role !== "SUPER_ADMIN")) throw new HttpError(404, "Order not found");
   if (actor.role !== "SUPER_ADMIN" && actor.branchId !== order.branchId) throw new HttpError(403, "Cannot read reversal outside your own branch");

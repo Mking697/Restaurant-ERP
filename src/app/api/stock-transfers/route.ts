@@ -6,7 +6,7 @@ import { rawMaterials } from "@/db/schema/menu";
 import { batchTransferAllocations } from "@/db/schema/batch-audit";
 import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json, numeric, string } from "@/lib/server/http";
-import { assertModule, branchScope, HttpError } from "@/lib/server/permissions";
+import { assertModule, assertWarehouseManagerAccess, branchScope, HttpError } from "@/lib/server/permissions";
 import { debitWarehouseStock } from "@/lib/server/warehouse-stock";
 import { allocateLocatedConsume } from "@/lib/server/stock-batches";
 import { assertRequisitionLineFulfillable } from "@/lib/server/requisitions";
@@ -89,6 +89,15 @@ export async function POST(request: Request) {
         const expectedLabel = material.sourceWarehouseType === "BASE_KITCHEN" ? "the Base Kitchen" : "a CENTRAL warehouse";
         throw new HttpError(400, `This material is sourced from ${expectedLabel} — source warehouse type does not match`);
       }
+      // Dec 2026 security-audit fix (CRITICAL): dispatch previously only
+      // checked assertModule(actor, "INVENTORY") — any branch-scoped
+      // INVENTORY holder (e.g. a Branch Manager) could dispatch stock OUT
+      // of the Central/Base Kitchen warehouse, an action that must be
+      // exclusive to that warehouse's own manager (or Owner), same as
+      // every other warehouse-mutating route in this codebase
+      // (stock-in, central-purchase.ts, semi-fg-transfers.ts). `from.type`
+      // is guaranteed CENTRAL or BASE_KITCHEN by the check above.
+      assertWarehouseManagerAccess(actor, from.type as "CENTRAL" | "BASE_KITCHEN");
       // GAP-014: an optional requisitionLineId declares which internal
       // requisition line this real dispatch fulfills — validated against
       // that line's approved qty and destination branch, never a

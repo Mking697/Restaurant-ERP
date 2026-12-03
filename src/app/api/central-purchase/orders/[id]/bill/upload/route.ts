@@ -3,8 +3,9 @@ import { db } from "@/db/client";
 import { centralPurchaseOrders } from "@/db/schema/central-purchase";
 import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, json } from "@/lib/server/http";
-import { assertModule, assertAnyWarehouseManagerRole, HttpError } from "@/lib/server/permissions";
+import { assertModule, assertAnyWarehouseManagerRole, assertWarehouseManagerAccess, HttpError } from "@/lib/server/permissions";
 import { assertCentralPoNotBilled } from "@/lib/server/central-purchase";
+import { assertCentralWarehouse } from "@/lib/server/warehouse-stock";
 import {
   billDocumentPathname, deletePurchaseDocument, MAX_DOCUMENT_BYTES,
   centralBillFileUrl, uploadPurchaseDocument, validatePurchaseDocument,
@@ -43,6 +44,14 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     assertAnyWarehouseManagerRole(actor);
     assertModule(actor, "PURCHASE_ORDER");
     const po = await loadCentralPo(id);
+    // Dec 2026 security-audit fix (CRITICAL): without this, a
+    // CENTRAL_STORE_MGR could upload/overwrite a BASE_KITCHEN PO's bill
+    // (and vice versa) — a write across warehouse boundaries, not just a
+    // read. assertAnyWarehouseManagerRole only proves "manages A warehouse".
+    if (actor.role !== "SUPER_ADMIN") {
+      const warehouse = await assertCentralWarehouse(db, po.warehouseId);
+      assertWarehouseManagerAccess(actor, warehouse.type);
+    }
     assertCentralPoNotBilled(po.billUploadedAt);
 
     const pathname = billDocumentPathname(po.warehouseId, id, doc.ext);
@@ -52,6 +61,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         assertAnyWarehouseManagerRole(mutateActor);
         assertModule(mutateActor, "PURCHASE_ORDER");
         const current = await loadCentralPo(id);
+        if (mutateActor.role !== "SUPER_ADMIN") {
+          const warehouse = await assertCentralWarehouse(tx, current.warehouseId);
+          assertWarehouseManagerAccess(mutateActor, warehouse.type);
+        }
         assertCentralPoNotBilled(current.billUploadedAt);
         await tx.update(centralPurchaseOrders).set({ billBlobPathname: stored, billContentType: doc.contentType, billUploadedAt: new Date() }).where(eq(centralPurchaseOrders.id, id));
         const [row] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, id));
@@ -72,6 +85,13 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     assertAnyWarehouseManagerRole(actor);
     assertModule(actor, "PURCHASE_ORDER");
     const po = await loadCentralPo(id);
+    // Dec 2026 security-audit fix (HIGH): assertAnyWarehouseManagerRole alone
+    // doesn't confirm this PO belongs to the actor's own warehouse — a
+    // CENTRAL_STORE_MGR could previously read the Base Kitchen's bill URL.
+    if (actor.role !== "SUPER_ADMIN") {
+      const warehouse = await assertCentralWarehouse(db, po.warehouseId);
+      assertWarehouseManagerAccess(actor, warehouse.type);
+    }
     if (!po.billBlobPathname) throw new HttpError(404, "No bill file uploaded for this purchase order");
     const url = centralBillFileUrl(id);
     return json({ url, contentType: po.billContentType, uploadedAt: po.billUploadedAt });

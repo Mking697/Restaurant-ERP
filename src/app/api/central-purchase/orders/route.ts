@@ -4,9 +4,10 @@ import { centralPurchaseOrders, centralPurchaseOrderLines } from "@/db/schema/ce
 import { vendors } from "@/db/schema/vendors";
 import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json, string } from "@/lib/server/http";
-import { assertModule, assertAnyWarehouseManagerRole } from "@/lib/server/permissions";
+import { assertModule, assertAnyWarehouseManagerRole, assertWarehouseManagerAccess, HttpError } from "@/lib/server/permissions";
 import { allowedFields } from "@/lib/server/purchase";
 import { createCentralPurchaseOrder, parseCentralLines } from "@/lib/server/central-purchase";
+import { assertCentralWarehouse } from "@/lib/server/warehouse-stock";
 import { ensureRawMaterial, ensureVendor } from "../../purchase/_shared";
 
 export const runtime = "nodejs";
@@ -19,6 +20,14 @@ export async function GET(request: Request) {
     assertAnyWarehouseManagerRole(actor);
     assertModule(actor, "PURCHASE_ORDER");
     const warehouseId = new URL(request.url).searchParams.get("warehouseId");
+    // Dec 2026 security-audit fix (HIGH): see requests/route.ts for the same
+    // cross-warehouse-type disclosure this closes (PO status, vendor, boughtAt,
+    // line qty/rate were all readable across warehouse types before this).
+    if (actor.role !== "SUPER_ADMIN") {
+      if (!warehouseId) throw new HttpError(400, "Select your own warehouse to view its purchase orders");
+      const warehouse = await assertCentralWarehouse(db, warehouseId);
+      assertWarehouseManagerAccess(actor, warehouse.type);
+    }
     const rows = await db
       .select({
         id: centralPurchaseOrders.id, poNumber: centralPurchaseOrders.poNumber, warehouseId: centralPurchaseOrders.warehouseId,
