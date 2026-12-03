@@ -4,7 +4,7 @@ import * as React from "react";
 import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -14,7 +14,10 @@ import { type LogoUpload } from "@/components/branding-fields";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useConfirm } from "@/components/confirm-dialog";
-import { Trash2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { EmptyState } from "@/components/ui/empty-state";
+import { StatCard } from "@/components/dashboard/enhanced-cards";
+import { Trash2, Building2, MapPin, Percent, UtensilsCrossed, Store } from "lucide-react";
 export default function BranchesAdminPage() {
   const uiText = useUiCopy();
   const actor = useCurrentUser();
@@ -85,9 +88,14 @@ export default function BranchesAdminPage() {
     </PageHeader>
     {(error || loadError) && <p role="alert" className="mb-4 text-destructive">{error || loadError}</p>}
     {message && <p role="status" className="mb-4">{uiText(message)}</p>}
-    <Card><CardContent className="pt-5">{loading ? <TableSkeleton cols={8} /> : <Table><TableHeader><TableRow><TableHead>{uiText("Code")}</TableHead><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Operating concept")}</TableHead><TableHead>{uiText("Address")}</TableHead><TableHead>{uiText("Coordinates")}</TableHead><TableHead>{uiText("Geofence")}</TableHead><TableHead>{uiText("VAT rate", "VAT rate")}</TableHead><TableHead>{uiText("Action")}</TableHead></TableRow></TableHeader><TableBody>
-      {branches.map(branch => <TableRow key={branch.id}><TableCell>{branch.code}</TableCell><TableCell>{branch.name}</TableCell><TableCell><span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${branch.operatingConcept === "CONVENTIONAL" ? "bg-info/15 text-info" : "bg-chart-2/15 text-chart-2"}`}>{branch.operatingConcept === "CONVENTIONAL" ? uiText("Conventional") : uiText("Fast food")}</span></TableCell><TableCell>{branch.address || "—"}</TableCell><TableCell>{branch.lat}, {branch.lng}</TableCell><TableCell>{branch.geofenceRadiusM} {uiText(" m")}</TableCell><TableCell>{branch.vatRatePercent ? `${branch.vatRatePercent}%` : uiText("Default (18%)", "Default (18%)")}</TableCell><TableCell>{allowed && <Button size="sm" variant="ghost" onClick={() => { setError(""); setMessage(""); setLogo(undefined); setEditing({ ...branch }); }}>{uiText("Edit")}</Button>}</TableCell></TableRow>)}
-    </TableBody></Table>}{!loading && !loadError && !branches.length && <p>{uiText("No branches yet.")}</p>}</CardContent></Card>
+    {!loading && !loadError && !!branches.length && <div className="mb-5 grid gap-3 sm:grid-cols-3">
+      <StatCard label={uiText("Total branches")} value={String(branches.length)} icon={Building2} accent="primary" />
+      <StatCard label={uiText("Fast food")} value={String(branches.filter(branch => branch.operatingConcept === "FAST_FOOD").length)} icon={Store} accent="chart-2" />
+      <StatCard label={uiText("Conventional")} value={String(branches.filter(branch => branch.operatingConcept === "CONVENTIONAL").length)} icon={UtensilsCrossed} accent="chart-1" />
+    </div>}
+    <Card><CardHeader><CardTitle>{uiText("Branch directory", "Branch directory")}</CardTitle></CardHeader><CardContent className="pt-0">{loading ? <TableSkeleton cols={8} /> : <Table><TableHeader><TableRow><TableHead>{uiText("Code")}</TableHead><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Operating concept")}</TableHead><TableHead>{uiText("Address")}</TableHead><TableHead>{uiText("Coordinates")}</TableHead><TableHead>{uiText("Geofence")}</TableHead><TableHead>{uiText("VAT rate", "VAT rate")}</TableHead><TableHead>{uiText("Action")}</TableHead></TableRow></TableHeader><TableBody>
+      {branches.map(branch => <TableRow key={branch.id}><TableCell className="font-mono text-xs font-medium">{branch.code}</TableCell><TableCell className="font-medium">{branch.name}</TableCell><TableCell><Badge variant={branch.operatingConcept === "CONVENTIONAL" ? "info" : "success"}>{branch.operatingConcept === "CONVENTIONAL" ? uiText("Conventional") : uiText("Fast food")}</Badge></TableCell><TableCell className="max-w-[16rem] truncate text-muted-foreground">{branch.address ? <span className="inline-flex items-center gap-1.5"><MapPin className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />{branch.address}</span> : "—"}</TableCell><TableCell className="font-mono text-xs text-muted-foreground">{branch.lat}, {branch.lng}</TableCell><TableCell className="text-muted-foreground">{branch.geofenceRadiusM} {uiText(" m")}</TableCell><TableCell className="text-muted-foreground">{branch.vatRatePercent ? <span className="inline-flex items-center gap-1"><Percent className="size-3.5 shrink-0" aria-hidden="true" />{branch.vatRatePercent}%</span> : uiText("Default (18%)", "Default (18%)")}</TableCell><TableCell>{allowed && <Button size="sm" variant="ghost" onClick={() => { setError(""); setMessage(""); setLogo(undefined); setEditing({ ...branch }); }}>{uiText("Edit")}</Button>}</TableCell></TableRow>)}
+    </TableBody></Table>}{!loading && !loadError && !branches.length && <EmptyState icon={Building2} title={uiText("No branches yet.")} description={uiText("Create the first branch to get started.", "Shuru karne ke liye pehli branch banayein.")} action={allowed && owner ? <Button size="sm" onClick={create}>{uiText("New Branch")}</Button> : undefined} />}</CardContent></Card>
     <Dialog open={!!editing && allowed} onOpenChange={open => { if (!open && !busy) setEditing(null); }}><DialogContent><DialogHeader><DialogTitle>{editing?.id ? uiText("Edit Branch") : uiText("New Branch")}</DialogTitle><DialogDescription>{uiText("Changes are saved to PostgreSQL. New branches start empty.")}</DialogDescription></DialogHeader>
       {editing && <form onSubmit={save}><fieldset disabled={busy} className="space-y-3">
         {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
