@@ -25,7 +25,8 @@ import { Select } from "@/components/ui/select";
 import { useConfirm } from "@/components/confirm-dialog";
 import { hasCurrentModule, requestJson, useCurrentUser } from "@/lib/current-user";
 import { useBranches, useSelectedBranchId } from "@/lib/current-branch";
-import { Truck, Warehouse as WarehouseIcon, PackageCheck, Trash2, Pencil, Store, ClipboardList } from "lucide-react";
+import { Truck, Warehouse as WarehouseIcon, PackageCheck, Trash2, Pencil, Store, ClipboardList, Boxes } from "lucide-react";
+import { formatCurrency } from "@/lib/utils";
 
 interface WarehouseRow { id: string; type: "CENTRAL" | "BRANCH" | "BASE_KITCHEN"; branchId: string | null; name: string; createdAt: string; }
 interface Allocation { id: string; batchNo: string; expiryDate: string | null; expiryStatus: string; qtyDispatched: string; qtyReceived: string | null; }
@@ -49,6 +50,7 @@ export default function WarehousePage() {
   const [storedMaterials, setMaterials] = React.useState<RawMaterialRow[]>([]);
   const [storedCentralRequirements, setCentralRequirements] = React.useState<PendingRequirementRow[]>([]);
   const [storedBaseKitchenRequirements, setBaseKitchenRequirements] = React.useState<PendingRequirementRow[]>([]);
+  const [valuation, setValuation] = React.useState<{ central: { itemCount: number; totalValue: number; ratesMissingForCount: number }; baseKitchen: { itemCount: number; totalValue: number; ratesMissingForCount: number } } | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
   const [message, setMessage] = React.useState("");
@@ -111,16 +113,17 @@ export default function WarehousePage() {
     if (!current()) return;
     setLoading(true); setError("");
     try {
-      const [wh, tr, mat, centralReq, bkReq] = await Promise.all([
+      const [wh, tr, mat, centralReq, bkReq, val] = await Promise.all([
         requestJson<{ warehouses: WarehouseRow[] }>("/api/warehouses"),
         requestJson<{ stockTransfers: TransferRow[] }>(transfersUrl),
         requestJson<{ rawMaterials: RawMaterialRow[] }>("/api/raw-materials"),
         requestJson<{ requirements: PendingRequirementRow[] }>("/api/warehouses/pending-requirements?type=CENTRAL"),
         requestJson<{ requirements: PendingRequirementRow[] }>("/api/warehouses/pending-requirements?type=BASE_KITCHEN"),
+        requestJson<{ central: { itemCount: number; totalValue: number; ratesMissingForCount: number }; baseKitchen: { itemCount: number; totalValue: number; ratesMissingForCount: number } }>("/api/warehouses/valuation"),
       ]);
       if (!current() || token !== readVersion.current) return;
       setLoadedScope(scopeKey); setWarehouses(wh.warehouses); setTransfers(tr.stockTransfers); setMaterials(mat.rawMaterials);
-      setCentralRequirements(centralReq.requirements ?? []); setBaseKitchenRequirements(bkReq.requirements ?? []);
+      setCentralRequirements(centralReq.requirements ?? []); setBaseKitchenRequirements(bkReq.requirements ?? []); setValuation(val);
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Load failed"); }
     finally { if (current()) setLoading(false); }
   }, [transfersUrl, scopeKey, allowed]);
@@ -486,6 +489,24 @@ export default function WarehousePage() {
         <StatCard label={uiText("Branch Stores")} value={String(branchWarehouses.length)} icon={Store} accent="chart-2" loading={loading} />
         <StatCard label={uiText("Stock Transfers")} value={String(transfers.length)} icon={Truck} accent="chart-1" hint={uiText("in current scope")} loading={loading} />
         <StatCard label={uiText("Pending Requests")} value={String(centralRequirements.length + baseKitchenRequirements.length)} icon={ClipboardList} accent="chart-4" loading={loading} />
+      </div>
+      <div className="mb-6 grid gap-4 sm:grid-cols-2">
+        <StatCard
+          label={uiText("Central Warehouse Stock")}
+          value={valuation ? formatCurrency(valuation.central.totalValue) : "—"}
+          icon={Boxes}
+          accent="primary"
+          loading={loading}
+          hint={valuation ? (valuation.central.ratesMissingForCount ? uiText(`${valuation.central.itemCount} items — ${valuation.central.ratesMissingForCount} missing a vendor rate, excluded from value`) : uiText(`${valuation.central.itemCount} items`)) : undefined}
+        />
+        <StatCard
+          label={uiText("Base Kitchen Stock")}
+          value={valuation ? formatCurrency(valuation.baseKitchen.totalValue) : "—"}
+          icon={Boxes}
+          accent="chart-2"
+          loading={loading}
+          hint={valuation ? (valuation.baseKitchen.ratesMissingForCount ? uiText(`${valuation.baseKitchen.itemCount} items — ${valuation.baseKitchen.ratesMissingForCount} missing a vendor rate, excluded from value`) : uiText(`${valuation.baseKitchen.itemCount} items`)) : undefined}
+        />
       </div>
       <Tabs defaultValue="central-warehouse">
         <TabsList><TabsTrigger value="central-warehouse" className="gap-1.5"><WarehouseIcon className="size-4" />{uiText("Central Warehouse")}</TabsTrigger><TabsTrigger value="base-kitchen" className="gap-1.5"><Store className="size-4" />{uiText("Base Kitchen")}</TabsTrigger><TabsTrigger value="branch-stores" className="gap-1.5"><Store className="size-4" />{uiText("Branch Stores")}</TabsTrigger></TabsList>
