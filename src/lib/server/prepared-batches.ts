@@ -11,6 +11,7 @@ import { warehouses } from "../../db/schema/warehouses";
 import { decimal, quantity } from "./production-quantity";
 import { calendarDate, fields, text } from "./batch-policy";
 import { businessDateString } from "./business-calendar";
+import { postStockMovement } from "./stock-ledger";
 
 export type PreparedLocation =
   | { warehouseId: string; baseKitchenMenuItemId: string; branchId?: never; menuItemId?: never }
@@ -148,6 +149,54 @@ export async function verifyPreparedBatch(tx: Executor, actor: Identity, id: str
   const [updated] = await tx.update(preparedBatches).set({ expiryDate }).where(eq(preparedBatches.id, id)).returning();
   await tx.insert(auditLog).values({ id: randomUUID(), userId: actor.id, action: "PREPARED_BATCH_VERIFY", entityType: "prepared_batch", entityId: id, metadataJson: { evidence, priorExpiryDate: null, expiryDate, batchNo: batch.batchNo, branchId: batch.branchId, warehouseId: batch.warehouseId } });
   return updated;
+}
+
+// Dec 2026 (Owner-requested): a prepared/Semi-FG lot that goes past its real
+// expiry was already correctly BLOCKED from dispatch/consumption
+// (disposition "HOLD_EXPIRED" in listPreparedBatches) but there was no way
+// to ever actually remove it from stock -- it just sat held forever.
+// Mirrors logWastage's RAW-material contract (inventory-adjustments.ts):
+// real evidence required, fails closed if the lot isn't genuinely expired
+// or the requested qty exceeds what's actually left on that ONE lot (this
+// targets a specific already-identified expired lot, not a FEFO sweep
+// across a whole item the way allocatePreparedConsume is -- that function
+// deliberately excludes expired lots and must stay that way).
+export async function wasteExpiredPreparedBatch(tx: Executor, actor: Identity, id: string, input: Record<string, unknown>) {
+  fields(input, ["qty", "evidence"]);
+  const evidence = text(input.evidence, "evidence", 2000);
+  if (evidence.length < 3) throw new HttpError(400, "Auditable evidence is required to write off an expired lot");
+  const [batch] = await tx.select().from(preparedBatches).where(eq(preparedBatches.id, id)).for("update");
+  if (!batch) throw new HttpError(404, "Prepared batch not found");
+  const today = businessDateString();
+  if (!batch.expiryDate || batch.expiryDate >= today) throw new HttpError(409, "Only a genuinely expired lot can be written off as waste");
+  const remaining = quantity(batch.qtyRemaining, true);
+  if (remaining <= 0n) throw new HttpError(409, "This lot has no remaining quantity to write off");
+  const amount = input.qty === undefined || input.qty === null ? remaining : quantity(input.qty);
+  if (amount > remaining) throw new HttpError(409, `Cannot waste more than the ${decimal(remaining)} remaining on this lot`);
+  const location: PreparedLocation = batch.warehouseId
+    ? { warehouseId: batch.warehouseId, baseKitchenMenuItemId: batch.baseKitchenMenuItemId! }
+    : { branchId: batch.branchId!, menuItemId: batch.menuItemId! };
+  if (location.warehouseId) assertBaseKitchenAccess(actor);
+  else {
+    if (actor.role === "BASE_KITCHEN_MGR" || actor.role === "CENTRAL_STORE_MGR") throw new HttpError(403, "Branch prepared stock requires branch membership or Owner access");
+    if (actor.role !== "SUPER_ADMIN" && actor.branchId !== location.branchId) throw new HttpError(403, "Not your branch");
+  }
+  assertAnyModule(actor, ["MENU_BOM", "INVENTORY"]);
+  await lockPreparedLocation(tx, location);
+  const sourceId = randomUUID();
+  const changed = await tx.update(preparedBatches).set({ qtyRemaining: decimal(remaining - amount) }).where(and(eq(preparedBatches.id, id), eq(preparedBatches.qtyRemaining, batch.qtyRemaining))).returning({ id: preparedBatches.id });
+  if (!changed.length) throw new HttpError(409, "Prepared batch stock changed; retry");
+  await movement(tx, id, -amount, { actorId: actor.id, sourceType: "PREPARED_WASTAGE", sourceId, evidence });
+  if (location.warehouseId) {
+    const updated = await tx.update(warehouseSemiFgStock).set({ qtyOnHand: sql`${warehouseSemiFgStock.qtyOnHand} - ${decimal(amount)}::numeric`, updatedAt: new Date() }).where(and(eq(warehouseSemiFgStock.warehouseId, location.warehouseId), eq(warehouseSemiFgStock.baseKitchenMenuItemId, location.baseKitchenMenuItemId))).returning({ id: warehouseSemiFgStock.id });
+    if (!updated.length) throw new HttpError(409, "Aggregate prepared stock missing; reconcile balances first");
+  } else {
+    const updated = await tx.update(semiFgStock).set({ qtyOnHand: sql`${semiFgStock.qtyOnHand} - ${decimal(amount)}::numeric`, updatedAt: new Date() }).where(and(eq(semiFgStock.branchId, location.branchId!), eq(semiFgStock.menuItemId, location.menuItemId!))).returning({ id: semiFgStock.id });
+    if (!updated.length) throw new HttpError(409, "Aggregate prepared stock missing; reconcile balances first");
+    await postStockMovement(tx, { branchId: location.branchId!, menuItemId: location.menuItemId!, qtyDelta: -amount, movementType: "WASTAGE_WRITE_OFF", sourceType: "SEMI_FG_WASTAGE", sourceId, actorId: actor.id });
+  }
+  const [updatedBatch] = await tx.select().from(preparedBatches).where(eq(preparedBatches.id, id));
+  return updatedBatch;
 }
 
 export async function listPreparedBatches(tx: Executor, actor: Identity, input: Record<string, unknown>) {

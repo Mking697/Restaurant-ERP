@@ -38,6 +38,15 @@ function PreparedBatchWorkspace({ location, scope, owner }: { location: Location
   const query = new URLSearchParams(location.warehouseId ? { warehouseId: location.warehouseId } : { branchId: location.branchId! });
   const records = useKitchenRead<{ batches: Lot[]; reconciliation: Balance[] }>(`/api/prepared-batches?${query}`, scope);
   const action = useKitchenMutation(scope, "prepared-maintenance", "/api/prepared-batches", false, owner);
+  // Dec 2026 (Owner-requested): write off a genuinely EXPIRED lot (separate
+  // from the owner-only "Verify held lot" flow above, which only resolves
+  // UNKNOWN expiry dates). Open to anyone with real access to this
+  // location — server-side wasteExpiredPreparedBatch enforces the same
+  // Base Kitchen manager / branch membership rule as every other write here.
+  const wasteAction = useKitchenMutation(scope, "prepared-waste", "/api/prepared-batches", false, true);
+  const [wasteTarget, setWasteTarget] = React.useState<Lot | null>(null);
+  const [wasteQty, setWasteQty] = React.useState(""); const [wasteEvidence, setWasteEvidence] = React.useState("");
+  const [wasteError, setWasteError] = React.useState("");
   const [target, setTarget] = React.useState("");
   const [verify, setVerify] = React.useState<Lot | null>(null);
   const [evidence, setEvidence] = React.useState(""); const [expiry, setExpiry] = React.useState("");
@@ -51,7 +60,23 @@ function PreparedBatchWorkspace({ location, scope, owner }: { location: Location
     {(records.error || error) && <p role="alert" className="text-destructive">{records.error || error}</p>}
     <Button type="button" variant="outline" disabled={action.busy} onClick={records.reload}>{t("Reload lot evidence", "Lot evidence reload karein")}</Button>
     {balances.map(row => <div key={row.baseKitchenMenuItemId ?? row.menuItemId} className="rounded border p-3 text-sm"><p>{row.name} ({row.unit})</p><p>{t("Aggregate / usable / held / unbatched", "Aggregate / usable / held / unbatched")}: {row.qtyOnHand} / {row.usableQty} / {row.heldQty} / {row.unbatchedQty}</p></div>)}
-    <div className="max-h-80 space-y-2 overflow-auto">{records.data?.batches.map(lot => <div key={lot.id} className="rounded border p-2 text-xs"><p>{balances.find(row => (row.baseKitchenMenuItemId ?? row.menuItemId) === (lot.baseKitchenMenuItemId ?? lot.menuItemId))?.name} · {lot.batchNo} · {lot.expiryDate ?? t("Unknown expiry", "Unknown expiry")} · {lot.qtyRemaining} · {lot.disposition}</p>{owner && !lot.expiryDate && <Button type="button" variant="outline" disabled={action.blocked} onClick={() => { setVerify(lot); setTarget(""); setEvidence(""); setExpiry(""); }}>{t("Verify held lot from evidence", "Held lot ko evidence se verify karein")}</Button>}</div>)}</div>
+    <div className="max-h-80 space-y-2 overflow-auto">{records.data?.batches.map(lot => <div key={lot.id} className="rounded border p-2 text-xs"><p>{balances.find(row => (row.baseKitchenMenuItemId ?? row.menuItemId) === (lot.baseKitchenMenuItemId ?? lot.menuItemId))?.name} · {lot.batchNo} · {lot.expiryDate ?? t("Unknown expiry", "Unknown expiry")} · {lot.qtyRemaining} · {lot.disposition}</p>{owner && !lot.expiryDate && <Button type="button" variant="outline" disabled={action.blocked} onClick={() => { setVerify(lot); setTarget(""); setEvidence(""); setExpiry(""); }}>{t("Verify held lot from evidence", "Held lot ko evidence se verify karein")}</Button>}{lot.disposition === "HOLD_EXPIRED" && <Button type="button" variant="outline" disabled={wasteAction.blocked} onClick={() => { setWasteTarget(lot); setWasteQty(lot.qtyRemaining); setWasteEvidence(""); setWasteError(""); }}>{t("Mark as waste", "Waste mein darj karein")}</Button>}</div>)}</div>
+    {wasteTarget && <form onSubmit={async e => {
+      e.preventDefault(); setWasteError("");
+      try {
+        if (!/^\d{1,9}(?:\.\d{1,3})?$/.test(wasteQty) || Number(wasteQty) <= 0) throw new Error(t("Enter a valid positive quantity", "Sahi positive quantity daalein"));
+        if (wasteEvidence.trim().length < 3) throw new Error(t("Evidence is required", "Evidence zaroori hai"));
+        await wasteAction.run({ qty: wasteQty, evidence: wasteEvidence.trim() }, records.reload, `/api/prepared-batches/${encodeURIComponent(wasteTarget.id)}/waste`);
+        setWasteTarget(null);
+      } catch (err) { setWasteError(err instanceof Error ? err.message : "Validation failed"); }
+    }} className="space-y-2 rounded border p-3"><fieldset disabled={wasteAction.blocked} className="space-y-2">
+      <h4 className="font-medium">{t("Mark expired lot as waste", "Expired lot ko waste mein darj karein")}: {wasteTarget.batchNo} ({wasteTarget.expiryDate})</h4>
+      {wasteError && <p role="alert" className="text-destructive">{wasteError}</p>}
+      <label className="block">{t("Quantity to write off (max remaining on this lot)", "Likhit-off qty (is lot pe jitna bacha hai, utne tak)")}<Input required type="number" min="0.001" max={wasteTarget.qtyRemaining} step="0.001" value={wasteQty} onChange={e => setWasteQty(e.target.value)} /></label>
+      <label className="block">{t("Evidence (reason / photo note)", "Evidence (wajah / photo note)")}<Input required minLength={3} maxLength={2000} value={wasteEvidence} onChange={e => setWasteEvidence(e.target.value)} /></label>
+      <div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setWasteTarget(null)}>{t("Cancel", "Cancel")}</Button><Button>{t("Confirm waste write-off", "Waste write-off confirm karein")}</Button></div>
+    </fieldset></form>}
+    <KitchenWriteStatus action={wasteAction} />
     {owner && <form onSubmit={async e => {
       e.preventDefault(); setError("");
       try {

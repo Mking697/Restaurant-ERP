@@ -170,4 +170,48 @@ test('prepared batches GET and Owner-only POST handlers execute real scoped serv
   assert.equal((await route.POST(post(input))).status,403);
   assert.equal((await route.GET(new Request('http://local/api/prepared-batches?branchId=other'))).status,403);
 });
+
+// Dec 2026 (Owner-requested): an expired lot was already correctly BLOCKED
+// from dispatch/consumption but had no write-off path at all -- it just sat
+// held forever. wasteExpiredPreparedBatch is the new, evidence-gated action.
+test('wasteExpiredPreparedBatch writes off only a genuinely expired lot, debits the right aggregate and never invents a reason', async () => {
+  const h=harness();
+  h.state.preparedBatches.push({id:'notyet',...location,branchId:null,menuItemId:null,batchNo:'NOTYET',expiryDate:'2026-12-09',qtyReceived:'3.000',qtyRemaining:'3.000'});
+  h.state.preparedBatches.push({id:'exp',...location,branchId:null,menuItemId:null,batchNo:'EXP-1',expiryDate:'2026-11-20',qtyReceived:'10.000',qtyRemaining:'10.000'});
+  h.state.warehouses.push({id:'wh',type:'BASE_KITCHEN'});
+  h.state.warehouseSemiFgStock.push({id:'stock',warehouseId:'wh',baseKitchenMenuItemId:'prep',qtyOnHand:'13.000'});
+  const bkMgr={id:'bk',role:'BASE_KITCHEN_MGR',branchId:null,moduleAccess:['INVENTORY']};
+  // A non-expired lot can never be wasted via this path, no matter the role.
+  await assert.rejects(h.service.wasteExpiredPreparedBatch(h.tx,bkMgr,'notyet',{qty:'1.000',evidence:'Looks off'}),e=>e.status===409);
+  // Evidence is mandatory, same contract as the RAW-material wastage route.
+  await assert.rejects(h.service.wasteExpiredPreparedBatch(h.tx,bkMgr,'exp',{qty:'1.000',evidence:'hi'}),e=>e.status===400);
+  // Cannot claim more than is actually left on this one lot.
+  await assert.rejects(h.service.wasteExpiredPreparedBatch(h.tx,bkMgr,'exp',{qty:'11.000',evidence:'Found spoiled on shelf 3'}),e=>e.status===409);
+  // A branch manager (wrong scope entirely) cannot touch a warehouse lot.
+  await assert.rejects(h.service.wasteExpiredPreparedBatch(h.tx,{id:'mgr',role:'BRANCH_MANAGER',branchId:'b',moduleAccess:['INVENTORY']},'exp',{qty:'1.000',evidence:'Found spoiled'}),e=>e.status===403);
+  const result=await h.service.wasteExpiredPreparedBatch(h.tx,bkMgr,'exp',{qty:'4.000',evidence:'Found spoiled on shelf 3, photo attached'});
+  assert.equal(result.qtyRemaining,'6.000');
+  assert.equal(h.state.warehouseSemiFgStock[0].qtyOnHand,'9.000');
+  const move=h.state.preparedBatchMovements.find(m=>m.batchId==='exp');
+  assert.equal(move.qtyDelta,'-4.000');
+  assert.equal(move.sourceType,'PREPARED_WASTAGE');
+  assert.ok(move.evidence.includes('spoiled'));
+  assert.ok(!h.events.includes('ledger'),'warehouse-scope prepared stock has no branch ledger to post to');
+  // Default qty (omitted) writes off the FULL remaining amount on that lot.
+  const full=await h.service.wasteExpiredPreparedBatch(h.tx,bkMgr,'exp',{evidence:'Rest of the lot discarded, no longer usable'});
+  assert.equal(full.qtyRemaining,'0.000');
+  assert.equal(h.state.warehouseSemiFgStock[0].qtyOnHand,'3.000');
+
+  // Branch-scope lot: same contract, but DOES post to the branch stock ledger.
+  const h2=harness();
+  h2.state.preparedBatches.push({id:'bexp',branchId:'b',menuItemId:'prep',warehouseId:null,baseKitchenMenuItemId:null,batchNo:'BR-EXP',expiryDate:'2026-11-20',qtyReceived:'2.000',qtyRemaining:'2.000'});
+  h2.state.semiFgStock.push({id:'bstock',branchId:'b',menuItemId:'prep',qtyOnHand:'2.000'});
+  const branchMgr={id:'mgr',role:'BRANCH_MANAGER',branchId:'b',moduleAccess:['MENU_BOM']};
+  await assert.rejects(h2.service.wasteExpiredPreparedBatch(h2.tx,{id:'other',role:'BRANCH_MANAGER',branchId:'other',moduleAccess:['MENU_BOM']},'bexp',{qty:'1.000',evidence:'Spoiled stock'}),e=>e.status===403);
+  await assert.rejects(h2.service.wasteExpiredPreparedBatch(h2.tx,{id:'bk',role:'BASE_KITCHEN_MGR',branchId:null,moduleAccess:[]},'bexp',{qty:'1.000',evidence:'Spoiled stock'}),e=>e.status===403);
+  const bresult=await h2.service.wasteExpiredPreparedBatch(h2.tx,branchMgr,'bexp',{qty:'2.000',evidence:'Spoiled, discarded at close'});
+  assert.equal(bresult.qtyRemaining,'0.000');
+  assert.equal(h2.state.semiFgStock[0].qtyOnHand,'0.000');
+  assert.ok(h2.events.includes('ledger'),'branch-scope prepared waste must post to the branch stock ledger, same as production.ts Semi-FG debits');
+});
 module.exports={harness,location,source};
