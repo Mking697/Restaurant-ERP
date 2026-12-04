@@ -280,7 +280,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
     if (!allowed || loading || ordersError || visibilityUnknown || visibilityBusy || sharedLock.current || pendingLifecycle.current || orderInFlight.current || orderAttempt.current || openOrderAttempt.current) return;
     setOpen(false); setOpenOrderMode(mode); setOpenOrderTarget(target); setError(""); setDiscountMode("NONE"); setDiscountValue(""); setDiscountReason(""); setSplitOn(false); setSplitPortions([{ tenderType: "CASH", amount: "" }, { tenderType: "CASH", amount: "" }]);
     setTenderType("CASH"); setTenderCurrencyCode("INR");
-    setOpenOrderLines(target.branchId === orderBranchId && menuOptions[0] ? [{ menuItemId: menuOptions[0].id, qty: 1 }] : []);
+    setOpenOrderLines([]);
   }
   async function submitOrder() {
     if (!mounted.current || !canOrder || visibilityInFlight.current || busy || orderInFlight.current || openOrderAttempt.current || !lines.length || !acquireMutation("legacy")) return;
@@ -412,7 +412,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
             <DialogFooter><Button type="button" variant="outline" onClick={() => setOfferOpen(false)}>{uiText("Close")}</Button><Button disabled={offerBusy || !offerText.trim() || !offerTargetCount} onClick={sendOffer}>{offerBusy ? uiText("Sending…") : uiText("Send Offer Alert")}</Button></DialogFooter>
           </DialogContent>
         </Dialog>}
-        {allowed && <Dialog open={open && (canOrder || !!orderAttempt.current)} onOpenChange={(v) => { if (!v && orderAttempt.current) return; if (v && (!canOrder || orderInFlight.current || orderAttempt.current || openOrderAttempt.current)) return; setOpen(v); if (v) { setResult(null); setError(""); setLines(menuOptions[0] ? [{ menuItemId: menuOptions[0].id, qty: 1 }] : []); } }}>
+        {allowed && <Dialog open={open && (canOrder || !!orderAttempt.current)} onOpenChange={(v) => { if (!v && orderAttempt.current) return; if (v && (!canOrder || orderInFlight.current || orderAttempt.current || openOrderAttempt.current)) return; setOpen(v); if (v) { setResult(null); setError(""); setLines([]); } }}>
           <DialogTrigger asChild><Button size="sm" disabled={!canOrder || mutationLocked}><Plus /> {uiText("New Order")}</Button></DialogTrigger>
           <DialogContent>
             <DialogHeader><DialogTitle>{uiText("New Order")}</DialogTitle><DialogDescription>{uiText(operatingConcept === "CONVENTIONAL" && channel === "DINE_IN" ? "This validates and posts stock, opens the table, and dispatches KOT/BOT tickets. Payment and receipt happen at settlement." : "Confirm records payment, deducts real branch inventory, and creates tickets plus receipt atomically.")}</DialogDescription></DialogHeader>

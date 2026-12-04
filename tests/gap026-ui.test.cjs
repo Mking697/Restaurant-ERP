@@ -48,7 +48,18 @@ async function integrationSetup(){
  h.render=()=>{const el=outer.render(page.default);const tree=scoped.render(()=>el.type(el.props));h.props=nodes(tree,n=>n.type==='PosLifecyclePanel')[0].props;h.panel=lifecycle.render(()=>panel.PosLifecyclePanel(h.props));return tree;};
  h.render();await tick();h.render();await tick();h.render();return h;
 }
-function startLegacy(h,kind){if(kind==='create'){const d=nodes(h.render(),n=>n.type==='Dialog'&&nodes(n,x=>x.type==='DialogTitle'&&x.props.children==='New Order').length)[0];d.props.onOpenChange(true);return lastButton(h.render(),'Confirm Order').props.onClick;}if(kind==='visibility'){lastButton(h.render(),'Make Owner-only').props.onClick();const d=nodes(h.render(),n=>n.type==='Dialog'&&nodes(n,x=>x.type==='DialogTitle'&&x.props.children==='Make Owner-only').length)[0];nodes(d,n=>n.type==='textarea')[0].props.onChange({target:{value:'Manager request'}});return lastButton(h.render(),'Confirm Owner-only').props.onClick;}const label=kind==='add'?'Add items':'Settle order';lastButton(h.render(),label).props.onClick();const dialog=nodes(h.render(),n=>n.type==='Dialog'&&nodes(n,x=>x.type==='DialogTitle'&&x.props.children===label).length)[0];return lastButton(dialog,label).props.onClick;}
+function startLegacy(h,kind){if(kind==='create'){const d=nodes(h.render(),n=>n.type==='Dialog'&&nodes(n,x=>x.type==='DialogTitle'&&x.props.children==='New Order').length)[0];d.props.onOpenChange(true);
+  // Dec 2026 fix: New Order used to pre-populate the first menu item with
+  // qty 1 the moment it opened (a real bug — cashier never chose it); the
+  // dialog now opens with an empty cart, so select one item explicitly via
+  // MenuTilePicker's own setLines prop (this harness never expands
+  // third-party subcomponents), matching the real required click.
+  nodes(h.render(),n=>n.type==='MenuTilePicker')[0].props.setLines([{menuItemId:'dish-a',qty:1}]);
+  return lastButton(h.render(),'Confirm Order').props.onClick;}if(kind==='visibility'){lastButton(h.render(),'Make Owner-only').props.onClick();const d=nodes(h.render(),n=>n.type==='Dialog'&&nodes(n,x=>x.type==='DialogTitle'&&x.props.children==='Make Owner-only').length)[0];nodes(d,n=>n.type==='textarea')[0].props.onChange({target:{value:'Manager request'}});return lastButton(h.render(),'Confirm Owner-only').props.onClick;}const label=kind==='add'?'Add items':'Settle order';lastButton(h.render(),label).props.onClick();if(kind==='add'){
+  // Dec 2026 fix: the Add-items dialog no longer pre-populates one line;
+  // click "Add Item Line" once to populate it, matching the real required click.
+  lastButton(nodes(h.render(),n=>n.type==='Dialog'&&nodes(n,x=>x.type==='DialogTitle'&&x.props.children===label).length)[0],'Add Item Line').props.onClick();
+}const dialog=nodes(h.render(),n=>n.type==='Dialog'&&nodes(n,x=>x.type==='DialogTitle'&&x.props.children===label).length)[0];return lastButton(dialog,label).props.onClick;}
 
 const paymentProps=h=>{const node=nodes(h.render(),n=>n.type==='PosPaymentsPanel')[0];assert(node,'existing POS must mount payment history');return node.props;};
 const ticket={id:'ticket-a',branchId:'A',ticketNumber:'KOT-1',status:'READY',revision:6,allowedActions:['SERVE']};
