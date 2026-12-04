@@ -118,7 +118,7 @@ function WaiterScreen() {
   return <AppShell activeHref="/waiter">
     <ToastHost />
     <PageHeader title={uiText("Waiter — Take Order", "Waiter — Order Lo")} description={uiText("Pick a table, add items, send straight to the kitchen. No payment here — the Cashier settles at POS.", "Table pakdo, items add karo, kitchen ko bhej do. Yahan payment nahi — Cashier POS par settle karega.")}>
-      <PwaInstall scope="/waiter/" />
+      <PwaInstall scope="/waiter" />
     </PageHeader>
     {!allowed ? <p role="alert">{uiText("Waiter or Cashier access is required.", "Waiter ya Cashier access chahiye.")}</p> : !branchId ? <p role="alert">{uiText("Select a branch first.", "Pehle branch select karo.")}</p> : !isConventional ? (
       <Card><CardContent className="pt-5"><p role="alert">{uiText("This branch is set up as Fast Food (counter service). Orders are taken directly at POS / Cashier — there is no separate waiter order-taking flow here.", "Ye branch Fast Food (counter service) hai. Order seedha POS / Cashier par liya jaata hai — yahan alag waiter flow nahi hai.")}</p></CardContent></Card>

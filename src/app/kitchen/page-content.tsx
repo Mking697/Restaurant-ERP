@@ -125,7 +125,7 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
         <div className="min-w-0">
           <h1 className="text-2xl font-bold tracking-tight">Kitchen / bar preparation</h1>
           <p className="text-sm text-muted-foreground">Saved preparation tickets only. Financial and preparation status are separate.</p>
-          <div className="pt-2"><PwaInstall scope="/kitchen/" /></div>
+          <div className="pt-2"><PwaInstall scope="/kitchen" /></div>
         </div>
       </header>
       <PendingWorkWidget />
