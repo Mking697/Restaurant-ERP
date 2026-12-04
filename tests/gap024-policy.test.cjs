@@ -28,3 +28,20 @@ test('policy validates raw action types, positive integer revisions and terminal
   assert.deepEqual(p.lifecycleCapabilities({role:'BRANCH_MANAGER',moduleAccess:['POS_KITCHEN']}),{canCashier:false,canPrepare:true,canCancel:false});
   assert.deepEqual(p.lifecycleCapabilities({role:'BRANCH_MANAGER',moduleAccess:['POS_CASHIER']}),{canCashier:true,canPrepare:false,canCancel:true});
 });
+
+// Dec 2026 (Owner-requested, FAST_FOOD only): "KOT mila matlab banakar
+// customer ko dena hai" -- a fast-food ticket skips START/READY entirely;
+// the only valid action is SERVE straight from SENT to SERVED. Passing
+// fastFood=true must never silently affect a CONVENTIONAL ticket (the
+// flag is per-call, not global), and omitting it must keep the exact
+// original 5-arg behavior (default false) for every existing caller.
+test('FAST_FOOD tickets skip Start/Ready and serve directly from SENT; CONVENTIONAL unaffected',()=>{
+  const p=load('pos-lifecycle-policy');
+  const kitchen={role:'KITCHEN_STAFF',moduleAccess:['POS_KITCHEN']};
+  const cashier={role:'CASHIER',moduleAccess:['POS_CASHIER']};
+  assert.equal(p.ticketTransition(cashier,'SENT','SERVE',1,1,true),'SERVED');
+  for(const args of [[kitchen,'SENT','START',1,1,true],[kitchen,'PREPARING','READY',2,2,true],[cashier,'READY','SERVE',3,3,true],[cashier,'PREPARING','SERVE',3,3,true]]) assert.throws(()=>p.ticketTransition(...args),e=>e.status===409);
+  // Same ticket, fastFood=false (or omitted) still needs the full lifecycle.
+  assert.equal(p.ticketTransition(kitchen,'SENT','START',1,1),'PREPARING');
+  assert.throws(()=>p.ticketTransition(cashier,'SENT','SERVE',1,1,false),e=>e.status===409);
+});

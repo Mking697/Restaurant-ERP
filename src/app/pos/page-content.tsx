@@ -29,6 +29,7 @@ import { TableSkeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import type { Document } from "@/lib/pos-documents";
+import { PosDocumentPreview } from "@/components/pos-document-preview";
 
 interface OrdersResponse { orders: OrderRow[]; visibilityScope: "actual" | "access-filtered"; salesSummary: { visibleTotal: string; actualTotal?: string; privateTotal?: string }; }
 interface OrderRow { ownerOnly?: boolean; operatingConcept: "FAST_FOOD" | "CONVENTIONAL"; id: string; branchId: string; orderNumber: string; channel: string; tableNo: string; counterNo: string; totalAmount: string; tenderType: string; tenderCurrencyCode: string; tenderCurrencyAmount: string; status: string; createdAt: string; }
@@ -107,6 +108,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
   const allowed = hasCurrentModule(actor, "POS_CASHIER");
   const orderBranchId = actor.role === "SUPER_ADMIN" ? (selected !== "all" ? selected : "") : actor.branchId ?? "";
   const operatingConcept = branches.find(branch => branch.id === orderBranchId)?.operatingConcept ?? "FAST_FOOD";
+  const isFastFood = operatingConcept === "FAST_FOOD";
   const pendingScopeMessage = requestedSelection !== selected ? `Pending order outcome in ${branches.find(branch => branch.id === orderBranchId)?.name ?? orderBranchId}. Replay the exact request here before switching branch scope.` : "";
   const shiftStatus = useShiftStatus(orderBranchId, allowed);
 
@@ -146,6 +148,16 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
   const [newOrderItemsView, setNewOrderItemsView] = React.useState<"tiles" | "list">("tiles");
   const [busy, setBusy] = React.useState(false);
   const [result, setResult] = React.useState<OrderResult | null>(null);
+  // Dec 2026 (Owner-requested, FAST_FOOD only): New Order used to collect
+  // payment and commit (stock deduct + KOT dispatch + receipt) in one click.
+  // FAST_FOOD branches now get an extra client-side-only review step first
+  // -- "Confirm Order" just shows a bill preview (no network call yet, same
+  // local prices already on screen); only "Payment Received" actually
+  // submits, same submitOrder() as before. previewDocId then auto-opens the
+  // real, server-verified final document for an immediate print, instead of
+  // leaving the cashier to go find it in Documents history.
+  const [billPreview, setBillPreview] = React.useState(false);
+  const [previewDocId, setPreviewDocId] = React.useState<string | null>(null);
   const [openOrderTarget, setOpenOrderTarget] = React.useState<OrderRow | null>(null);
   const [openOrderMode, setOpenOrderMode] = React.useState<"ADD" | "SETTLE">("ADD");
   const [openOrderLines, setOpenOrderLines] = React.useState<{ menuItemId: string; qty: number }[]>([]);
@@ -293,7 +305,8 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
       const data = await requestJson<OrderResult>("/api/pos/orders", { method: "POST", body: JSON.stringify(payload) });
       orderAttempt.current = null;
       refreshLifecycle(value => value + 1); refreshDocuments(value => value + 1); refreshPayments(value => value + 1);
-      setResult(data); setOpen(false);
+      setResult(data); setOpen(false); setBillPreview(false);
+      if (operatingConcept === "FAST_FOOD" && data.finalDocument?.id) setPreviewDocId(data.finalDocument.id);
       setLines([]); setTableNo(""); setCustomerPhone(""); setCustomerName(""); setTenderCurrencyCode("INR");
       if (!await reloadOrders(data)) setError("Order confirmed. Could not reload the order list; do not submit it again.");
       notify(`Order ${data.order.orderNumber} confirmed.`);
@@ -412,12 +425,25 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
             <DialogFooter><Button type="button" variant="outline" onClick={() => setOfferOpen(false)}>{uiText("Close")}</Button><Button disabled={offerBusy || !offerText.trim() || !offerTargetCount} onClick={sendOffer}>{offerBusy ? uiText("Sending…") : uiText("Send Offer Alert")}</Button></DialogFooter>
           </DialogContent>
         </Dialog>}
-        {allowed && <Dialog open={open && (canOrder || !!orderAttempt.current)} onOpenChange={(v) => { if (!v && orderAttempt.current) return; if (v && (!canOrder || orderInFlight.current || orderAttempt.current || openOrderAttempt.current)) return; setOpen(v); if (v) { setResult(null); setError(""); setLines([]); } }}>
+        {allowed && <Dialog open={open && (canOrder || !!orderAttempt.current)} onOpenChange={(v) => { if (!v && orderAttempt.current) return; if (v && (!canOrder || orderInFlight.current || orderAttempt.current || openOrderAttempt.current)) return; setOpen(v); if (v) { setResult(null); setError(""); setLines([]); setBillPreview(false); } }}>
           <DialogTrigger asChild><Button size="sm" disabled={!canOrder || mutationLocked}><Plus /> {uiText("New Order")}</Button></DialogTrigger>
           <DialogContent>
-            <DialogHeader><DialogTitle>{uiText("New Order")}</DialogTitle><DialogDescription>{uiText(operatingConcept === "CONVENTIONAL" && channel === "DINE_IN" ? "This validates and posts stock, opens the table, and dispatches KOT/BOT tickets. Payment and receipt happen at settlement." : "Confirm records payment, deducts real branch inventory, and creates tickets plus receipt atomically.")}</DialogDescription></DialogHeader>
+            <DialogHeader><DialogTitle>{uiText("New Order")}</DialogTitle><DialogDescription>{uiText(isFastFood && billPreview ? "Review the bill with the customer, then confirm payment received." : operatingConcept === "CONVENTIONAL" && channel === "DINE_IN" ? "This validates and posts stock, opens the table, and dispatches KOT/BOT tickets. Payment and receipt happen at settlement." : "Confirm records payment, deducts real branch inventory, and creates tickets plus receipt atomically.")}</DialogDescription></DialogHeader>
             {pendingScopeMessage && <p role="alert">{uiText(pendingScopeMessage)}</p>}
-            {!orderBranchId ? <p role="alert" className="text-destructive">{uiText("Select a branch first.")}</p> : <fieldset disabled={mutationLocked} className="space-y-3">
+            {!orderBranchId ? <p role="alert" className="text-destructive">{uiText("Select a branch first.")}</p> : isFastFood && billPreview ? <>
+              {/* Dec 2026 (Owner-requested): a client-side-only bill preview --
+                  no network call has happened yet, nothing is committed. Prices
+                  are the exact same ones already shown in the item picker; the
+                  real, final, server-verified document only appears after
+                  "Payment Received" actually submits. */}
+              {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+              <div className="rounded-lg border bg-muted/30 p-4 space-y-2">
+                <p className="text-xs font-medium text-muted-foreground">{uiText("Bill preview — not yet charged", "Bill preview — abhi charge nahi hua")}</p>
+                <ul className="space-y-1 text-sm">{lines.map((line, i) => { const item = menuOptions.find(m => m.id === line.menuItemId); return <li key={i} className="flex justify-between gap-3"><span>{item?.name ?? line.menuItemId} × {line.qty}</span><span className="tabular-nums">{formatInr(Number(item?.price ?? 0) * line.qty)}</span></li>; })}</ul>
+                <div className="flex justify-between border-t pt-2 text-base font-semibold"><span>{uiText("Estimated total")}</span><span className="tabular-nums">{formatInr(lines.reduce((sum, line) => sum + Number(menuOptions.find(m => m.id === line.menuItemId)?.price ?? 0) * line.qty, 0))}</span></div>
+                <p className="text-xs text-muted-foreground">{uiText("Exact tax breakdown and receipt number are assigned when payment is confirmed.", "Payment confirm hote hi exact tax breakdown aur receipt number milega.")}</p>
+              </div>
+            </> : <fieldset disabled={mutationLocked} className="space-y-3">
               {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1 text-xs font-medium"><span>{uiText("Channel")}</span><Select value={channel} onChange={(e) => setChannel(e.target.value)}><option value="DINE_IN">{uiText("Dine-in")}</option><option value="TAKEAWAY">{uiText("Takeaway")}</option><option value="PIKI">{uiText("Piki")}</option><option value="BOLT_FOOD">{uiText("Bolt Food")}</option><option value="SELCOM_DUKA">{uiText("Selcom Duka")}</option><option value="KUKURICO">{uiText("Kukurico")}</option></Select></label>
@@ -446,12 +472,22 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
               </div>
             </fieldset>}
             <DialogFooter>
-              <Button variant="outline" disabled={busy || !!orderAttempt.current} onClick={() => setOpen(false)}>{uiText("Cancel")}</Button>
-              <Button disabled={busy || !canOrder || !lines.length} onClick={submitOrder}>{busy ? uiText("Placing…") : uiText(orderAttempt.current ? "Replay exact request" : "Confirm Order")}</Button>
+              {isFastFood && billPreview ? <>
+                <Button variant="outline" disabled={busy || !!orderAttempt.current} onClick={() => setBillPreview(false)}>{uiText("Back")}</Button>
+                <Button disabled={busy || !canOrder || !lines.length} onClick={submitOrder}>{busy ? uiText("Confirming…") : uiText(orderAttempt.current ? "Replay exact request" : "Payment Received")}</Button>
+              </> : <>
+                <Button variant="outline" disabled={busy || !!orderAttempt.current} onClick={() => setOpen(false)}>{uiText("Cancel")}</Button>
+                <Button disabled={busy || !canOrder || !lines.length} onClick={isFastFood ? () => setBillPreview(true) : submitOrder}>{busy ? uiText("Placing…") : uiText(orderAttempt.current ? "Replay exact request" : "Confirm Order")}</Button>
+              </>}
             </DialogFooter>
 
           </DialogContent>
         </Dialog>}
+        {/* Dec 2026 (FAST_FOOD Payment Received flow): pops up the real,
+            server-verified final document immediately after payment is
+            confirmed, with its own existing Print button -- no separate
+            trip to Documents history needed. */}
+        <PosDocumentPreview documentId={previewDocId} onClose={() => setPreviewDocId(null)} />
         </div>
       </PageHeader>
       <PendingWorkWidget />

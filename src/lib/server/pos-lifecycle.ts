@@ -173,11 +173,19 @@ async function ticketDTO(tx: Executor, actor: Identity, row: TicketRow, order: t
   const snapshotAvailable = Array.isArray(row.snapshotLines) && row.snapshotLines.length > 0 && row.snapshotLines.every(line => line && typeof line === "object" && typeof line.menuItemId === "string" && typeof line.name === "string" && Number.isInteger(line.qty) && line.qty > 0);
   const lines: SavedLine[] = snapshotAvailable ? (row.snapshotLines as SavedLine[]).map(line => ({ ...(typeof line.orderLineId === "string" ? { orderLineId: line.orderLineId } : {}), menuItemId: line.menuItemId, name: line.name, qty: line.qty })) : [];
   const caps = lifecycleCapabilities(actor);
+  // Dec 2026 (Owner-requested, FAST_FOOD only): a fast-food order's ticket
+  // only ever offers SERVE — never START/READY — so the kitchen/bar queue
+  // shows one button, straight from "Sent to kitchen" to served.
+  const fastFood = order.operatingConcept === "FAST_FOOD";
   const allowedActions: ("START" | "READY" | "SERVE")[] = [];
   if (!["CLOSED", "CANCELLED"].includes(order.serviceStatus)) {
-    if (caps.canPrepare && row.status === "SENT") allowedActions.push("START");
-    if (caps.canPrepare && row.status === "PREPARING") allowedActions.push("READY");
-    if (caps.canCashier && row.status === "READY") allowedActions.push("SERVE");
+    if (fastFood) {
+      if (caps.canCashier && row.status === "SENT") allowedActions.push("SERVE");
+    } else {
+      if (caps.canPrepare && row.status === "SENT") allowedActions.push("START");
+      if (caps.canPrepare && row.status === "PREPARING") allowedActions.push("READY");
+      if (caps.canCashier && row.status === "READY") allowedActions.push("SERVE");
+    }
   }
   return { id: row.id, orderId: row.orderId, branchId: row.branchId, orderNumber: order.orderNumber, tableNo: order.tableNo, station: row.station, ticketNumber: row.ticketNumber, status: row.status, revision: row.revision, createdAt: dateString(row.createdAt), lines, snapshotAvailable, history, allowedActions };
 }
@@ -194,7 +202,7 @@ export async function actPosTicket(tx: Executor, actor: Identity, id: string, in
   const action = String(input.action);
   const replay = await previousAction(tx, actor, row.branchId, "TICKET", id, action, input); if (replay) return replay;
   if (["CLOSED", "CANCELLED"].includes(order.serviceStatus) || order.status === "VOIDED") throw new HttpError(409, "Order no longer accepts ticket actions");
-  const status = ticketTransition(actor, row.status, action, row.revision, input.expectedRevision);
+  const status = ticketTransition(actor, row.status, action, row.revision, input.expectedRevision, order.operatingConcept === "FAST_FOOD");
   const [updated] = await tx.update(posProductionTickets).set({ status, revision: row.revision + 1 }).where(and(eq(posProductionTickets.id, id), eq(posProductionTickets.revision, row.revision), eq(posProductionTickets.status, row.status))).returning();
   if (!updated) throw new HttpError(409, "Ticket changed concurrently");
   await event(tx, actor, row.branchId, "TICKET", id, action, updated.revision, row.status, status);

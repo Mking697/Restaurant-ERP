@@ -36,20 +36,37 @@ test('unknown create/add/settle retains exact replay and original scope across a
 for(const mode of ['New Order','Add items','Settle order']){const h=await setup();let d;if(mode==='New Order'){d=dialog(h.render(),mode);d.props.onOpenChange(true);
   // Dec 2026 fix: New Order no longer pre-populates an item; select one explicitly.
   nodes(h.render(),n=>n.type==='MenuTilePicker')[0].props.setLines([{menuItemId:'A-dish',qty:1}]);
-  d=dialog(h.render(),mode);}else d=openAction(h,mode);const writes=[];transport=async(url,init)=>{if(init?.method==='POST'){writes.push({url,body:JSON.parse(init.body)});throw new RequestJsonError('lost ack','unknown');}return ownerData;};await buttons(d,mode==='New Order'?'Confirm Order':mode)[0].props.onClick();d=dialog(h.render(),mode);d.props.onOpenChange(false);assert.equal(dialog(h.render(),mode).props.open,true);selected='B';let tree=h.render();d=dialog(tree,mode);assert.equal(d.props.open,true,'branch selection must not discard uncertain intent');assert.match(text(d),/Branch A.*(replay|pending|outcome)|(?:replay|pending|outcome).*Branch A/i);assert.equal(buttons(tree,'New Order')[0].props.disabled,true);await buttons(d,'Replay exact request')[0].props.onClick();assert.equal(writes.length,2);assert.deepEqual(writes[1],writes[0]);}
+  d=dialog(h.render(),mode);
+  // Dec 2026 fix: FAST_FOOD New Order's "Confirm Order" only enters the bill
+  // preview stage (no network yet); "Payment Received" actually submits.
+  buttons(d,'Confirm Order')[0].props.onClick();
+  d=dialog(h.render(),mode);}else d=openAction(h,mode);const writes=[];transport=async(url,init)=>{if(init?.method==='POST'){writes.push({url,body:JSON.parse(init.body)});throw new RequestJsonError('lost ack','unknown');}return ownerData;};await buttons(d,mode==='New Order'?'Payment Received':mode)[0].props.onClick();d=dialog(h.render(),mode);d.props.onOpenChange(false);assert.equal(dialog(h.render(),mode).props.open,true);selected='B';let tree=h.render();d=dialog(tree,mode);assert.equal(d.props.open,true,'branch selection must not discard uncertain intent');assert.match(text(d),/Branch A.*(replay|pending|outcome)|(?:replay|pending|outcome).*Branch A/i);assert.equal(buttons(tree,'New Order')[0].props.disabled,true);await buttons(d,'Replay exact request')[0].props.onClick();assert.equal(writes.length,2);assert.deepEqual(writes[1],writes[0]);}
 });
 function editableStates(tree){const out=[];function walk(x,disabled=false){if(Array.isArray(x))return x.forEach(n=>walk(n,disabled));if(!x||typeof x!=='object')return;const off=disabled||x.props?.disabled===true;if(['select','input','textarea','Select','Input'].includes(x.type))out.push(off);walk(x.props?.children,off);}walk(tree);return out;}
 test('unknown intent freezes editable fields and mutation targets even after a later replay rejection',async()=>{
 for(const mode of ['New Order','Add items','Settle order']){const h=await setup();let d;if(mode==='New Order'){dialog(h.render(),mode).props.onOpenChange(true);
   // Dec 2026 fix: New Order no longer pre-populates an item; select one explicitly.
   nodes(h.render(),n=>n.type==='MenuTilePicker')[0].props.setLines([{menuItemId:'A-dish',qty:1}]);
-  d=dialog(h.render(),mode);}else d=openAction(h,mode);transport=async()=>{throw new RequestJsonError('lost ack','unknown')};await buttons(d,mode==='New Order'?'Confirm Order':mode)[0].props.onClick();let tree=h.render();d=dialog(tree,mode);assert(editableStates(d).length>0);assert(editableStates(d).every(Boolean),'uncertain intent must not remain editable');const listRow=nodes(tree,n=>n.type==='TableRow'&&text(n).includes('SALE-1'))[0];for(const action of ['Add items','Settle order']){const b=buttons(listRow,action)[0];assert.equal(b.props.disabled,true);b.props.onClick();assert(dialog(h.render(),mode).props.open);}transport=async()=>{throw new RequestJsonError('Denied','rejected')};await buttons(dialog(h.render(),mode),'Replay exact request')[0].props.onClick();d=dialog(h.render(),mode);assert(editableStates(d).every(Boolean),'later rejection cannot resolve an earlier unknown outcome');assert.equal(buttons(d,'Replay exact request')[0].props.disabled,false);}
+  d=dialog(h.render(),mode);
+  // Dec 2026 fix: FAST_FOOD New Order's "Confirm Order" only enters the bill
+  // preview stage (no network yet); "Payment Received" actually submits.
+  buttons(d,'Confirm Order')[0].props.onClick();
+  d=dialog(h.render(),mode);}else d=openAction(h,mode);transport=async()=>{throw new RequestJsonError('lost ack','unknown')};await buttons(d,mode==='New Order'?'Payment Received':mode)[0].props.onClick();let tree=h.render();d=dialog(tree,mode);
+  // Dec 2026: the FAST_FOOD New Order bill-preview stage has no editable
+  // select/input/textarea fields at all (it's a read-only summary) -- so
+  // there's nothing to find frozen there; Add items/Settle order still
+  // have real editable fields that must freeze.
+  if (mode !== "New Order") assert(editableStates(d).length>0);
+  assert(editableStates(d).every(Boolean),'uncertain intent must not remain editable');const listRow=nodes(tree,n=>n.type==='TableRow'&&text(n).includes('SALE-1'))[0];for(const action of ['Add items','Settle order']){const b=buttons(listRow,action)[0];assert.equal(b.props.disabled,true);b.props.onClick();assert(dialog(h.render(),mode).props.open);}transport=async()=>{throw new RequestJsonError('Denied','rejected')};await buttons(dialog(h.render(),mode),'Replay exact request')[0].props.onClick();d=dialog(h.render(),mode);assert(editableStates(d).every(Boolean),'later rejection cannot resolve an earlier unknown outcome');assert.equal(buttons(d,'Replay exact request')[0].props.disabled,false);}
 });
 test('new-order success closes the modal so its verified receipt is not hidden behind it',async()=>{
 const h=await setup();dialog(h.render(),'New Order').props.onOpenChange(true);
 // Dec 2026 fix: New Order no longer pre-populates an item; select one explicitly.
 nodes(h.render(),n=>n.type==='MenuTilePicker')[0].props.setLines([{menuItemId:'A-dish',qty:1}]);
-const receipt={order:{orderNumber:row.orderNumber,status:'PAID'},kot:[],receipt:{receiptNumber:'RCP-NEW',lines:[],subtotal:'25',taxAmount:'0',totalAmount:'25',vat:{rates:[]},currency:null},inventoryDeducted:[],whatsapp:{attempted:false,sent:false}};transport=async(url,init)=>init?.method==='POST'?receipt:ownerData;await buttons(dialog(h.render(),'New Order'),'Confirm Order')[0].props.onClick();assert.equal(dialog(h.render(),'New Order').props.open,false);assert.match(text(visible(h.render())),/RCP-NEW/);
+// Dec 2026 fix: FAST_FOOD New Order's "Confirm Order" only enters the bill
+// preview stage (no network yet); "Payment Received" actually submits.
+buttons(dialog(h.render(),'New Order'),'Confirm Order')[0].props.onClick();
+const receipt={order:{orderNumber:row.orderNumber,status:'PAID'},kot:[],receipt:{receiptNumber:'RCP-NEW',lines:[],subtotal:'25',taxAmount:'0',totalAmount:'25',vat:{rates:[]},currency:null},inventoryDeducted:[],whatsapp:{attempted:false,sent:false}};transport=async(url,init)=>init?.method==='POST'?receipt:ownerData;await buttons(dialog(h.render(),'New Order'),'Payment Received')[0].props.onClick();assert.equal(dialog(h.render(),'New Order').props.open,false);assert.match(text(visible(h.render())),/RCP-NEW/);
 });
 test('authority changes discard pending UI scope instead of reviving another session intent',async()=>{
 const h=await setup();const d=openAction(h,'Add items');transport=async()=>{throw new RequestJsonError('lost ack','unknown')};await buttons(d,'Add items')[0].props.onClick();selected='B';actor={...actor,id:'second'};h.render();actor={...actor,id:'owner'};const tree=h.render();assert.equal(nodes(tree,n=>n.type==='ShiftHandoverGate')[0].props.branchId,'B');assert(!text(tree).includes('Replay exact request'));

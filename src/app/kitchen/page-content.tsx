@@ -80,7 +80,11 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
   React.useEffect(() => { void reload(); return () => { version.current++; }; }, [reload]);
   function canAct(ticket: PosTicket, action: TicketAction) {
     if (!allowed || !queue || loading || error || !ticket.allowedActions.includes(action)) return false;
-    if (action === "SERVE") return ticket.status === "READY" && queue.capabilities.canCashier && hasCurrentModule(actor, "POS_CASHIER");
+    // Dec 2026 (FAST_FOOD, Owner-requested): a fast-food ticket's only ever
+    // offered action is SERVE straight from SENT (server's allowedActions
+    // already enforces this) -- so SERVE must also be valid from SENT here,
+    // not only from READY as a conventional dine-in ticket requires.
+    if (action === "SERVE") return (ticket.status === "READY" || ticket.status === "SENT") && queue.capabilities.canCashier && hasCurrentModule(actor, "POS_CASHIER");
     return ticket.status === (action === "START" ? "SENT" : "PREPARING") && queue.capabilities.canPrepare && hasCurrentModule(actor, "POS_KITCHEN");
   }
   async function perform(ticket?: PosTicket, action?: TicketAction) {
