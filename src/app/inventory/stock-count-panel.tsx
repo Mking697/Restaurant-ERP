@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ClipboardList, ClipboardCheck } from "lucide-react";
 
 type CountLine = { id: string; rawMaterialId: string; name: string; unit: string; expectedQty: string | null; physicalQty: string | null };
-type CountDetail = { id: string; branchId: string; status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED"; startedById: string; submittedById: string | null; approvedById: string | null; reviewNote: string; lines: CountLine[] };
+type CountDetail = { id: string; branchId: string; countNumber: string; status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED"; startedById: string; submittedById: string | null; approvedById: string | null; reviewNote: string; lines: CountLine[] };
 type CountSummary = { id: string; branchId: string; status: CountDetail["status"]; startedAt: string; submittedAt: string | null; approvedAt: string | null };
 type RawMaterial = { id: string; name: string; unit: string };
 const inputClass = "w-full rounded border p-2";
@@ -136,7 +136,7 @@ export function StockCountPanel({ branchId, refreshToken = 0 }: { branchId: stri
     </div>}
 
     {detail && <div className="space-y-3 rounded-xl border bg-card p-4 sm:p-5">
-      <h3>{uiText("Count")} {detail.id.slice(0, 8)} — {uiText(detail.status)}</h3>
+      <h3>{uiText("Count")} #{detail.countNumber || detail.id.slice(0, 8)} — {uiText(detail.status)}</h3>
       {detail.status === "DRAFT" ? <form onSubmit={submitCount}><fieldset disabled={busy} className="space-y-2">
         {detail.lines.map((line) => <label className="flex items-center justify-between gap-2" key={line.id}>
           {line.name} ({line.unit})

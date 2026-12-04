@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { and, desc, eq, gte, inArray, sum } from "drizzle-orm";
 import { grnLines, grns, indents, indentLines } from "../../db/schema/purchase";
 import { stockTransfers } from "../../db/schema/warehouses";
@@ -8,6 +7,7 @@ import { numeric, string } from "./http";
 import { HttpError } from "./permissions";
 import type { Executor } from "./auth";
 import { decimal, quantity } from "./production-quantity";
+import { nextDisplayNumber } from "./display-sequences";
 
 // Pure, side-effect-free validation/shaping helpers for the Indent + PO
 // workflow — kept out of the route handlers so they can be unit tested
@@ -185,8 +185,12 @@ export function assertPoMatchesIndent(lines: Pick<ParsedPoLine, "rawMaterialId" 
   }
 }
 
-export function generatePoNumber(): string {
-  return `PO-${Date.now().toString(36).toUpperCase()}-${randomUUID().slice(0, 4).toUpperCase()}`;
+export async function generatePoNumber(tx: Executor): Promise<string> {
+  // Dec 2026 (Owner request): a single GLOBAL sequential counter — not
+  // per-warehouse — because poNumber must stay globally unique across both
+  // the CENTRAL and BASE_KITCHEN warehouses (there is no branch to scope
+  // this by; a PO belongs to a warehouse, and there are only two of those).
+  return `PO-${await nextDisplayNumber(tx, "GLOBAL", "PO")}`;
 }
 
 export function assertIndentDraft(status: string) {

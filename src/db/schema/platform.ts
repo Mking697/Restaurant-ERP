@@ -55,8 +55,15 @@ export const displayNumberSequences = pgTable(
   "display_number_sequences",
   {
     id: text("id").primaryKey(),
-    branchId: text("branch_id").notNull().references(() => branches.id),
-    sequenceType: text("sequence_type").notNull(), // "INDENT" | "ORDER"
+    // Dec 2026: widened from a pure branch-scope key — PO numbers are
+    // warehouse-scoped (warehouses has no FK-compatible parent shared with
+    // branches), so this intentionally has NO foreign key any more. It is a
+    // generic scope key: a real branchId, a real warehouseId, or the fixed
+    // sentinel "GLOBAL" for a single shared counter (e.g. central-purchase
+    // PO numbers, which must stay globally unique across both the CENTRAL
+    // and BASE_KITCHEN warehouses).
+    branchId: text("branch_id").notNull(),
+    sequenceType: text("sequence_type").notNull(), // "INDENT" | "ORDER" | "KOT" | "BOT" | "PO" | "RECEIPT" | "COUNT"
     lastValue: integer("last_value").notNull().default(0),
   },
   (table) => [uniqueIndex("display_number_sequences_scope_unique").on(table.branchId, table.sequenceType)]

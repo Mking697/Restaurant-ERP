@@ -64,7 +64,7 @@ export default function WarehousePage() {
   const [rawMaterialId, setRawMaterialId] = React.useState("");
   const [qtyDispatched, setQtyDispatched] = React.useState("1");
   const [dispatchBusy, setDispatchBusy] = React.useState(false);
-  const [approvedIndents, setApprovedIndents] = React.useState<{ id: string; branchId: string; lines: { id: string; rawMaterialId: string; qty: string; name: string; unit: string }[] }[]>([]);
+  const [approvedIndents, setApprovedIndents] = React.useState<{ id: string; branchId: string; indentNumber: string; lines: { id: string; rawMaterialId: string; qty: string; name: string; unit: string }[] }[]>([]);
   const [indentLineId, setIndentLineId] = React.useState("");
   const [requisitionLineId, setRequisitionLineId] = React.useState("");
   // Nov 2026 (real-use audit, GAP: ad-hoc dispatch with no requisition/
@@ -211,7 +211,7 @@ export default function WarehousePage() {
       .catch(() => { if (active) setApprovedIndents([]); });
     return () => { active = false; };
   }, [dispatchOpen, destinationBranchId]);
-  const indentLineChoices = approvedIndents.flatMap((ind) => ind.lines.filter((line) => (line as { lineType?: string }).lineType !== "PREPARED").map((line) => ({ ...line, indentShort: ind.id.slice(0, 8) })));
+  const indentLineChoices = approvedIndents.flatMap((ind) => ind.lines.filter((line) => (line as { lineType?: string }).lineType !== "PREPARED").map((line) => ({ ...line, indentShort: ind.indentNumber ? `#${ind.indentNumber}` : ind.id.slice(0, 8) })));
 
   // Owner's 8-point real-use-audit spec, point #1 (Nov 2026): auto-suggest
   // the correct "From" warehouse the moment a material is picked — a

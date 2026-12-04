@@ -116,11 +116,16 @@ test('bill URL is optional text/URL only, never a fabricated upload path', () =>
   assert.throws(() => p.billUrl(123), e => e.status === 400);
 });
 
-test('generated PO numbers are unique and follow the PO-<time>-<rand> shape', () => {
+test('generated PO numbers are a single global sequential series ("PO-0001", "PO-0002"...)', async () => {
   const p = require('../src/lib/server/purchase.ts');
-  const a = p.generatePoNumber(), b = p.generatePoNumber();
+  // Minimal fake tx mirroring the real atomic INSERT...ON CONFLICT...RETURNING
+  // counter (see display-sequences.ts) well enough to prove sequencing.
+  const counters = new Map();
+  const tx = { execute: async () => { const next = (counters.get('GLOBAL:PO') ?? 0) + 1; counters.set('GLOBAL:PO', next); return { rows: [{ last_value: next }] }; } };
+  const a = await p.generatePoNumber(tx), b = await p.generatePoNumber(tx);
   assert.notEqual(a, b);
-  assert.match(a, /^PO-[0-9A-Z]+-[0-9A-Z]{4}$/);
+  assert.equal(a, 'PO-0001');
+  assert.equal(b, 'PO-0002');
 });
 
 test('status filters reject values outside the real enum', () => {

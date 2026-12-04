@@ -21,7 +21,7 @@ export async function GET(request: Request) {
     const actor = await requireIdentity(request);
     assertModule(actor, "PURCHASE_ORDER");
     const scope = branchScope(actor, new URL(request.url).searchParams.get("branchId"));
-    const rows = await db.select({ id: indents.id, branchId: indents.branchId })
+    const rows = await db.select({ id: indents.id, branchId: indents.branchId, indentNumber: indents.indentNumber })
       .from(indents)
       .where(and(eq(indents.status, "APPROVED"), scope ? eq(indents.branchId, scope) : undefined))
       .orderBy(desc(indents.createdAt)).limit(200);

@@ -10,6 +10,7 @@ import { allowedFields } from "./purchase";
 import { decimal, MAX_QUANTITY, quantity } from "./production-quantity";
 import { postStockMovement } from "./stock-ledger";
 import { allocateConsume, creditBatch } from "./stock-batches";
+import { nextDisplayNumber } from "./display-sequences";
 
 // GAP-007. See src/db/schema/stock-count.ts for the full lifecycle note.
 // Only BRANCH_MANAGER/SUPER_ADMIN may approve or reject a count (the review
@@ -32,7 +33,8 @@ export async function startStockCount(tx: Executor, actor: Identity, branchId: s
   const byMaterial = new Map(stockRows.map((row) => [row.rawMaterialId, row.qtyOnHand]));
 
   const countId = randomUUID();
-  await tx.insert(stockCounts).values({ id: countId, branchId, startedById: actor.id });
+  const countNumber = await nextDisplayNumber(tx, branchId, "COUNT");
+  await tx.insert(stockCounts).values({ id: countId, branchId, countNumber, startedById: actor.id });
   for (const rawMaterialId of ids) {
     // No inventory_stock row yet for this material at this branch means the
     // system's real expected balance is zero — never fabricated, just the

@@ -35,6 +35,10 @@ export const stockCounts = pgTable(
   {
     id: text("id").primaryKey(),
     branchId: text("branch_id").notNull().references(() => branches.id),
+    // Dec 2026 (Owner request: simple sequential display numbers everywhere,
+    // same pattern as indents/orders/KOT) — human-facing "0001" style number,
+    // independent per branch; the internal id is untouched.
+    countNumber: text("count_number").notNull().default(""),
     status: stockCountStatusEnum("status").notNull().default("DRAFT"),
     startedById: text("started_by_id").notNull().references(() => users.id),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),

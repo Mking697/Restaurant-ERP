@@ -269,7 +269,7 @@ export async function createPosOrder(tx: Executor, actor: Identity, branchId: st
   const tickets = await insertLinesAndTickets(tx, orderId, branchId, lines, itemById, branch.vatRatePercent);
   let receiptResult = null;
   if (flow === "PAYMENT_FIRST") {
-    const receiptNumber = `RCP-${Date.now()}-${orderId.slice(0, 4)}`;
+    const receiptNumber = `RCP-${await nextDisplayNumber(tx, branchId, "RECEIPT")}`;
     await tx.insert(posReceipts).values({ id: randomUUID(), orderId, branchId, receiptNumber });
     receiptResult = { receiptNumber, pickupToken, discountPercent: discount.discountPercent, discountAmount: discount.discountAmount, ...receipt(billing.snapshots.map(line => ({ menuItemId: line.menuItemId, name: line.item.name, qty: line.qty, price: line.item.price, vatRatePercent: line.vatRatePercent, productCode: line.item.productCode })), discount.subtotal, discount.taxAmount, discount.totalAmount, payment.tenderCurrencyCode, payment.fxRateToInr, payment.tenderCurrencyAmount) };
   }
@@ -370,7 +370,7 @@ export async function settlePosOrder(tx: Executor, actor: Identity, orderId: str
   if (!savedLines.length) throw new HttpError(409, "Open order has no lines");
   // Collection changes the shift attribution, never the dispatch-time stock/COGS.
   const now = new Date();
-  const receiptNumber = `RCP-${Date.now()}-${orderId.slice(0, 4)}`;
+  const receiptNumber = `RCP-${await nextDisplayNumber(tx, order.branchId, "RECEIPT")}`;
   await tx.insert(posReceipts).values({ id: randomUUID(), orderId, branchId: order.branchId, receiptNumber });
   const [settled] = await tx.update(posOrders).set({ revision: (order.revision ?? 1) + 1, tenderType, tenderCurrencyCode: payment.tenderCurrencyCode, fxRateToInr: payment.fxRateToInr, tenderCurrencyAmount: payment.tenderCurrencyAmount, status: "PAID", settledAt: now, shiftRunId, subtotal: discount.subtotal, taxAmount: discount.taxAmount, totalAmount: discount.totalAmount, discountPercent: discount.discountPercent, discountAmount: discount.discountAmount, discountReason: discount.discountReason, readyForBilling: false }).where(and(eq(posOrders.id, orderId), eq(posOrders.revision, order.revision), eq(posOrders.status, "OPEN"))).returning({ id: posOrders.id });
   if (!settled) throw new HttpError(409, "Order changed concurrently; reload and retry");

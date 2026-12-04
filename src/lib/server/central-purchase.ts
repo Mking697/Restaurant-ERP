@@ -122,7 +122,7 @@ export async function createCentralPurchaseOrder(tx: Executor, actor: Identity, 
   await assertRequestConsumable(tx, requestId, warehouseId, vendorId, lines, valueTsh);
 
   const id = randomUUID();
-  const poNumber = generatePoNumber();
+  const poNumber = await generatePoNumber(tx);
   await tx.insert(centralPurchaseOrders).values({ id, poNumber, warehouseId, vendorId, requestId, createdById: actor.id, status: "CREATED", boughtAt: new Date() });
   await tx.insert(centralPurchaseOrderLines).values(lines.map((l) => ({ id: randomUUID(), poId: id, rawMaterialId: l.rawMaterialId, qty: l.qty, rate: l.rate })));
   const [row] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, id));
