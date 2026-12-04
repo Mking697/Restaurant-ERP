@@ -88,6 +88,7 @@ test("desktop, mobile and header navigation use Next links and expose the prefer
     "@/components/branding-provider": { RestaurantBrand: () => React.createElement("span", null, "QA Restaurant") },
     "@/components/preferences-controls": { PreferencesControls: () => React.createElement("div", { "data-preferences": "true" }) }, "@/lib/i18n": translation,
     "@/lib/preferences": { usePreferences: () => ({ sidebarCollapsed: false, setPreferences() {} }) },
+    "@/components/app-command-palette": { AppCommandPalette: () => null },
   });
   assert.equal(canNavigate(store.verifiedCurrentUser(identity), "/admin/settings/restaurant", "USER_ADMIN"), true);
   assert.equal(canNavigate(store.verifiedCurrentUser({...identity,role:"BRANCH_MANAGER",moduleAccess:["USER_ADMIN"]}), "/admin/settings/restaurant", "USER_ADMIN"), false);

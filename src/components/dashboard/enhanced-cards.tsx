@@ -13,6 +13,7 @@
  */
 import * as React from "react";
 import { ArrowDownRight, ArrowUpRight, Minus, type LucideIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { cn, formatCurrency, formatPercent } from "@/lib/utils";
 
 function compactTsh(value: number): string {
@@ -68,13 +69,14 @@ export function StatCard({ label, value, delta, hint, icon: Icon, accent = "prim
       onKeyDown={onClick && !loading ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); } } : undefined}
     >
       <span aria-hidden="true" className={cn("pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r opacity-90", styles.stripe)} />
+      <AnimatePresence mode="wait" initial={false}>
       {loading ? (
-        <div className="animate-pulse space-y-3" aria-busy="true" aria-label={`Loading ${label}`}>
+        <motion.div key="skeleton" exit={{ opacity: 0 }} className="animate-pulse space-y-3" aria-busy="true" aria-label={`Loading ${label}`}>
           <div className="flex items-center justify-between"><div className="h-3 w-20 rounded bg-muted" /><div className="h-9 w-9 rounded-lg bg-muted" /></div>
           <div className="h-7 w-28 rounded bg-muted" /><div className="h-3 w-24 rounded bg-muted" />
-        </div>
+        </motion.div>
       ) : (
-        <>
+        <motion.div key="content" initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: "easeOut" }}>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
@@ -88,8 +90,9 @@ export function StatCard({ label, value, delta, hint, icon: Icon, accent = "prim
               {hint && <span className="truncate text-muted-foreground text-[13px]">{hint}</span>}
             </div>
           )}
-        </>
+        </motion.div>
       )}
+      </AnimatePresence>
     </div>
   );
 }
