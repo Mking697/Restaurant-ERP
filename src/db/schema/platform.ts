@@ -68,3 +68,25 @@ export const displayNumberSequences = pgTable(
   },
   (table) => [uniqueIndex("display_number_sequences_scope_unique").on(table.branchId, table.sequenceType)]
 );
+
+// Dec 2026 (Owner-requested "what can we improve" pass, final item: trend
+// / day-over-day-week-over-week value change): one row per warehouse TYPE
+// per calendar day, written once daily by the warehouse-valuation-snapshot
+// cron (see src/app/api/cron/warehouse-valuation-snapshot/route.ts), never
+// recomputed retroactively for a past date — a day's snapshot is whatever
+// the valuation genuinely was at the time the cron ran that day, a real
+// point-in-time fact, not a backfilled estimate. No history exists before
+// this table was introduced, so trend only becomes visible once a few
+// days/weeks of snapshots have accumulated.
+export const warehouseValuationSnapshots = pgTable(
+  "warehouse_valuation_snapshots",
+  {
+    id: text("id").primaryKey(),
+    snapshotDate: text("snapshot_date").notNull(), // YYYY-MM-DD, business-calendar date
+    warehouseType: text("warehouse_type").notNull(), // "CENTRAL" | "BASE_KITCHEN"
+    itemCount: integer("item_count").notNull(),
+    totalValue: numeric("total_value", { precision: 14, scale: 2 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("warehouse_valuation_snapshots_date_type_unique").on(table.snapshotDate, table.warehouseType)]
+);

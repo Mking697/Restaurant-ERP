@@ -1,71 +1,20 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db/client";
 import { warehouses } from "@/db/schema/warehouses";
 import { warehouseStock } from "@/db/schema/warehouse-stock";
 import { stockBatches } from "@/db/schema/inventory";
-import { rawMaterials } from "@/db/schema/menu";
+import { warehouseValuationSnapshots } from "@/db/schema/platform";
 import { requireIdentity } from "@/lib/server/auth";
 import { api, json } from "@/lib/server/http";
 import { assertModule } from "@/lib/server/permissions";
 import { inventoryRates } from "@/app/api/reports/_data";
-import { computeInventoryValue } from "@/app/api/reports/_aggregation";
 import { batchDisposition } from "@/lib/server/batch-policy";
 import { businessDateString } from "@/lib/server/business-calendar";
 import { readBusinessPolicy } from "@/lib/server/business-policy";
+import { summarize } from "./_data";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-// Dec 2026 (Owner-requested): the Warehouse page's top stat row only ever
-// showed a combined "Warehouses" count (Central + Base Kitchen + Branch
-// lumped together) with no visibility into how many distinct items or how
-// much money is actually sitting in the Central Warehouse vs the Base
-// Kitchen specifically. Reuses the SAME valuation formula the Dashboard's
-// "Total Inventory Value" KPI already uses (computeInventoryValue +
-// inventoryRates — latest known vendor rate by lockedAt, never a fabricated
-// rate) so the two numbers never silently disagree.
-// Dec 2026 follow-up (Owner-requested "what can we improve" pass, item:
-// dead/slow-moving stock): an item nobody has stock-in'd, dispatched from,
-// or received into for a long stretch is a real signal — either it is
-// quietly going to waste, or nobody actually needs it anymore and money is
-// tied up for no reason. warehouseStock.updatedAt already changes on every
-// real stock movement (stock-in, dispatch debit, transfer receive), so it
-// is a true "last activity" timestamp, not a guess. 30 days is a
-// deliberately simple, fixed threshold — there is no existing Owner
-// setting for this, so it is surfaced plainly in the UI rather than
-// hidden behind an unconfigurable number.
-const STALE_STOCK_DAYS = 30;
-
-async function summarize(type: "CENTRAL" | "BASE_KITCHEN" | "BRANCH", rateMap: Map<string, number>) {
-  const typeWarehouses = await db.select({ id: warehouses.id }).from(warehouses).where(inArray(warehouses.type, [type]));
-  if (!typeWarehouses.length) return { itemCount: 0, totalValue: 0, ratesMissingForCount: 0, lowStockCount: 0, topItems: [] as { name: string; value: number }[], staleCount: 0, staleValue: 0, allItems: [] as { name: string; qty: number; value: number }[] };
-  const ids = typeWarehouses.map((w) => w.id);
-  const rows = await db.select({ rawMaterialId: warehouseStock.rawMaterialId, qtyOnHand: warehouseStock.qtyOnHand, minStockLevel: warehouseStock.minStockLevel, name: rawMaterials.name, updatedAt: warehouseStock.updatedAt })
-    .from(warehouseStock).innerJoin(rawMaterials, eq(rawMaterials.id, warehouseStock.rawMaterialId)).where(inArray(warehouseStock.warehouseId, ids));
-  const withStock = rows.filter((r) => Number(r.qtyOnHand) > 0);
-  // Several warehouses of the same type can each stock the SAME material —
-  // combine their quantities before valuing/ranking so one real item never
-  // appears twice in the Top 5 under the same name.
-  const qtyByMaterial = new Map<string, { name: string; qty: number }>();
-  for (const row of withStock) {
-    const existing = qtyByMaterial.get(row.rawMaterialId);
-    qtyByMaterial.set(row.rawMaterialId, { name: row.name, qty: (existing?.qty ?? 0) + Number(row.qtyOnHand) });
-  }
-  const itemCount = qtyByMaterial.size;
-  const lowStockCount = rows.filter((r) => Number(r.minStockLevel) > 0 && Number(r.qtyOnHand) < Number(r.minStockLevel)).length;
-  const staleCutoff = Date.now() - STALE_STOCK_DAYS * 86400000;
-  const staleRows = withStock.filter((r) => r.updatedAt.getTime() < staleCutoff);
-  const staleCount = staleRows.length;
-  const staleValue = Math.round(staleRows.reduce((sum, r) => sum + Number(r.qtyOnHand) * (rateMap.get(r.rawMaterialId) ?? 0), 0) * 100) / 100;
-  const { totalInventoryValueInr, ratesMissingForCount } = computeInventoryValue(withStock, rateMap);
-  const valuedItems = [...qtyByMaterial.entries()]
-    .map(([rawMaterialId, { name, qty }]) => ({ name, qty, value: qty * (rateMap.get(rawMaterialId) ?? 0), hasRate: rateMap.has(rawMaterialId) }))
-    .filter((r) => r.hasRate && r.value > 0)
-    .sort((a, b) => b.value - a.value)
-    .map(({ name, qty, value }) => ({ name, qty: Math.round(qty * 1000) / 1000, value: Math.round(value * 100) / 100 }));
-  const topItems = valuedItems.slice(0, 5);
-  return { itemCount, totalValue: totalInventoryValueInr, ratesMissingForCount, lowStockCount, topItems, staleCount, staleValue, allItems: valuedItems };
-}
 
 // Dec 2026 follow-up (Owner-requested "what can we improve" pass, item #2):
 // money sitting in HELD/expired lots or in untracked ("unbatched") quantity
@@ -128,6 +77,25 @@ async function atRisk(type: "CENTRAL" | "BASE_KITCHEN", rateMap: Map<string, num
   return { atRiskValue: Math.round(total * 100) / 100, valueUnknownForCount: unknownCount, nearExpiryValue: Math.round(nearExpiryTotal * 100) / 100 };
 }
 
+// Dec 2026 (final item of the Owner's "what can we improve" pass): a
+// day-over-day / week-over-week value trend, computed from the real daily
+// snapshots the warehouse-valuation-snapshot cron writes (see
+// src/app/api/cron/warehouse-valuation-snapshot/route.ts). Returns null
+// (never a fabricated/guessed delta) when no snapshot exists that far back
+// yet — the UI shows nothing rather than a misleading 0%.
+async function trend(type: "CENTRAL" | "BASE_KITCHEN", currentValue: number) {
+  const dateNDaysAgo = (n: number) => businessDateString(new Date(Date.now() - n * 86400000));
+  const [yesterday, lastWeek] = await Promise.all([
+    db.select({ totalValue: warehouseValuationSnapshots.totalValue }).from(warehouseValuationSnapshots).where(and(eq(warehouseValuationSnapshots.warehouseType, type), eq(warehouseValuationSnapshots.snapshotDate, dateNDaysAgo(1)))).limit(1),
+    db.select({ totalValue: warehouseValuationSnapshots.totalValue }).from(warehouseValuationSnapshots).where(and(eq(warehouseValuationSnapshots.warehouseType, type), eq(warehouseValuationSnapshots.snapshotDate, dateNDaysAgo(7)))).limit(1),
+  ]);
+  const pctChange = (base: number) => (base > 0 ? Math.round(((currentValue - base) / base) * 1000) / 10 : null);
+  return {
+    dayOverDayPercent: yesterday[0] ? pctChange(Number(yesterday[0].totalValue)) : null,
+    weekOverWeekPercent: lastWeek[0] ? pctChange(Number(lastWeek[0].totalValue)) : null,
+  };
+}
+
 export async function GET(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
@@ -143,9 +111,13 @@ export async function GET(request: Request) {
       atRisk("CENTRAL", rateMap, warnCutoff),
       atRisk("BASE_KITCHEN", rateMap, warnCutoff),
     ]);
+    const [centralTrend, baseKitchenTrend] = await Promise.all([
+      trend("CENTRAL", central.totalValue),
+      trend("BASE_KITCHEN", baseKitchen.totalValue),
+    ]);
     return json({
-      central: { ...central, ...centralRisk },
-      baseKitchen: { ...baseKitchen, ...baseKitchenRisk },
+      central: { ...central, ...centralRisk, ...centralTrend },
+      baseKitchen: { ...baseKitchen, ...baseKitchenRisk, ...baseKitchenTrend },
       branchStores,
       nearExpiryWarningConfigured: warnDays !== null,
     });
