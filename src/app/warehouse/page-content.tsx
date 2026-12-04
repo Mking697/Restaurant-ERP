@@ -7,6 +7,7 @@ import { PreparedBatchPanel } from "./prepared-batch-panel";
 import { BaseKitchenProductionPanel } from "./base-kitchen-production-panel";
 import { BaseKitchenDispatchPanel } from "./base-kitchen-dispatch-panel";
 import { BaseKitchenMaterialRequestsPanel } from "./base-kitchen-material-requests-panel";
+import { BatchPanel } from "../inventory/batch-panel";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/page-header";
@@ -380,6 +381,7 @@ export default function WarehousePage() {
     return <Tabs defaultValue="inventory" value={type === "BASE_KITCHEN" ? baseKitchenTab : undefined} onValueChange={type === "BASE_KITCHEN" ? setBaseKitchenTab : undefined}>
       <TabsList className="h-auto flex-wrap">
         <TabsTrigger value="inventory">{uiText("Inventory")}</TabsTrigger>
+        <TabsTrigger value="expiry">{uiText("Expiry & Batches", "Expiry aur Batches")}</TabsTrigger>
         <TabsTrigger value="transfer">{uiText("Stock Transfer")}</TabsTrigger>
         <TabsTrigger value="purchase">{uiText("Purchase")}</TabsTrigger>
         <TabsTrigger value="pending">{uiText("Pending Request")}</TabsTrigger>
@@ -400,6 +402,14 @@ export default function WarehousePage() {
           </TableBody></Table>
           {!loading && !typeWarehouses.length && <EmptyState icon={WarehouseIcon} title={noWarehouseMsg} />}
         </CardContent></Card>
+      </TabsContent>
+      <TabsContent value="expiry">
+        <p className="mb-3 text-sm text-muted-foreground">{uiText(
+          "Har batch/lot ki expiry yahan dikhti hai. HELD/unknown-expiry stock tab tak dispatch nahi ho sakta jab tak Owner use \u2018Verify lot\u2019 karke real expiry na de. Unbatched/HELD quantity ko \u2018Reconcile exact lots\u2019 se asli batch records mein todna hota hai.",
+          "Har batch/lot ki expiry yahan dikhti hai. HELD/unknown-expiry stock tab tak dispatch nahi ho sakta jab tak Owner use \u2018Verify lot\u2019 karke real expiry na de. Unbatched/HELD quantity ko \u2018Reconcile exact lots\u2019 se asli batch records mein todna hota hai."
+        )}</p>
+        {typeWarehouses.map(w => <BatchPanel key={w.id} warehouseId={w.id} />)}
+        {!typeWarehouses.length && <EmptyState icon={WarehouseIcon} title={noWarehouseMsg} />}
       </TabsContent>
       <TabsContent value="transfer">{renderStockTransferTab(type, typeTransfers)}</TabsContent>
       <TabsContent value="purchase"><CentralPurchasePanel key={scopeKey + "-purchase-" + type} warehouses={typeWarehouses} materials={materials} warehouseTypeLabel={label} /></TabsContent>

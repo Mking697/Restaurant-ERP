@@ -9,7 +9,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { BatchPanel } from "../inventory/batch-panel";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PackageSearch } from "lucide-react";
 const UNITS = ["kg", "g", "ltr", "ml", "pcs", "box", "pack"];
@@ -169,7 +168,6 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
         <label className="block space-y-1 text-xs font-medium"><span>{uiText("Stock-in note")}</span><Input maxLength={500} value={note} onChange={e => setNote(e.target.value)} /></label>
         <Button type="submit" disabled={busy}>{newItemMode ? uiText("Add Item & record stock-in") : uiText("Record central stock-in")}</Button>
       </fieldset></form>
-      <BatchPanel warehouseId={warehouseId} refreshToken={refresh} />
       <Dialog open={!!editTarget} onOpenChange={value => { if (!editBusy && !value) setEditTarget(null); }}><DialogContent><DialogHeader><DialogTitle>{uiText("Edit Min/Max")}</DialogTitle><DialogDescription>{uiText(`${materials.find(m => m.id === editTarget?.rawMaterialId)?.name ?? ""} — qty on hand is not editable here; that only changes via a real stock movement.`)}</DialogDescription></DialogHeader>
         <form onSubmit={saveMinMax}><fieldset disabled={editBusy} className="space-y-3">
           {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
