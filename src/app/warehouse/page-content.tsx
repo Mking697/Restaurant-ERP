@@ -50,7 +50,7 @@ export default function WarehousePage() {
   const [storedMaterials, setMaterials] = React.useState<RawMaterialRow[]>([]);
   const [storedCentralRequirements, setCentralRequirements] = React.useState<PendingRequirementRow[]>([]);
   const [storedBaseKitchenRequirements, setBaseKitchenRequirements] = React.useState<PendingRequirementRow[]>([]);
-  const [valuation, setValuation] = React.useState<{ central: { itemCount: number; totalValue: number; ratesMissingForCount: number }; baseKitchen: { itemCount: number; totalValue: number; ratesMissingForCount: number } } | null>(null);
+  const [valuation, setValuation] = React.useState<{ central: { itemCount: number; totalValue: number; ratesMissingForCount: number; atRiskValue: number; valueUnknownForCount: number; nearExpiryValue: number }; baseKitchen: { itemCount: number; totalValue: number; ratesMissingForCount: number; atRiskValue: number; valueUnknownForCount: number; nearExpiryValue: number }; branchStores: { itemCount: number; totalValue: number; ratesMissingForCount: number }; nearExpiryWarningConfigured: boolean } | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
   const [message, setMessage] = React.useState("");
@@ -119,7 +119,7 @@ export default function WarehousePage() {
         requestJson<{ rawMaterials: RawMaterialRow[] }>("/api/raw-materials"),
         requestJson<{ requirements: PendingRequirementRow[] }>("/api/warehouses/pending-requirements?type=CENTRAL"),
         requestJson<{ requirements: PendingRequirementRow[] }>("/api/warehouses/pending-requirements?type=BASE_KITCHEN"),
-        requestJson<{ central: { itemCount: number; totalValue: number; ratesMissingForCount: number }; baseKitchen: { itemCount: number; totalValue: number; ratesMissingForCount: number } }>("/api/warehouses/valuation"),
+        requestJson<{ central: { itemCount: number; totalValue: number; ratesMissingForCount: number; atRiskValue: number; valueUnknownForCount: number; nearExpiryValue: number }; baseKitchen: { itemCount: number; totalValue: number; ratesMissingForCount: number; atRiskValue: number; valueUnknownForCount: number; nearExpiryValue: number }; branchStores: { itemCount: number; totalValue: number; ratesMissingForCount: number }; nearExpiryWarningConfigured: boolean }>("/api/warehouses/valuation"),
       ]);
       if (!current() || token !== readVersion.current) return;
       setLoadedScope(scopeKey); setWarehouses(wh.warehouses); setTransfers(tr.stockTransfers); setMaterials(mat.rawMaterials);
@@ -497,7 +497,7 @@ export default function WarehousePage() {
           icon={Boxes}
           accent="primary"
           loading={loading}
-          hint={valuation ? (valuation.central.ratesMissingForCount ? uiText(`${valuation.central.itemCount} items — ${valuation.central.ratesMissingForCount} missing a vendor rate, excluded from value`) : uiText(`${valuation.central.itemCount} items`)) : undefined}
+          hint={valuation ? `${valuation.central.itemCount} ${uiText("items")}${valuation.central.ratesMissingForCount ? ` — ${valuation.central.ratesMissingForCount} ${uiText("missing a vendor rate, excluded from value")}` : ""}${valuation.central.atRiskValue > 0 ? ` · ${uiText("At risk (HELD/unbatched)")}: ${formatCurrency(valuation.central.atRiskValue)}` : ""}${valuation.central.nearExpiryValue > 0 ? ` · ${uiText("Expiring soon")}: ${formatCurrency(valuation.central.nearExpiryValue)}` : ""}` : undefined}
         />
         <StatCard
           label={uiText("Base Kitchen Stock")}
@@ -505,9 +505,17 @@ export default function WarehousePage() {
           icon={Boxes}
           accent="chart-2"
           loading={loading}
-          hint={valuation ? (valuation.baseKitchen.ratesMissingForCount ? uiText(`${valuation.baseKitchen.itemCount} items — ${valuation.baseKitchen.ratesMissingForCount} missing a vendor rate, excluded from value`) : uiText(`${valuation.baseKitchen.itemCount} items`)) : undefined}
+          hint={valuation ? `${valuation.baseKitchen.itemCount} ${uiText("items")}${valuation.baseKitchen.ratesMissingForCount ? ` — ${valuation.baseKitchen.ratesMissingForCount} ${uiText("missing a vendor rate, excluded from value")}` : ""}${valuation.baseKitchen.atRiskValue > 0 ? ` · ${uiText("At risk (HELD/unbatched)")}: ${formatCurrency(valuation.baseKitchen.atRiskValue)}` : ""}${valuation.baseKitchen.nearExpiryValue > 0 ? ` · ${uiText("Expiring soon")}: ${formatCurrency(valuation.baseKitchen.nearExpiryValue)}` : ""}` : undefined}
         />
       </div>
+      {valuation && !valuation.nearExpiryWarningConfigured && (
+        <p className="mb-6 -mt-3 text-xs text-muted-foreground">
+          {uiText(
+            "Near-expiry warning is not configured — enable it in Business Policy settings to also see an \"Expiring soon\" value above.",
+            "Near-expiry warning configure nahi hai — Business Policy settings mein ise on karein taaki upar \"Expiring soon\" value bhi dikhe."
+          )}
+        </p>
+      )}
       <Tabs defaultValue="central-warehouse">
         <TabsList><TabsTrigger value="central-warehouse" className="gap-1.5"><WarehouseIcon className="size-4" />{uiText("Central Warehouse")}</TabsTrigger><TabsTrigger value="base-kitchen" className="gap-1.5"><Store className="size-4" />{uiText("Base Kitchen")}</TabsTrigger><TabsTrigger value="branch-stores" className="gap-1.5"><Store className="size-4" />{uiText("Branch Stores")}</TabsTrigger></TabsList>
         <TabsContent value="central-warehouse">{renderWarehouseTypeWorkspace("CENTRAL")}</TabsContent>
@@ -517,6 +525,16 @@ export default function WarehousePage() {
               belong to either Central Warehouse or Base Kitchen — moved into
               their own top-level tab so they stop cluttering those tabs'
               Inventory pages. */}
+          <div className="mb-4 grid gap-4 sm:grid-cols-1">
+            <StatCard
+              label={uiText("Branch Stores Stock")}
+              value={valuation ? formatCurrency(valuation.branchStores.totalValue) : "—"}
+              icon={Boxes}
+              accent="chart-1"
+              loading={loading}
+              hint={valuation ? (valuation.branchStores.ratesMissingForCount ? uiText(`${valuation.branchStores.itemCount} items across all branches — ${valuation.branchStores.ratesMissingForCount} missing a vendor rate, excluded from value`) : uiText(`${valuation.branchStores.itemCount} items across all branches`)) : undefined}
+            />
+          </div>
           <Card className="mt-4"><CardContent className="pt-5 space-y-3">
             <h3 className="flex items-center gap-2 text-sm font-semibold"><Store className="size-4 text-muted-foreground" />{uiText("Branch Stores")} ({branchWarehouses.length})</h3>
             <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
