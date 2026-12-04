@@ -6,7 +6,7 @@ const esc = value => String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<
 const palette = { frontend: ['#083344','#22d3ee'], backend: ['#064e3b','#34d399'], database: ['#4c1d95','#a78bfa'], security: ['#881337','#fb7185'], message: ['#78350f','#fbbf24'] };
 const lanes = [
   ['shifts','Branch Shift Cycle'], ['pos','Branch POS'], ['kitchen','Recipe / Semi-FG / Kitchen'],
-  ['inventory','Inventory / Warehouse'], ['purchase','Purchase / GRN'], ['billing','Billing / VAT'],
+  ['inventory','Inventory / Warehouse'], ['purchase','Purchase / GRN'], ['centralpurchase','Central Warehouse Purchase (v1)'], ['billing','Billing / VAT'],
   ['whatsapp','Customer WhatsApp'], ['privacy','Privacy / Official Records'], ['tasks','Tasks / Checklists'],
   ['workforce','Attendance / Leave / Payroll'], ['admin','Users / Branches / Access'], ['insights','Dashboard / Reports / MIS'],
   ['invoice','Vendor Invoice / Settlement'], ['accounts','Accounts / Posted Costs'], ['automation','Scheduled Staff Summary'],
@@ -35,12 +35,18 @@ node('warehouse','inventory',0,'Warehouse Receive','Credits branch stock','backe
 node('stock_deduct','inventory',1,'Stock Deduct','Atomic, no double-use','database',0,'Receipt: Billing lane');
 node('low_stock','inventory',2,'Low Stock','Configured min/max','security',0,'Count: Staff Summary');
 node('inventory_stock','inventory',4,'Branch Raw Stock','Unique branch + item','database',0,'Transfer / GRN / sale');
+node('stock_count','inventory',3,'Physical Stock Count','Blind count + review','security',0,'No. #0001; no self-approve');
 node('indent','purchase',0,'Raise Indent','Branch + materials');
 node('indent_approve','purchase',1,'Indent Decision','History / spike gate','security',0,'Spike: approver ping');
 node('po','purchase',2,'Purchase Order','Locked quantities');
 node('bill','purchase',3,'Bill + Receive','Private bill upload','backend');
 node('grn','purchase',4,'GRN Quality','PASS / FAIL / PARTIAL','backend');
 node('vendor_return','purchase',5,'Vendor Claim','Failed qty at PO rate','database',0,'Settle: Invoice lane');
+node('cp_request','centralpurchase',0,'CP Request','Warehouse + vendor','frontend');
+node('cp_approve','centralpurchase',1,'CP Decision','Threshold gate or auto','security');
+node('cp_po','centralpurchase',2,'CP Purchase Order','Locked lines + rates','backend',0,'PO No: global PO-0001 series');
+node('cp_receive','centralpurchase',3,'CP Receive + Quality','One GRN per PO','backend',0,'PASS / FAIL / PARTIAL');
+node('cp_invoice','centralpurchase',4,'CP Invoice + Pay','3-way match \u2192 paid','database',0,'Scoped by warehouse type');
 node('receipt','billing',0,'Paid POS Receipt','After full settlement','frontend',0,'Stock: posted at dispatch');
 node('vat_invoice','billing',1,'VAT Invoice','Branch / item VAT','database',0,'Tender: FX Snapshot');
 node('thankyou_billing','billing',2,'Thank You','Optional send','message',-38);
@@ -119,6 +125,8 @@ edge('stock_check','stock_deduct','write','consume once');
 edge('warehouse','stock_deduct','reference'); edge('stock_deduct','low_stock','reference');
 chain(['indent','indent_approve','po','bill','grn']); edge('grn','vendor_return','reference');
 edge('grn','inventory_stock','write','accepted qty only');
+chain(['cp_request','cp_approve','cp_po','cp_receive','cp_invoice']); edge('cp_receive','inventory_stock','write','accepted qty, central/BK stock');
+edge('inventory_stock','stock_count','reference','blind cutoff snapshot'); edge('stock_count','inventory_stock','write','approved delta only');
 edge('receipt','vat_invoice'); edge('vat_invoice','thankyou_billing','write'); edge('vat_invoice','vat_summary','reference');
 edge('vat_invoice','thankyou','reference','optional text');
 edge('vat_invoice','fx','reference','','note');
@@ -178,8 +186,9 @@ card('Kitchen KOT + Prepared Stock View',[
 ],['src/app/pos/page-content.tsx']);
 card('Central + Branch Warehouse Records',[
   'Warehouse and transfer records are saved. A dispatch records quantity and destination; dispatch alone does not credit destination inventory.',
+  'Dec 2026 security-audit fix: dispatching OUT of a CENTRAL/BASE_KITCHEN warehouse now requires assertWarehouseManagerAccess for that exact warehouse type — a generic INVENTORY-module holder (e.g. a plain Branch Manager) can no longer dispatch stock they do not manage. An ad-hoc dispatch request (no linked requisition/indent) additionally requires assertAnyWarehouseManagerRole to even raise it, and separation-of-duty blocks the proposer from also deciding their own request.',
   'Do not read the Central warehouse label as proof of a complete central-stock debit ledger. This map distinguishes transfer paperwork from the destination receipt posting.'
-],['src/app/api/stock-transfers/route.ts','src/db/schema/warehouses.ts']);
+],['src/app/api/stock-transfers/route.ts','src/app/api/stock-transfers/ad-hoc-requests/route.ts','src/db/schema/warehouses.ts'],'security');
 card('Warehouse Receive - Destination Stock Credit',[
   'Receiving a DISPATCHED transfer credits qtyReceived to its destination branch raw inventory, creates a missing stock row and marks the transfer received.',
   'The response records dispatched-versus-received variance. It is not an automatic vendor refund or a second GRN quality decision.'
@@ -191,9 +200,10 @@ card('Inventory - Sale, GRN and Thresholds',[
 ],['src/db/schema/inventory.ts','src/lib/server/grn-quality.ts']);
 card('POS Receipt - Two Billing Counters',[
   'Persisted-source PROFORMA and automatic paid FINAL documents use permanent PF-/INV- branch/EAT-year sequence numbers. FINAL links the existing receipt and applicable proforma; it is not another sale. Immutable seller, item/name/code/price/effective VAT and FX snapshots survive master changes. TIN/VRN stay null/unverified; old missing snapshots remain unavailable. POS_CASHIER reads/prints after current branch/Owner-only checks; POS_KITCHEN alone has no financial access. Invoice-only browser print is separate from KOT/BOT. Issue/read/reprint creates no stock, payment or revenue.',
+  'Dec 2026: the human-facing Receipt Number itself was simplified from a timestamp/uuid string to a simple per-branch sequential counter (RCP-0001, RCP-0002, ...) via nextDisplayNumber(branchId, "RECEIPT") — never resets, rolls back cleanly if the creating transaction fails. This is the plain receipt label the cashier/customer sees; it is separate from the PF-/INV- document sequence above.',
   'Counter 1/2 is saved on the sale. Counters share branch inventory and shift rules; the code does not promise independent cash-drawer ledgers.',
   'Overnight OPEN tables are retained with priority within the disclosed 200-row bound. Paid totals cover the full Tanzania settlement-day scope, including legacy completed sales, not just displayed rows. A lost acknowledgment permits only exact-key replay, not another payment.'
-],['src/app/api/pos/orders/route.ts']);
+],['src/app/api/pos/orders/route.ts','src/lib/server/display-sequences.ts']);
 card('Tanzania VAT - Current Implemented Rate Path',[
   'Line product-code snapshots preserve VAT export grouping even if the catalog code changes; captured effective rates remain authoritative. Only uncaptured legacy values fall back to existing live configuration. Documents do not create a second reporting/revenue source or change tax policy.',
   'The app computes flat VAT per line: branch vatRatePercent override if present, otherwise the item rate (default 18%). It has no Indian state-tax split.',
@@ -241,20 +251,37 @@ card('Accounts - Real Ledgers and Costs',[
   'P&L combines permitted completed-sale revenue, captured COGS, posted expenses and finalized labor. With incomplete order costs it withholds COGS/gross profit rather than presenting a partial sum as complete.'
 ],['src/lib/server/accounts-ledger.ts','src/lib/server/expenses.ts','src/app/api/accounts/profit-loss/route.ts']);
 card('Release Snapshot + What Live Means',[
-  'Current application reference: main 6e3b9ad, deployed November 5, 2026. Neon migration 0052 was applied and tracked (0044 through 0052 cover takeaway tokens, opening float, shift-linked expenses, HO cash dispatch, WhatsApp opt-out, customer registry, reward ledger and QR tokens). Guide status for Purchase and Accounts is Live DB.',
-  'Tasks, Purchase, Dashboard, Reports, MIS, clone and Workforce now use real server/database workflows; the old demo/not-deployed labels in this artifact have been removed.',
+  'Current application reference: main 57c458b, deployed December 4, 2026. 73 Drizzle migrations applied and tracked (0000 through 0072). Since the prior Nov 5 2026 snapshot (migration 0052): Base Kitchen prepared-stock production/dispatch, the Central Warehouse purchase pipeline (v1), simple sequential Indent/Order/KOT-BOT/PO/Receipt/Stock-Count numbers, a Dec 2026 security audit (stock-transfer/ad-hoc-dispatch warehouse-manager scoping, POS void/cancel restricted to POS_CASHIER rather than POS_WAITER, per-task-type Tasks visibility, central-purchase per-warehouse-type read scoping, pos-order-reversals read requiring POS_CASHIER) and a full visual-redesign pass across roughly 24 pages (styling only, no logic change).',
+  'Tasks, Purchase, Dashboard, Reports, MIS, clone, Workforce and Central Purchase now use real server/database workflows; the old demo/not-deployed labels in this artifact have been removed.',
   'Deployed code is not proof of configured provider delivery, completed statutory filing, full bank integration or every feature in a generic ERP product. This artifact is documentation only.'
-],['CLAUDE.md','src/lib/guide-content.ts'],'frontend');
+],['CLAUDE.md','src/lib/server/display-sequences.ts'],'frontend');
 card('Tasks - Real Recurring + One-Time Work',[
   'Recurring/checklist definitions save frequency and anchor. Authenticated cron generates due task_instances, including bounded catch-up. One-time delegation saves a branch-bound assignee and deadline.',
   'Doer/authorized completion is persisted; one-time work requires evidence. Checklist is the recurring engine, not a separate automatic next-step chain. Due reminders and overdue escalation use one-shot claims and send after transaction commit.',
+  'Dec 2026 security-audit fix: list visibility is now gated per task TYPE via canSeeTaskType — holding only TASKS_RECURRING no longer exposes ONE_TIME (delegation) evidence/photos/geolocation and vice versa; a bare CHECKLISTS grant alone unlocks no branch-wide visibility into either type. Every user always still sees tasks directly assigned to them regardless of grants.',
   'The configured Vercel task cron is daily at 03:00 UTC. Overdue processing happens when a tick runs; the code does not guarantee delivery exactly 30 minutes after a deadline.'
-],['src/app/tasks/page-content.tsx','src/app/api/cron/tasks/route.ts','src/lib/server/task-generation.ts']);
+],['src/app/tasks/page-content.tsx','src/app/api/cron/tasks/route.ts','src/lib/server/tasks.ts']);
 card('Purchase / GRN - Real Persisted Chain',[
   'Indent lines save to DB. Complete purchase-history coverage drives the spike decision; insufficient/spiking history routes for approval and best-effort approver WhatsApp ping.',
   'Store PO binds every quantity to the approved indent and saves rates; general purchases use descriptions. Bought / Bill / Material Received stages save and receiving creates GRN lines.',
-  'Every quality line records accepted/failed quantities atomically. PASS/PARTIAL posts accepted raw stock once; failed quantities create expected vendor claims at saved PO rates. Claims are not proof of money received.'
-],['src/lib/server/purchase.ts','src/lib/server/grn-quality.ts','src/lib/server/vendor-returns.ts']);
+  'Every quality line records accepted/failed quantities atomically. PASS/PARTIAL posts accepted raw stock once; failed quantities create expected vendor claims at saved PO rates. Claims are not proof of money received.',
+  'Dec 2026: Indent No. is now a simple per-branch sequential number (0001, 0002, ...) shown on the indent list, PO creation and the warehouse dispatch picker, replacing a cryptic internal-id fragment. It is a pure display field — the real indent id used internally is unchanged.'
+],['src/lib/server/purchase.ts','src/lib/server/grn-quality.ts','src/lib/server/vendor-returns.ts','src/lib/server/display-sequences.ts']);
+card('Physical Stock Count - Blind Count, Independent Review',[
+  'Start Count freezes an expected-quantity snapshot (current inventory_stock) for chosen raw materials without revealing it; the counter enters physical quantities blind and Submits once. A different Branch Manager/Owner — never the submitter — Approves or Rejects.',
+  'Approval applies the submitted-minus-expected delta against whatever the CURRENT live balance is at approval time, never an overwrite — so a GRN/sale/transfer that happened between cutoff and approval is never silently erased. A shortfall draws FEFO across stockBatches (expired/held allowed, since this is an audited real reduction); a surplus becomes one new UNKNOWN/held batch.',
+  'Dec 2026: each count is labeled with a simple per-branch sequential Stock Count No. (Count #0001, #0002, ...) via nextDisplayNumber(branchId,\'COUNT\'), replacing a raw internal-id fragment on the review screen.'
+],['src/lib/server/stock-count.ts','src/app/inventory/stock-count-panel.tsx','src/lib/server/display-sequences.ts']);
+card('Central Warehouse Purchase Pipeline (v1)',[
+  'A separate purchasing flow for the Central/Base Kitchen warehouses themselves, reached from Warehouse → Central Purchase: Request (vendor + material lines) → threshold-gated or auto Approval → Purchase Order (locked lines/rates) → Receive (at most one GRN per PO, no multi-delivery split) → PASS/FAIL/PARTIAL quality → accepted qty posts as a real batch lot → vendor invoice with automatic 3-way match → Accounts approval → Mark Paid.',
+  'Dec 2026 security-audit fix: reading a PO\'s requests/orders/GRNs/bill/invoice now requires assertCentralPoWarehouseAccess — the actor must manage THAT PO\'s own warehouse (CENTRAL vs BASE_KITCHEN), or be Owner. A CENTRAL warehouse manager previously could read/write a BASE_KITCHEN PO\'s data by id alone; that cross-warehouse-type leak is closed.',
+  'PO Number is a single GLOBAL sequential series (PO-0001, PO-0002, ...) shared across BOTH warehouses, not reset per warehouse — deliberate, since poNumber must stay globally unique.'
+],['src/lib/server/central-purchase.ts','src/app/api/central-purchase/requests/route.ts','src/app/api/central-purchase/orders/route.ts'],'security');
+card('Sequential Display Numbers - Indent / Order / KOT / BOT / PO / Receipt / Count',[
+  'Dec 2026 (Owner request): every cryptic timestamp/uuid-style number shown to staff — Indent No., Order No., KOT/BOT ticket number, Central Purchase PO No., POS Receipt No. and Stock Count No. — was replaced with a simple, human-readable, zero-padded sequential number (0001, 0002, ... growing past 9999 naturally, never resetting). The underlying internal system id (order.id, indent.id, etc.) used everywhere in the API/database is completely untouched — only the human-facing display field changed.',
+  'nextDisplayNumber(tx, scopeId, type) is one atomic INSERT...ON CONFLICT DO UPDATE...RETURNING against display_number_sequences, run in the SAME transaction as the row it numbers — so a rolled-back create (e.g. a failed order) never leaks a number, unlike a native Postgres SEQUENCE. Each (scopeId, type) pair is independent: Indent/Order/KOT/BOT/Receipt/Count are scoped per branch; PO uses the fixed scope "GLOBAL" since it must be unique across every warehouse.',
+  'A one-time migration backfilled every pre-existing row with a real sequential number ordered by its original creation time, per scope, then seeded each counter to continue exactly where the backfill ended — nothing was left blank and no new number can collide with a backfilled one.'
+],['src/lib/server/display-sequences.ts','src/db/schema/platform.ts']);
 card('Users, Branches, Access + Clone',[
   'Roles, branch membership and module grants are enforced on server reads/writes as well as navigation. Job title alone does not supply a module permission.',
   'Owner-only Clone Branch is a real backend transaction copying approved menu/BOM/checklist configuration, not sales, stock, employees or financial history. Deletion readiness is a read-only linked-record check, not forced deletion.'
@@ -303,8 +330,8 @@ card('Payment Capture - Verified Collection Evidence',[
 card('Void / Reversal of a Paid Order',[
   "Voiding an order lets a Manager or Owner void an already PAID/COMPLETED order with a 3-500 character reason. It NEVER edits the original payment/receipt/FINAL/COGS rows — those stay immutable — and instead inserts one append-only pos_order_reversals record capturing the prior status, the cogsAmount at void time and the payment amount as refundLiabilityAmount (a recorded liability figure, not a bank refund or cash-drawer movement).",
   "Each order line is individually classified: a line whose kitchen ticket never reached SERVED (or had no ticket at all is treated conservatively as already handed over) is restocked through the real stock-ledger seam; an already-SERVED line is recorded as wastedLines only, with no new wastage-ledger posting in this pass. If the recipe/BOM used for restock lookup fails for any reason, the void still proceeds — affected lines fall back to wasted, never a silent partial restock. An exact-reason replay on an already-voided order returns the existing record; a different reason on an already-voided order is rejected with 409.",
-  "Void authority requires lifecycleCapabilities(actor).canCancel and the actor's own branch (or Owner/SUPER_ADMIN); an OPEN (never-paid) order uses the separate existing cancel action, not this void path."
-],['src/lib/server/pos-order-reversals.ts','src/db/schema/pos-order-reversals.ts'],'security');
+  "Void authority requires lifecycleCapabilities(actor).canCancel and the actor's own branch (or Owner/SUPER_ADMIN); an OPEN (never-paid) order uses the separate existing cancel action, not this void path. Dec 2026 security-audit fix: canCancel = Owner/SUPER_ADMIN, or a Branch Manager who ALSO independently holds the POS_CASHIER module grant (the narrower canBill check) — a Branch Manager holding only POS_WAITER can no longer void a paid order. Reading an order's reversal/refund detail is separately gated behind the POS_CASHIER module (assertModule), not just authentication."
+],['src/lib/server/pos-order-reversals.ts','src/db/schema/pos-order-reversals.ts','src/lib/server/pos-lifecycle-policy.ts'],'security');
 card('Shift Cash Custody - Opening Float, Live Summary, Linked Expense',[
   "A branch's first-ever shift run may record an optional Manager/Owner-only opening float (non-negative, explicit zero distinct from not-provided); every later run instead carries forward the real accepted handover balance, so this float can never silently re-apply to a second run.",
   "The live shift summary is a pure read-model over the CURRENT open run — no new table — showing actual collected Cash/Card/UPI/Other via the same collection seam shift-close uses, completed/paid totals with the established visible/actual/owner-only split, and every branch-wide currently-OPEN order (carried over by policy, never force-completed, flagged if dispatched under an earlier already-ended run).",

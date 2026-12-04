@@ -8,10 +8,10 @@ const file = path.join(__dirname, '../docs/restaurant-erp-full-process-flow.html
 test('full process-flow artifact is reproducible with valid source references', () => {
   validate();
   assert.equal(fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'), render());
-  assert.equal(lanes.length, 18);
-  assert.equal(nodes.length, 93);
-  assert.equal(edges.filter(e => e.route !== 'note').length, 84);
-  assert.equal(cards.length, 45);
+  assert.equal(lanes.length, 19);
+  assert.equal(nodes.length, 99);
+  assert.equal(edges.filter(e => e.route !== 'note').length, 91);
+  assert.equal(cards.length, 48);
 });
 test('current flow preserves original module domains and adds invoice/accounts/automation', () => {
   for (const id of ['shifts','pos','kitchen','inventory','purchase','billing','whatsapp','privacy','tasks','workforce','admin','insights','invoice','accounts','automation']) {
