@@ -198,7 +198,7 @@ async function insertLinesAndTickets(tx: Executor, orderId: string, branchId: st
   const tickets = [];
   for (const plan of plans) {
     const ticketId = randomUUID();
-    const ticketNumber = `${plan.ticketType}-${Date.now()}-${ticketId.slice(0, 4)}`;
+    const ticketNumber = `${plan.ticketType}-${await nextDisplayNumber(tx, branchId, plan.ticketType)}`;
     await tx.insert(posProductionTickets).values({ id: ticketId, orderId, branchId, station: plan.station, ticketNumber, status: "SENT", revision: 1, snapshotLines: plan.lines.map(line => ({ orderLineId: line.orderLineId, menuItemId: line.menuItemId, name: line.name, qty: line.qty })) });
     await tx.insert(posProductionTicketLines).values(plan.lines.map(line => ({ id: randomUUID(), ticketId, orderLineId: line.orderLineId })));
     tickets.push({ id: ticketId, ticketNumber, station: plan.station, ticketType: plan.ticketType, lines: plan.lines.map(({ orderLineId: _orderLineId, ...line }) => line) });

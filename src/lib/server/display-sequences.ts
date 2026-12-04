@@ -12,7 +12,7 @@ import type { Executor } from "./auth";
 // a rolled-back create also rolls back its reserved number — no permanent
 // gap from a failed attempt, unlike a real DB SEQUENCE (which is
 // non-transactional and would leak numbers on every rollback).
-export type DisplaySequenceType = "INDENT" | "ORDER";
+export type DisplaySequenceType = "INDENT" | "ORDER" | "KOT" | "BOT";
 
 export async function nextDisplayNumber(tx: Executor, branchId: string, type: DisplaySequenceType): Promise<string> {
   const result = await tx.execute<{ last_value: number }>(sql`
