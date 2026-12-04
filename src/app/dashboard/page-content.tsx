@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BranchRevenueBarChart } from "@/components/charts/charts";
 import { StatCard, RevenueOverviewCard, SalesByCategoryCard, DataCard } from "@/components/dashboard/enhanced-cards";
+import { PendingWorkWidget } from "@/components/pending-work-widget";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useSelectedBranchId } from "@/lib/current-branch";
 import { hasCurrentModule, requestJson, RequestJsonError, useCurrentUser } from "@/lib/current-user";
@@ -91,6 +92,8 @@ function DashboardContent() {
       />
 
       {loadError && <p className="mb-4 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-2 text-sm text-destructive">{loadError}</p>}
+
+      <PendingWorkWidget />
 
       <a
         href="/guide"

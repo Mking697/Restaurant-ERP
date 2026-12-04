@@ -4,6 +4,7 @@ import { useUiCopy } from "@/lib/ui-copy";
 import * as React from "react";
 import { AppShell, canNavigate } from "@/components/app-shell";
 import { PageHeader } from "@/components/page-header";
+import { PendingWorkWidget } from "@/components/pending-work-widget";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -95,6 +96,11 @@ export default function GuideBookPage() {
         title={uiText("Guide Book")}
         description={t(`Only modules you can access are shown. Signed in as ${user.name} (${user.role.replace(/_/g, " ")}).`, `Sirf aapke access wale modules dikhte hain. Login: ${user.name} (${user.role.replace(/_/g, " ")}).`)}
       />
+      {/* Dec 2026 (Owner-requested): this is the literal first screen every
+          user lands on right after login (window.location.assign("/guide")
+          in auth-form.tsx) -- their pending work needs to be visible HERE,
+          not only inside each module page they might never open. */}
+      <PendingWorkWidget />
 
       <Card className="mb-6">
         <CardContent className="space-y-2 p-4 text-sm text-muted-foreground">
