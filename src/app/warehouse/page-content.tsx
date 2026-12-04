@@ -381,6 +381,7 @@ export default function WarehousePage() {
     return <Tabs defaultValue="inventory" value={type === "BASE_KITCHEN" ? baseKitchenTab : undefined} onValueChange={type === "BASE_KITCHEN" ? setBaseKitchenTab : undefined}>
       <TabsList className="h-auto flex-wrap">
         <TabsTrigger value="inventory">{uiText("Inventory")}</TabsTrigger>
+        <TabsTrigger value="warehouses">{uiText("Warehouses")}</TabsTrigger>
         <TabsTrigger value="expiry">{uiText("Expiry & Batches", "Expiry aur Batches")}</TabsTrigger>
         <TabsTrigger value="transfer">{uiText("Stock Transfer")}</TabsTrigger>
         <TabsTrigger value="purchase">{uiText("Purchase")}</TabsTrigger>
@@ -396,6 +397,8 @@ export default function WarehousePage() {
       <TabsContent value="material-requests"><BaseKitchenMaterialRequestsPanel mode={type} /></TabsContent>
       <TabsContent value="inventory">
         <CentralStockPanel key={scopeKey + "-" + type} warehouses={typeWarehouses} materials={materials} label={uiText(`${label} stock-in and balances`)} onMaterialCreated={loadAll} onMaterialDeleted={loadAll} />
+      </TabsContent>
+      <TabsContent value="warehouses">
         <Card className="mt-4"><CardContent className="pt-5">
           <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
             {typeWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
@@ -485,22 +488,23 @@ export default function WarehousePage() {
         <StatCard label={uiText("Pending Requests")} value={String(centralRequirements.length + baseKitchenRequirements.length)} icon={ClipboardList} accent="chart-4" loading={loading} />
       </div>
       <Tabs defaultValue="central-warehouse">
-        <TabsList><TabsTrigger value="central-warehouse" className="gap-1.5"><WarehouseIcon className="size-4" />{uiText("Central Warehouse")}</TabsTrigger><TabsTrigger value="base-kitchen" className="gap-1.5"><Store className="size-4" />{uiText("Base Kitchen")}</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="central-warehouse" className="gap-1.5"><WarehouseIcon className="size-4" />{uiText("Central Warehouse")}</TabsTrigger><TabsTrigger value="base-kitchen" className="gap-1.5"><Store className="size-4" />{uiText("Base Kitchen")}</TabsTrigger><TabsTrigger value="branch-stores" className="gap-1.5"><Store className="size-4" />{uiText("Branch Stores")}</TabsTrigger></TabsList>
         <TabsContent value="central-warehouse">{renderWarehouseTypeWorkspace("CENTRAL")}</TabsContent>
         <TabsContent value="base-kitchen">{renderWarehouseTypeWorkspace("BASE_KITCHEN")}</TabsContent>
+        <TabsContent value="branch-stores">
+          {/* Dec 2026: branch Stores (each branch's own stock location) don't
+              belong to either Central Warehouse or Base Kitchen — moved into
+              their own top-level tab so they stop cluttering those tabs'
+              Inventory pages. */}
+          <Card className="mt-4"><CardContent className="pt-5 space-y-3">
+            <h3 className="flex items-center gap-2 text-sm font-semibold"><Store className="size-4 text-muted-foreground" />{uiText("Branch Stores")} ({branchWarehouses.length})</h3>
+            <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
+              {branchWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
+            </TableBody></Table>
+            {!loading && !branchWarehouses.length && <EmptyState icon={Store} title={uiText("No branch stores yet — create a BRANCH warehouse per branch.", "Abhi tak koi branch store nahi — har branch ke liye BRANCH warehouse banao.")} />}
+          </CardContent></Card>
+        </TabsContent>
       </Tabs>
-
-      {/* Dec 2026: branch Stores (each branch's own stock location) don't
-          belong to either Central Warehouse or Base Kitchen tab — kept as
-          its own small section below so Owner can still rename/delete one
-          if needed. */}
-      <Card className="mt-4"><CardContent className="pt-5 space-y-3">
-        <h3 className="flex items-center gap-2 text-sm font-semibold"><Store className="size-4 text-muted-foreground" />{uiText("Branch Stores")} ({branchWarehouses.length})</h3>
-        <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
-          {branchWarehouses.map((w) => <TableRow key={w.id}><TableCell>{w.name}</TableCell><TableCell>{branchLabel(w.branchId)}</TableCell>{isOwner && <TableCell className="space-x-1"><Button size="sm" variant="ghost" disabled={!!renameBusyId} onClick={() => { setRenameTarget({ id: w.id, name: w.name }); setRenameValue(w.name); }}><Pencil className="size-4" /> {uiText("Rename")}</Button><Button size="sm" variant="ghost" disabled={!!deleteBusyId} onClick={() => deleteWarehouse(w)}><Trash2 className="size-4" /> {deleteBusyId === w.id ? uiText("Deleting…") : uiText("Delete")}</Button></TableCell>}</TableRow>)}
-        </TableBody></Table>
-        {!loading && !branchWarehouses.length && <EmptyState icon={Store} title={uiText("No branch stores yet — create a BRANCH warehouse per branch.", "Abhi tak koi branch store nahi — har branch ke liye BRANCH warehouse banao.")} />}
-      </CardContent></Card>
     </>}
   </AppShell>;
 }
