@@ -22,5 +22,23 @@ export default function PageContent({initial}: {initial: Branding}) {
  return <AppShell activeHref="/admin/settings/restaurant"><h1 className="text-2xl font-semibold">{t("Restaurant Settings", "Restaurant ki Settings")}</h1><p className="mt-2 text-sm text-muted-foreground">{t("Owner only. This name and logo appear for all branches, on sign-in and in the browser tab.", "Sirf Owner. Yeh naam aur logo saari branches, login aur browser tab par dikhenge.")}</p>
  <form onSubmit={submit} className="mt-6 max-w-lg space-y-4 rounded-xl border bg-card p-5"><BrandingFields name={name} onName={setName} logoUrl={saved.logoUrl} logo={logo} onLogo={setLogo} onBusy={setReading} disabled={busy}/>
  {error && <p role="alert" className="text-sm text-destructive">{translateError(error)}</p>}{success && <p role="status" className="rounded-md bg-success/10 px-3 py-2 text-sm text-success">{t("Restaurant branding saved.", "Restaurant ka naam aur logo save ho gaye.")}</p>}
- <button disabled={busy || reading} className="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">{busy ? t("Saving…", "Save ho raha hai…") : t("Save restaurant", "Restaurant save karein")}</button></form></AppShell>;
+ <button disabled={busy || reading} className="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50">{busy ? t("Saving…", "Save ho raha hai…") : t("Save restaurant", "Restaurant save karein")}</button></form>
+ {/* Dec 2026 (App Downloads improvement #4): preview exactly what the Waiter/Kitchen/POS
+     installable-app home-screen icon will look like, BEFORE/AFTER a logo change --
+     these images are the real /api/pwa/icon output, not a mockup. */}
+ <div className="mt-6 max-w-lg rounded-xl border bg-card p-5">
+   <h2 className="text-sm font-medium">{t("App icon preview", "App Icon Preview")}</h2>
+   <p className="mt-1 text-xs text-muted-foreground">{t("This is the icon staff will see on their phone's home screen after installing Waiter/Kitchen/POS.", "Waiter/Kitchen/POS install karne ke baad staff ke phone ke home screen par yahi icon dikhega.")}</p>
+   <div className="mt-3 flex items-end gap-4">
+     <div className="text-center">
+       <img src={`/api/pwa/icon?size=192&purpose=any&v=${encodeURIComponent(saved.logoUrl ?? "default")}`} alt="" width={64} height={64} className="rounded-lg border bg-white" />
+       <p className="mt-1 text-[11px] text-muted-foreground">{t("Normal", "Normal")}</p>
+     </div>
+     <div className="text-center">
+       <img src={`/api/pwa/icon?size=192&purpose=maskable&v=${encodeURIComponent(saved.logoUrl ?? "default")}`} alt="" width={64} height={64} className="rounded-full border bg-white" />
+       <p className="mt-1 text-[11px] text-muted-foreground">{t("Android (circular)", "Android (circular)")}</p>
+     </div>
+   </div>
+ </div>
+ </AppShell>;
 }

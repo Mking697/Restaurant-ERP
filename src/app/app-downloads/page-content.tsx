@@ -24,7 +24,11 @@ export default function AppDownloadsPage() {
       {APPS.filter(app => hasCurrentModule(actor, ...app.module)).map(app => <Card key={app.href}>
         <CardHeader><CardTitle>{uiText(...app.name)}</CardTitle><CardDescription>{uiText(...app.desc)}</CardDescription></CardHeader>
         <CardContent className="space-y-3">
-          <Button asChild><Link href={app.href}>{uiText("Open app", "App kholo")}</Link></Button>
+          <div className="flex items-start gap-3">
+            <Button asChild><Link href={app.href}>{uiText("Open app", "App kholo")}</Link></Button>
+            {/* Dec 2026: scan-to-open on the staff's OWN phone/tablet, no typing a URL. */}
+            <img src={`/api/app-downloads/qr?app=${app.href.slice(1)}`} alt={uiText("Scan to open on your phone", "Apne phone par kholne ke liye scan karein")} width={72} height={72} className="rounded border bg-white p-1" />
+          </div>
           <div className="space-y-1 text-xs text-muted-foreground">
             <p className="font-medium text-foreground">{uiText("Android / Chrome / Edge:", "Android / Chrome / Edge:")}</p>
             <p>{uiText("Open the app above, then tap \"Install this app\" at the top — or tap the browser menu → \"Install app\" / \"Add to Home screen\".", "Upar app kholo, phir \"Install this app\" dabao — ya browser menu → \"Install app\" / \"Add to Home screen\" dabao.")}</p>

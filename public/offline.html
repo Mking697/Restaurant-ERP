@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>No connection</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; display: flex; min-height: 100vh; align-items: center; justify-content: center; margin: 0; padding: 24px; text-align: center; }
+  .box { max-width: 360px; }
+  h1 { font-size: 1.25rem; margin-bottom: 8px; }
+  p { color: #64748b; font-size: 0.95rem; line-height: 1.5; }
+  button { margin-top: 16px; background: #0f172a; color: #fff; border: none; border-radius: 8px; padding: 10px 20px; font-size: 0.95rem; cursor: pointer; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <h1>No internet connection</h1>
+    <p>This page needs a connection to load. It will retry automatically once the network is back, or tap below.</p>
+    <button onclick="location.reload()">Try again</button>
+  </div>
+  <script>
+    // Auto-retry the instant the device reconnects — staff shouldn't have to
+    // remember to tap the button after Wi-Fi/mobile data comes back.
+    window.addEventListener("online", () => location.reload());
+  </script>
+</body>
+</html>
