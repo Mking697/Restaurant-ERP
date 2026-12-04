@@ -122,6 +122,20 @@ export function CommandPalette({ items, onSelect, onDismiss, open, placeholder =
 
   useEffect(() => { if (open) { setQuery(""); requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true })); } }, [open, setQuery]);
 
+  // Dec 2026 fix: the "Esc" tag used to be plain static text (not clickable at
+  // all -- looked like a button but did nothing), and the keyboard Escape
+  // only worked while focus stayed inside the text input. A document-level
+  // listener now closes the palette on Escape regardless of what has focus
+  // inside it (clicking a row can shift focus away from the input).
+  useEffect(() => {
+    if (!open) return;
+    function onDocKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") { event.preventDefault(); onDismiss?.(); }
+    }
+    document.addEventListener("keydown", onDocKeyDown, true);
+    return () => document.removeEventListener("keydown", onDocKeyDown, true);
+  }, [open, onDismiss]);
+
   const spring = reduced ? { duration: 0 } : CELL;
   const [host, setHost] = useState<HTMLElement | null>(null);
   useEffect(() => setHost(document.body), []);
@@ -159,7 +173,7 @@ export function CommandPalette({ items, onSelect, onDismiss, open, placeholder =
               value={query} placeholder={placeholder} onChange={(e) => setQuery(e.target.value)} onKeyDown={onKeyDown}
               className="h-full min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
             />
-            <span className="shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">Esc</span>
+            <button type="button" onClick={() => onDismiss?.()} className="shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label={label ? `${label} — close` : "Close"}>Esc</button>
           </div>
           <div className="relative" style={{ height }}>
             <ul ref={listRef} id={`${uid}-list`} role="listbox" aria-label={label} onMouseDown={(e) => e.preventDefault()}
