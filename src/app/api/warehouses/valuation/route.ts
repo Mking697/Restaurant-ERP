@@ -1,8 +1,9 @@
-import { inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db/client";
 import { warehouses } from "@/db/schema/warehouses";
 import { warehouseStock } from "@/db/schema/warehouse-stock";
 import { stockBatches } from "@/db/schema/inventory";
+import { rawMaterials } from "@/db/schema/menu";
 import { requireIdentity } from "@/lib/server/auth";
 import { api, json } from "@/lib/server/http";
 import { assertModule } from "@/lib/server/permissions";
@@ -25,13 +26,29 @@ export const dynamic = "force-dynamic";
 // rate) so the two numbers never silently disagree.
 async function summarize(type: "CENTRAL" | "BASE_KITCHEN" | "BRANCH", rateMap: Map<string, number>) {
   const typeWarehouses = await db.select({ id: warehouses.id }).from(warehouses).where(inArray(warehouses.type, [type]));
-  if (!typeWarehouses.length) return { itemCount: 0, totalValue: 0, ratesMissingForCount: 0 };
+  if (!typeWarehouses.length) return { itemCount: 0, totalValue: 0, ratesMissingForCount: 0, lowStockCount: 0, topItems: [] as { name: string; value: number }[] };
   const ids = typeWarehouses.map((w) => w.id);
-  const rows = await db.select({ rawMaterialId: warehouseStock.rawMaterialId, qtyOnHand: warehouseStock.qtyOnHand }).from(warehouseStock).where(inArray(warehouseStock.warehouseId, ids));
+  const rows = await db.select({ rawMaterialId: warehouseStock.rawMaterialId, qtyOnHand: warehouseStock.qtyOnHand, minStockLevel: warehouseStock.minStockLevel, name: rawMaterials.name })
+    .from(warehouseStock).innerJoin(rawMaterials, eq(rawMaterials.id, warehouseStock.rawMaterialId)).where(inArray(warehouseStock.warehouseId, ids));
   const withStock = rows.filter((r) => Number(r.qtyOnHand) > 0);
-  const itemCount = new Set(withStock.map((r) => r.rawMaterialId)).size;
+  // Several warehouses of the same type can each stock the SAME material —
+  // combine their quantities before valuing/ranking so one real item never
+  // appears twice in the Top 5 under the same name.
+  const qtyByMaterial = new Map<string, { name: string; qty: number }>();
+  for (const row of withStock) {
+    const existing = qtyByMaterial.get(row.rawMaterialId);
+    qtyByMaterial.set(row.rawMaterialId, { name: row.name, qty: (existing?.qty ?? 0) + Number(row.qtyOnHand) });
+  }
+  const itemCount = qtyByMaterial.size;
+  const lowStockCount = rows.filter((r) => Number(r.minStockLevel) > 0 && Number(r.qtyOnHand) < Number(r.minStockLevel)).length;
   const { totalInventoryValueInr, ratesMissingForCount } = computeInventoryValue(withStock, rateMap);
-  return { itemCount, totalValue: totalInventoryValueInr, ratesMissingForCount };
+  const topItems = [...qtyByMaterial.entries()]
+    .map(([rawMaterialId, { name, qty }]) => ({ name, value: qty * (rateMap.get(rawMaterialId) ?? 0), hasRate: rateMap.has(rawMaterialId) }))
+    .filter((r) => r.hasRate && r.value > 0)
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 5)
+    .map(({ name, value }) => ({ name, value: Math.round(value * 100) / 100 }));
+  return { itemCount, totalValue: totalInventoryValueInr, ratesMissingForCount, lowStockCount, topItems };
 }
 
 // Dec 2026 follow-up (Owner-requested "what can we improve" pass, item #2):

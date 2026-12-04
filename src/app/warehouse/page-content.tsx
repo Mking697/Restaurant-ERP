@@ -45,12 +45,14 @@ export default function WarehousePage() {
   const isOwner = actor.role === "SUPER_ADMIN";
 
   const [baseKitchenTab, setBaseKitchenTab] = React.useState("inventory");
+  const [centralTab, setCentralTab] = React.useState("inventory");
+  const [outerTab, setOuterTab] = React.useState("central-warehouse");
   const [storedWarehouses, setWarehouses] = React.useState<WarehouseRow[]>([]);
   const [storedTransfers, setTransfers] = React.useState<TransferRow[]>([]);
   const [storedMaterials, setMaterials] = React.useState<RawMaterialRow[]>([]);
   const [storedCentralRequirements, setCentralRequirements] = React.useState<PendingRequirementRow[]>([]);
   const [storedBaseKitchenRequirements, setBaseKitchenRequirements] = React.useState<PendingRequirementRow[]>([]);
-  const [valuation, setValuation] = React.useState<{ central: { itemCount: number; totalValue: number; ratesMissingForCount: number; atRiskValue: number; valueUnknownForCount: number; nearExpiryValue: number }; baseKitchen: { itemCount: number; totalValue: number; ratesMissingForCount: number; atRiskValue: number; valueUnknownForCount: number; nearExpiryValue: number }; branchStores: { itemCount: number; totalValue: number; ratesMissingForCount: number }; nearExpiryWarningConfigured: boolean } | null>(null);
+  const [valuation, setValuation] = React.useState<{ central: { itemCount: number; totalValue: number; ratesMissingForCount: number; atRiskValue: number; valueUnknownForCount: number; nearExpiryValue: number; lowStockCount: number; topItems: { name: string; value: number }[] }; baseKitchen: { itemCount: number; totalValue: number; ratesMissingForCount: number; atRiskValue: number; valueUnknownForCount: number; nearExpiryValue: number; lowStockCount: number; topItems: { name: string; value: number }[] }; branchStores: { itemCount: number; totalValue: number; ratesMissingForCount: number; lowStockCount: number }; nearExpiryWarningConfigured: boolean } | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
   const [message, setMessage] = React.useState("");
@@ -119,7 +121,7 @@ export default function WarehousePage() {
         requestJson<{ rawMaterials: RawMaterialRow[] }>("/api/raw-materials"),
         requestJson<{ requirements: PendingRequirementRow[] }>("/api/warehouses/pending-requirements?type=CENTRAL"),
         requestJson<{ requirements: PendingRequirementRow[] }>("/api/warehouses/pending-requirements?type=BASE_KITCHEN"),
-        requestJson<{ central: { itemCount: number; totalValue: number; ratesMissingForCount: number; atRiskValue: number; valueUnknownForCount: number; nearExpiryValue: number }; baseKitchen: { itemCount: number; totalValue: number; ratesMissingForCount: number; atRiskValue: number; valueUnknownForCount: number; nearExpiryValue: number }; branchStores: { itemCount: number; totalValue: number; ratesMissingForCount: number }; nearExpiryWarningConfigured: boolean }>("/api/warehouses/valuation"),
+        requestJson<{ central: { itemCount: number; totalValue: number; ratesMissingForCount: number; atRiskValue: number; valueUnknownForCount: number; nearExpiryValue: number; lowStockCount: number; topItems: { name: string; value: number }[] }; baseKitchen: { itemCount: number; totalValue: number; ratesMissingForCount: number; atRiskValue: number; valueUnknownForCount: number; nearExpiryValue: number; lowStockCount: number; topItems: { name: string; value: number }[] }; branchStores: { itemCount: number; totalValue: number; ratesMissingForCount: number; lowStockCount: number }; nearExpiryWarningConfigured: boolean }>("/api/warehouses/valuation"),
       ]);
       if (!current() || token !== readVersion.current) return;
       setLoadedScope(scopeKey); setWarehouses(wh.warehouses); setTransfers(tr.stockTransfers); setMaterials(mat.rawMaterials);
@@ -381,7 +383,7 @@ export default function WarehousePage() {
     const requirements = type === "CENTRAL" ? centralRequirements : baseKitchenRequirements;
     const label = type === "CENTRAL" ? uiText("Central Warehouse") : uiText("Base Kitchen");
     const noWarehouseMsg = type === "CENTRAL" ? uiText("No Central Warehouse yet — create one.", "Abhi tak koi Central Warehouse nahi — ek banao.") : uiText("No Base Kitchen warehouse yet — only one is ever needed; create it once.", "Abhi tak koi Base Kitchen warehouse nahi — sirf ek hi chahiye; ek baar banao.");
-    return <Tabs defaultValue="inventory" value={type === "BASE_KITCHEN" ? baseKitchenTab : undefined} onValueChange={type === "BASE_KITCHEN" ? setBaseKitchenTab : undefined}>
+    return <Tabs defaultValue="inventory" value={type === "BASE_KITCHEN" ? baseKitchenTab : centralTab} onValueChange={type === "BASE_KITCHEN" ? setBaseKitchenTab : setCentralTab}>
       <TabsList className="h-auto flex-wrap">
         <TabsTrigger value="inventory">{uiText("Inventory")}</TabsTrigger>
         <TabsTrigger value="warehouses">{uiText("Warehouses")}</TabsTrigger>
@@ -497,7 +499,8 @@ export default function WarehousePage() {
           icon={Boxes}
           accent="primary"
           loading={loading}
-          hint={valuation ? `${valuation.central.itemCount} ${uiText("items")}${valuation.central.ratesMissingForCount ? ` — ${valuation.central.ratesMissingForCount} ${uiText("missing a vendor rate, excluded from value")}` : ""}${valuation.central.atRiskValue > 0 ? ` · ${uiText("At risk (HELD/unbatched)")}: ${formatCurrency(valuation.central.atRiskValue)}` : ""}${valuation.central.nearExpiryValue > 0 ? ` · ${uiText("Expiring soon")}: ${formatCurrency(valuation.central.nearExpiryValue)}` : ""}` : undefined}
+          onClick={() => { setOuterTab("central-warehouse"); setCentralTab("inventory"); }}
+          hint={valuation ? `${valuation.central.itemCount} ${uiText("items")}${valuation.central.lowStockCount ? ` · ${valuation.central.lowStockCount} ${uiText("below min")}` : ""}${valuation.central.ratesMissingForCount ? ` — ${valuation.central.ratesMissingForCount} ${uiText("missing a vendor rate, excluded from value")}` : ""}${valuation.central.atRiskValue > 0 ? ` · ${uiText("At risk (HELD/unbatched)")}: ${formatCurrency(valuation.central.atRiskValue)}` : ""}${valuation.central.nearExpiryValue > 0 ? ` · ${uiText("Expiring soon")}: ${formatCurrency(valuation.central.nearExpiryValue)}` : ""}` : undefined}
         />
         <StatCard
           label={uiText("Base Kitchen Stock")}
@@ -505,9 +508,30 @@ export default function WarehousePage() {
           icon={Boxes}
           accent="chart-2"
           loading={loading}
-          hint={valuation ? `${valuation.baseKitchen.itemCount} ${uiText("items")}${valuation.baseKitchen.ratesMissingForCount ? ` — ${valuation.baseKitchen.ratesMissingForCount} ${uiText("missing a vendor rate, excluded from value")}` : ""}${valuation.baseKitchen.atRiskValue > 0 ? ` · ${uiText("At risk (HELD/unbatched)")}: ${formatCurrency(valuation.baseKitchen.atRiskValue)}` : ""}${valuation.baseKitchen.nearExpiryValue > 0 ? ` · ${uiText("Expiring soon")}: ${formatCurrency(valuation.baseKitchen.nearExpiryValue)}` : ""}` : undefined}
+          onClick={() => { setOuterTab("base-kitchen"); setBaseKitchenTab("inventory"); }}
+          hint={valuation ? `${valuation.baseKitchen.itemCount} ${uiText("items")}${valuation.baseKitchen.lowStockCount ? ` · ${valuation.baseKitchen.lowStockCount} ${uiText("below min")}` : ""}${valuation.baseKitchen.ratesMissingForCount ? ` — ${valuation.baseKitchen.ratesMissingForCount} ${uiText("missing a vendor rate, excluded from value")}` : ""}${valuation.baseKitchen.atRiskValue > 0 ? ` · ${uiText("At risk (HELD/unbatched)")}: ${formatCurrency(valuation.baseKitchen.atRiskValue)}` : ""}${valuation.baseKitchen.nearExpiryValue > 0 ? ` · ${uiText("Expiring soon")}: ${formatCurrency(valuation.baseKitchen.nearExpiryValue)}` : ""}` : undefined}
         />
       </div>
+      {valuation && (valuation.central.topItems.length > 0 || valuation.baseKitchen.topItems.length > 0) && (
+        <div className="mb-6 grid gap-4 sm:grid-cols-2">
+          {valuation.central.topItems.length > 0 && (
+            <details className="rounded-xl border border-border/80 bg-card p-4 text-sm">
+              <summary className="cursor-pointer font-semibold">{uiText("Top 5 by value — Central Warehouse", "Top 5 value ke hisaab se — Central Warehouse")}</summary>
+              <ul className="mt-2 space-y-1">
+                {valuation.central.topItems.map((it) => <li key={it.name} className="flex justify-between gap-3"><span className="truncate text-muted-foreground">{it.name}</span><span className="tabular-nums">{formatCurrency(it.value)}</span></li>)}
+              </ul>
+            </details>
+          )}
+          {valuation.baseKitchen.topItems.length > 0 && (
+            <details className="rounded-xl border border-border/80 bg-card p-4 text-sm">
+              <summary className="cursor-pointer font-semibold">{uiText("Top 5 by value — Base Kitchen", "Top 5 value ke hisaab se — Base Kitchen")}</summary>
+              <ul className="mt-2 space-y-1">
+                {valuation.baseKitchen.topItems.map((it) => <li key={it.name} className="flex justify-between gap-3"><span className="truncate text-muted-foreground">{it.name}</span><span className="tabular-nums">{formatCurrency(it.value)}</span></li>)}
+              </ul>
+            </details>
+          )}
+        </div>
+      )}
       {valuation && !valuation.nearExpiryWarningConfigured && (
         <p className="mb-6 -mt-3 text-xs text-muted-foreground">
           {uiText(
@@ -516,7 +540,7 @@ export default function WarehousePage() {
           )}
         </p>
       )}
-      <Tabs defaultValue="central-warehouse">
+      <Tabs value={outerTab} onValueChange={setOuterTab}>
         <TabsList><TabsTrigger value="central-warehouse" className="gap-1.5"><WarehouseIcon className="size-4" />{uiText("Central Warehouse")}</TabsTrigger><TabsTrigger value="base-kitchen" className="gap-1.5"><Store className="size-4" />{uiText("Base Kitchen")}</TabsTrigger><TabsTrigger value="branch-stores" className="gap-1.5"><Store className="size-4" />{uiText("Branch Stores")}</TabsTrigger></TabsList>
         <TabsContent value="central-warehouse">{renderWarehouseTypeWorkspace("CENTRAL")}</TabsContent>
         <TabsContent value="base-kitchen">{renderWarehouseTypeWorkspace("BASE_KITCHEN")}</TabsContent>
@@ -532,7 +556,7 @@ export default function WarehousePage() {
               icon={Boxes}
               accent="chart-1"
               loading={loading}
-              hint={valuation ? (valuation.branchStores.ratesMissingForCount ? uiText(`${valuation.branchStores.itemCount} items across all branches — ${valuation.branchStores.ratesMissingForCount} missing a vendor rate, excluded from value`) : uiText(`${valuation.branchStores.itemCount} items across all branches`)) : undefined}
+              hint={valuation ? `${valuation.branchStores.itemCount} ${uiText("items across all branches")}${valuation.branchStores.lowStockCount ? ` · ${valuation.branchStores.lowStockCount} ${uiText("below min")}` : ""}${valuation.branchStores.ratesMissingForCount ? ` — ${valuation.branchStores.ratesMissingForCount} ${uiText("missing a vendor rate, excluded from value")}` : ""}` : undefined}
             />
           </div>
           <Card className="mt-4"><CardContent className="pt-5 space-y-3">

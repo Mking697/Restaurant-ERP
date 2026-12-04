@@ -52,11 +52,21 @@ export interface StatCardProps {
   accent?: StatAccent;
   invertTrend?: boolean;
   loading?: boolean;
+  onClick?: () => void;
 }
-export function StatCard({ label, value, delta, hint, icon: Icon, accent = "primary", invertTrend = false, loading = false }: StatCardProps) {
+export function StatCard({ label, value, delta, hint, icon: Icon, accent = "primary", invertTrend = false, loading = false, onClick }: StatCardProps) {
   const styles = ACCENT_STYLES[accent];
   return (
-    <div className="group relative flex h-full flex-col justify-between overflow-hidden rounded-xl border border-border/80 bg-card p-4 text-card-foreground shadow-xs transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-sm sm:p-4.5">
+    <div
+      className={cn(
+        "group relative flex h-full flex-col justify-between overflow-hidden rounded-xl border border-border/80 bg-card p-4 text-card-foreground shadow-xs transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-sm sm:p-4.5",
+        onClick && !loading && "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      )}
+      role={onClick && !loading ? "button" : undefined}
+      tabIndex={onClick && !loading ? 0 : undefined}
+      onClick={onClick && !loading ? onClick : undefined}
+      onKeyDown={onClick && !loading ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); } } : undefined}
+    >
       <span aria-hidden="true" className={cn("pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r opacity-90", styles.stripe)} />
       {loading ? (
         <div className="animate-pulse space-y-3" aria-busy="true" aria-label={`Loading ${label}`}>
