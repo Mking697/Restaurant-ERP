@@ -284,6 +284,31 @@ export default function WarehousePage() {
     finally { if (current()) setReceiveBusy(false); }
   }
 
+  // Dec 2026 (Owner-requested, extracted shared row renderer): same exact
+  // "Receive"/"Confirm Receipt" row used by both the Central/Base Kitchen
+  // "Stock Transfer" sub-tab AND the new "Incoming Deliveries" section on
+  // the "Branch Stores" tab below — one definition, so both locations can
+  // never drift apart.
+  function transferRow(t: TransferRow) {
+    return <TableRow key={t.id} className={t.status === "DISPATCHED" ? "border-l-2 border-l-warning" : t.status === "CANCELLED" ? "border-l-2 border-l-destructive" : "border-l-2 border-l-success"}>
+      <TableCell>{materialLabel(t.rawMaterialId)}</TableCell>
+      <TableCell>{warehouseLabel(t.fromWarehouseId)}</TableCell>
+      <TableCell>{warehouseLabel(t.toWarehouseId)}</TableCell>
+      <TableCell>{t.qtyDispatched}</TableCell>
+      <TableCell>{t.qtyReceived ?? "—"}{t.qtyReceived && Number(t.qtyReceived) < Number(t.qtyDispatched) && <Badge variant="destructive" className="ml-2">{uiText("shortfall")}</Badge>}</TableCell>
+      <TableCell><Badge variant={STATUS_VARIANT[t.status]}>{t.status}</Badge></TableCell>
+      <TableCell>{t.status === "DISPATCHED" && <Dialog open={receiveId === t.id} onOpenChange={(v) => { setReceiveId(v ? t.id : ""); setQtyReceived(v ? t.qtyDispatched : ""); setLotCounts(Object.fromEntries((t.allocations ?? []).map(l => [l.id, l.qtyDispatched]))); setReceiveResult(null); setError(""); }}>
+        <DialogTrigger asChild><Button size="sm" variant="outline"><PackageCheck className="size-4" /> {uiText("Receive")}</Button></DialogTrigger>
+        <DialogContent><DialogHeader><DialogTitle>{uiText("Confirm Receipt")}</DialogTitle><DialogDescription>{uiText("Enter the actual quantity received — any shortfall vs dispatched is recorded as transit variance.")}</DialogDescription></DialogHeader>
+          {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+          {(t.allocations ?? []).length ? <fieldset disabled={receiveBusy} className="space-y-2"><p>{uiText("Count each original lot separately. Full dispatched quantities are prefilled; change exact lots for a shortfall.")}</p>{t.allocations.map(lot => <label key={lot.id} className="block space-y-1 text-xs"><span>{lot.batchNo} — {uiText("Original expiry")}: {lot.expiryDate?.slice(0, 10) ?? lot.expiryStatus}; {uiText("Dispatched")}: {lot.qtyDispatched}</span><Input aria-label={`Received quantity for lot ${lot.id}`} type="number" min="0" max={lot.qtyDispatched} step="0.001" value={lotCounts[lot.id] ?? lot.qtyDispatched} onChange={e => setLotCounts(prev => ({ ...prev, [lot.id]: e.target.value }))} /></label>)}</fieldset> : <label className="block space-y-1 text-xs font-medium"><span>{uiText("Qty received")}</span><Input type="number" min="0" max={t.qtyDispatched} step="0.001" value={qtyReceived} onChange={(e) => setQtyReceived(e.target.value)} /></label>}
+          {receiveResult && <p className={Number(receiveResult.variance) > 0 ? "text-destructive text-sm" : "text-sm"}>{uiText("Variance:")} {receiveResult.variance}</p>}
+          <DialogFooter><Button type="button" variant="outline" onClick={() => setReceiveId("")}>{uiText("Close")}</Button><Button disabled={receiveBusy} onClick={receiveTransfer}>{receiveBusy ? uiText("Confirming…") : uiText("Confirm Receipt")}</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>}</TableCell>
+    </TableRow>;
+  }
+
   async function deleteWarehouse(w: WarehouseRow) {
     if (!current() || deleteBusyId) return;
     setDeleteBusyId(w.id); setError(""); setMessage("");
@@ -339,23 +364,7 @@ export default function WarehousePage() {
       </div>
       <Card><CardContent className="pt-5">
         {loading ? <TableSkeleton cols={7} /> : <Table><TableHeader><TableRow><TableHead>{uiText("Material")}</TableHead><TableHead>{uiText("From")}</TableHead><TableHead>{uiText("To")}</TableHead><TableHead>{uiText("Dispatched")}</TableHead><TableHead>{uiText("Received")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
-          {list.map((t) => <TableRow key={t.id} className={t.status === "DISPATCHED" ? "border-l-2 border-l-warning" : t.status === "CANCELLED" ? "border-l-2 border-l-destructive" : "border-l-2 border-l-success"}>
-            <TableCell>{materialLabel(t.rawMaterialId)}</TableCell>
-            <TableCell>{warehouseLabel(t.fromWarehouseId)}</TableCell>
-            <TableCell>{warehouseLabel(t.toWarehouseId)}</TableCell>
-            <TableCell>{t.qtyDispatched}</TableCell>
-            <TableCell>{t.qtyReceived ?? "—"}{t.qtyReceived && Number(t.qtyReceived) < Number(t.qtyDispatched) && <Badge variant="destructive" className="ml-2">{uiText("shortfall")}</Badge>}</TableCell>
-            <TableCell><Badge variant={STATUS_VARIANT[t.status]}>{t.status}</Badge></TableCell>
-            <TableCell>{t.status === "DISPATCHED" && <Dialog open={receiveId === t.id} onOpenChange={(v) => { setReceiveId(v ? t.id : ""); setQtyReceived(v ? t.qtyDispatched : ""); setLotCounts(Object.fromEntries((t.allocations ?? []).map(l => [l.id, l.qtyDispatched]))); setReceiveResult(null); setError(""); }}>
-              <DialogTrigger asChild><Button size="sm" variant="outline"><PackageCheck className="size-4" /> {uiText("Receive")}</Button></DialogTrigger>
-              <DialogContent><DialogHeader><DialogTitle>{uiText("Confirm Receipt")}</DialogTitle><DialogDescription>{uiText("Enter the actual quantity received — any shortfall vs dispatched is recorded as transit variance.")}</DialogDescription></DialogHeader>
-                {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
-                {(t.allocations ?? []).length ? <fieldset disabled={receiveBusy} className="space-y-2"><p>{uiText("Count each original lot separately. Full dispatched quantities are prefilled; change exact lots for a shortfall.")}</p>{t.allocations.map(lot => <label key={lot.id} className="block space-y-1 text-xs"><span>{lot.batchNo} — {uiText("Original expiry")}: {lot.expiryDate?.slice(0, 10) ?? lot.expiryStatus}; {uiText("Dispatched")}: {lot.qtyDispatched}</span><Input aria-label={`Received quantity for lot ${lot.id}`} type="number" min="0" max={lot.qtyDispatched} step="0.001" value={lotCounts[lot.id] ?? lot.qtyDispatched} onChange={e => setLotCounts(prev => ({ ...prev, [lot.id]: e.target.value }))} /></label>)}</fieldset> : <label className="block space-y-1 text-xs font-medium"><span>{uiText("Qty received")}</span><Input type="number" min="0" max={t.qtyDispatched} step="0.001" value={qtyReceived} onChange={(e) => setQtyReceived(e.target.value)} /></label>}
-                {receiveResult && <p className={Number(receiveResult.variance) > 0 ? "text-destructive text-sm" : "text-sm"}>{uiText("Variance:")} {receiveResult.variance}</p>}
-                <DialogFooter><Button type="button" variant="outline" onClick={() => setReceiveId("")}>{uiText("Close")}</Button><Button disabled={receiveBusy} onClick={receiveTransfer}>{receiveBusy ? uiText("Confirming…") : uiText("Confirm Receipt")}</Button></DialogFooter>
-              </DialogContent>
-            </Dialog>}</TableCell>
-          </TableRow>)}
+          {list.map(transferRow)}
         </TableBody></Table>}
         {!loading && !list.length && <EmptyState icon={Truck} title={uiText("No stock transfers in this scope.")} />}
       </CardContent></Card>
@@ -568,6 +577,27 @@ export default function WarehousePage() {
               hint={valuation ? `${valuation.branchStores.itemCount} ${uiText("items across all branches")}${valuation.branchStores.lowStockCount ? ` · ${valuation.branchStores.lowStockCount} ${uiText("below min")}` : ""}${valuation.branchStores.ratesMissingForCount ? ` — ${valuation.branchStores.ratesMissingForCount} ${uiText("missing a vendor rate, excluded from value")}` : ""}` : undefined}
             />
           </div>
+          {/* Dec 2026 (Owner-requested): a Branch Manager used to have to go
+              into the "Central Warehouse" or "Base Kitchen" tab's own "Stock
+              Transfer" sub-tab to find and receive a delivery addressed to
+              their OWN branch — confusing, since that location sounds like
+              it belongs to Central/Base Kitchen, not to the branch. The same
+              transfers (same transferRow, same Receive → Confirm Receipt
+              dialog, same QC/qty-verification and variance logic — nothing
+              duplicated or re-implemented) now also surface right here, under
+              the branch's own tab, so "my incoming delivery" is where a
+              branch user would naturally look first. */}
+          <Card className="mt-4"><CardContent className="pt-5 space-y-3">
+            <h3 className="flex items-center gap-2 text-sm font-semibold"><Truck className="size-4 text-muted-foreground" />{uiText("Incoming Deliveries", "Incoming Deliveries")}</h3>
+            <p className="text-xs text-muted-foreground">{uiText(
+              "Dispatches from Central Warehouse or Base Kitchen to a branch. Click Receive to QC and verify the actual quantity — any shortfall vs dispatched is recorded as transit variance.",
+              "Central Warehouse ya Base Kitchen se branch ko dispatch. Receive click karke asli quantity QC/verify karein — dispatched se kam aane par shortfall transit variance ke roop mein record hota hai."
+            )}</p>
+            {loading ? <TableSkeleton cols={7} /> : <Table><TableHeader><TableRow><TableHead>{uiText("Material")}</TableHead><TableHead>{uiText("From")}</TableHead><TableHead>{uiText("To (Branch)")}</TableHead><TableHead>{uiText("Dispatched")}</TableHead><TableHead>{uiText("Received")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
+              {transfers.filter((t) => branchWarehouses.some((w) => w.id === t.toWarehouseId)).map(transferRow)}
+            </TableBody></Table>}
+            {!loading && !transfers.filter((t) => branchWarehouses.some((w) => w.id === t.toWarehouseId)).length && <EmptyState icon={Truck} title={uiText("No incoming deliveries in this scope.", "Is scope mein koi incoming delivery nahi hai.")} />}
+          </CardContent></Card>
           <Card className="mt-4"><CardContent className="pt-5 space-y-3">
             <h3 className="flex items-center gap-2 text-sm font-semibold"><Store className="size-4 text-muted-foreground" />{uiText("Branch Stores")} ({branchWarehouses.length})</h3>
             <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Branch")}</TableHead>{isOwner && <TableHead>{uiText("Action")}</TableHead>}</TableRow></TableHeader><TableBody>
