@@ -2,13 +2,20 @@ import { requireIdentity, mutate } from "@/lib/server/auth";
 import { db } from "@/db/client";
 import { assertOwner } from "@/lib/server/permissions";
 import { api, body, json } from "@/lib/server/http";
-import { previewFactoryReset, performFactoryReset, takeBackup, validateFactoryResetInput } from "@/lib/server/factory-reset";
+import {
+  previewFactoryReset,
+  performFactoryReset,
+  performSelectiveReset,
+  takeBackup,
+  validateFactoryResetInput,
+} from "@/lib/server/factory-reset";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 // GET: preview — real row counts per table that WOULD be wiped, the kept
-// tables list, and the reset history. Owner-only, read-only, no side effect
+// tables list, FK edges (so the UI can show "selecting this also deletes:
+// ..." live), and the reset history. Owner-only, read-only, no side effect
 // — plain `db`, not `mutate()` (that helper's same-origin check and global
 // advisory lock are for mutations, not a read-only preview).
 export async function GET(request: Request) {
@@ -20,10 +27,14 @@ export async function GET(request: Request) {
   });
 }
 
-// POST: the real, irreversible action. Takes a full pg_dump backup FIRST
-// (outside the DB transaction — a failed backup must never be followed by
-// a truncate), then wipes every non-kept table inside one locked
-// transaction, then records the reset in system_resets.
+// POST: the real, irreversible action. A body WITH a `tables` array runs a
+// SELECTIVE delete (only those tables + their FK-cascade dependents); a
+// body with no `tables` field runs the original FULL reset (everything
+// except the keep list) — same confirmation phrase + reason + backup
+// discipline either way. Takes a full pg_dump backup FIRST (outside the DB
+// transaction — a failed backup must never be followed by a truncate),
+// then wipes inside one locked transaction, then records the result in
+// system_resets.
 export async function POST(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
@@ -34,8 +45,16 @@ export async function POST(request: Request) {
     // cost a full database dump, only a genuinely confirmed reset does.
     validateFactoryResetInput({ confirmationPhrase: payload.confirmationPhrase, reason: payload.reason });
     const backupFilePath = await takeBackup();
+    const isSelective = Array.isArray(payload.tables);
     const result = await mutate(request, async (tx, who) =>
-      performFactoryReset(tx, who, { confirmationPhrase: payload.confirmationPhrase, reason: payload.reason }, backupFilePath)
+      isSelective
+        ? performSelectiveReset(
+            tx,
+            who,
+            { confirmationPhrase: payload.confirmationPhrase, reason: payload.reason, tables: payload.tables },
+            backupFilePath
+          )
+        : performFactoryReset(tx, who, { confirmationPhrase: payload.confirmationPhrase, reason: payload.reason }, backupFilePath)
     );
     return json({ ok: true, ...result });
   });

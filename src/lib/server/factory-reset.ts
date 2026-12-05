@@ -41,9 +41,48 @@ export async function listResettableTables(tx: Executor): Promise<string[]> {
   return rows.map((r) => r.tablename).filter((name) => !(KEEP_TABLES as readonly string[]).includes(name));
 }
 
+// Every real foreign-key edge in the public schema: {child, parent} means
+// child.someColumn REFERENCES parent.id. Used to compute the CASCADE
+// closure of a selective delete — TRUNCATE ... CASCADE on a parent table
+// also wipes any child row referencing it, so the Owner must see (and the
+// server must actually delete) those child tables too, not just the ones
+// explicitly checked.
+export async function listForeignKeyEdges(tx: Executor): Promise<Array<{ child: string; parent: string }>> {
+  const result = await tx.execute(sql`
+    select distinct
+      conrelid::regclass::text as child,
+      confrelid::regclass::text as parent
+    from pg_constraint
+    where contype = 'f' and connamespace = 'public'::regnamespace
+  `);
+  return result.rows as Array<{ child: string; parent: string }>;
+}
+
+// Pure function (no DB access) — BFS outward from `selected` along every
+// edge whose parent is already in the growing set, so a selected parent
+// table's children (and their own children, transitively) are all
+// included. Exported so the UI can run the exact same closure logic
+// client-side for instant feedback as checkboxes are toggled, using the
+// edges already returned by the preview endpoint.
+export function computeCascadeClosure(edges: Array<{ child: string; parent: string }>, selected: string[]): string[] {
+  const closure = new Set(selected);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const edge of edges) {
+      if (closure.has(edge.parent) && !closure.has(edge.child)) {
+        closure.add(edge.child);
+        grew = true;
+      }
+    }
+  }
+  return [...closure];
+}
+
 // Preview: how many rows currently sit in every table that WOULD be wiped,
 // so the Owner sees a real number before typing the confirmation phrase —
-// never let them confirm a count they can't see first.
+// never let them confirm a count they can't see first. `fkEdges` lets the
+// UI show "selecting this also deletes: ..." live, before any submit.
 export async function previewFactoryReset(tx: Executor, actor: Identity) {
   assertOwner(actor);
   const tables = await listResettableTables(tx);
@@ -55,12 +94,13 @@ export async function previewFactoryReset(tx: Executor, actor: Identity) {
     })
   );
   const totalRows = counts.reduce((sum, c) => sum + c.rows, 0);
+  const fkEdges = await listForeignKeyEdges(tx);
   const history = await tx
     .select()
     .from(systemResets)
     .orderBy(desc(systemResets.performedAt))
     .limit(20);
-  return { keepTables: [...KEEP_TABLES], tables: counts, totalRows, history };
+  return { keepTables: [...KEEP_TABLES], tables: counts, totalRows, fkEdges, history };
 }
 
 // Takes a real `pg_dump` snapshot of the WHOLE database (every table,
@@ -149,11 +189,72 @@ export async function performFactoryReset(
       performedBy: actor.id,
       performedByName: actor.name,
       reason,
+      scope: "FULL",
+      tableNames: tables,
       tablesReset: tables.length,
       backupFilePath,
     })
     .returning();
   return { resetId: row.id, tablesReset: tables.length, backupFilePath };
+}
+
+export interface SelectiveResetInput extends FactoryResetInput {
+  tables: unknown;
+}
+
+function validateSelectedTableNames(input: SelectiveResetInput, resettable: string[]): string[] {
+  if (!Array.isArray(input.tables) || input.tables.length === 0 || input.tables.some((t) => typeof t !== "string")) {
+    throw new HttpError(400, "Select at least one table to delete");
+  }
+  const requested = [...new Set(input.tables as string[])];
+  const resettableSet = new Set(resettable);
+  const unknown = requested.find((t) => !resettableSet.has(t));
+  if (unknown) throw new HttpError(400, `"${unknown}" is not a real, deletable table`);
+  return requested;
+}
+
+// Selective delete: the Owner picks individual tables via checkboxes
+// instead of wiping everything. Any table with FK-dependent child tables
+// (e.g. selecting menu_items also pulls in bom_recipes, which references
+// it) automatically has those children included too — TRUNCATE ... CASCADE
+// would do this anyway at the DB level, so the closure is computed and
+// truncated EXPLICITLY here (not left implicit) purely so the audit trail
+// records every real table that was actually wiped, not just the ones the
+// Owner checked.
+export async function performSelectiveReset(
+  tx: Executor,
+  actor: Identity,
+  input: SelectiveResetInput,
+  backupFilePath: string
+) {
+  assertOwner(actor);
+  const { reason } = validateFactoryResetInput(input);
+  const resettable = await listResettableTables(tx);
+  const requested = validateSelectedTableNames(input, resettable);
+  const edges = await listForeignKeyEdges(tx);
+  const closure = computeCascadeClosure(edges, requested);
+  // Defense in depth: a selective delete must NEVER be able to reach a
+  // KEEP_TABLE even transitively through FK cascade — this should be
+  // structurally impossible (no kept table's FK points at a wiped table),
+  // but refuse outright rather than silently truncating one if it ever is.
+  const keepHit = closure.find((t) => (KEEP_TABLES as readonly string[]).includes(t));
+  if (keepHit) throw new HttpError(409, `Refusing: "${keepHit}" is a protected table and cannot be reached by this delete`);
+  const tableList = closure.map((name) => `"${name}"`).join(", ");
+  await tx.execute(sql.raw(`truncate table ${tableList} restart identity cascade`));
+  const [row] = await tx
+    .insert(systemResets)
+    .values({
+      id: randomUUID(),
+      performedBy: actor.id,
+      performedByName: actor.name,
+      reason,
+      scope: "SELECTIVE",
+      tableNames: closure,
+      tablesReset: closure.length,
+      backupFilePath,
+    })
+    .returning();
+  return { resetId: row.id, tablesReset: closure.length, tableNames: closure, backupFilePath };
 }
 
 export { takeBackup };

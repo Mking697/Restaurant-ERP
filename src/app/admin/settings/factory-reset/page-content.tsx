@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useConfirm } from "@/components/confirm-dialog";
-import { AlertTriangle, CheckCircle2, XCircle, ShieldCheck, Trash2, History, DatabaseBackup } from "lucide-react";
+import { AlertTriangle, CheckCircle2, XCircle, ShieldCheck, Trash2, History, DatabaseBackup, ListChecks } from "lucide-react";
 
 const CONFIRMATION_PHRASE = "RESET EVERYTHING";
 
@@ -17,10 +17,16 @@ interface TableCount {
   table: string;
   rows: number;
 }
+interface FkEdge {
+  child: string;
+  parent: string;
+}
 interface ResetHistoryRow {
   id: string;
   performedByName: string;
   reason: string;
+  scope?: string;
+  tableNames?: string[];
   tablesReset: number;
   backupFilePath: string;
   performedAt: string;
@@ -29,7 +35,27 @@ interface Preview {
   keepTables: string[];
   tables: TableCount[];
   totalRows: number;
+  fkEdges: FkEdge[];
   history: ResetHistoryRow[];
+}
+
+// Same closure logic as src/lib/server/factory-reset.ts's
+// computeCascadeClosure — kept in sync by hand (no shared module between
+// client and server bundle for this one small function) so the UI can show
+// "selecting this also deletes: ..." live, before any network call.
+function computeCascadeClosure(edges: FkEdge[], selected: string[]): string[] {
+  const closure = new Set(selected);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const edge of edges) {
+      if (closure.has(edge.parent) && !closure.has(edge.child)) {
+        closure.add(edge.child);
+        grew = true;
+      }
+    }
+  }
+  return [...closure];
 }
 
 export default function FactoryResetPage() {
@@ -37,11 +63,23 @@ export default function FactoryResetPage() {
   const { confirm, ConfirmHost } = useConfirm();
   const [preview, setPreview] = React.useState<Preview | null>(null);
   const [loadError, setLoadError] = React.useState(false);
+
+  // Full reset state
   const [reason, setReason] = React.useState("");
   const [phrase, setPhrase] = React.useState("");
   const [status, setStatus] = React.useState<"idle" | "loading" | "done" | "error">("idle");
   const [errorMessage, setErrorMessage] = React.useState("");
   const [result, setResult] = React.useState<{ tablesReset: number; backupFilePath: string } | null>(null);
+
+  // Selective (checkbox) delete state — deliberately SEPARATE inputs from
+  // the full-reset card above, so confirming one action can never be
+  // mistaken for the other.
+  const [selected, setSelected] = React.useState<Set<string>>(new Set());
+  const [selReason, setSelReason] = React.useState("");
+  const [selPhrase, setSelPhrase] = React.useState("");
+  const [selStatus, setSelStatus] = React.useState<"idle" | "loading" | "done" | "error">("idle");
+  const [selErrorMessage, setSelErrorMessage] = React.useState("");
+  const [selResult, setSelResult] = React.useState<{ tablesReset: number; tableNames: string[]; backupFilePath: string } | null>(null);
 
   const load = React.useCallback(() => {
     setLoadError(false);
@@ -59,6 +97,25 @@ export default function FactoryResetPage() {
   const phraseMatches = phrase === CONFIRMATION_PHRASE;
   const reasonValid = reason.trim().length >= 10 && reason.trim().length <= 500;
   const canSubmit = phraseMatches && reasonValid && status !== "loading";
+
+  const closure = React.useMemo(
+    () => (preview ? computeCascadeClosure(preview.fkEdges, [...selected]) : [...selected]),
+    [preview, selected]
+  );
+  const extraFromCascade = closure.filter((t) => !selected.has(t));
+  const closureRowCount = preview ? preview.tables.filter((t) => closure.includes(t.table)).reduce((sum, t) => sum + t.rows, 0) : 0;
+  const selPhraseMatches = selPhrase === CONFIRMATION_PHRASE;
+  const selReasonValid = selReason.trim().length >= 10 && selReason.trim().length <= 500;
+  const canSubmitSelective = selected.size > 0 && selPhraseMatches && selReasonValid && selStatus !== "loading";
+
+  function toggleTable(table: string, checked: boolean) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(table);
+      else next.delete(table);
+      return next;
+    });
+  }
 
   async function runReset() {
     const ok = await confirm({
@@ -90,6 +147,40 @@ export default function FactoryResetPage() {
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Reset failed");
       setStatus("error");
+    }
+  }
+
+  async function runSelectiveDelete() {
+    const ok = await confirm({
+      title: uiText(`Delete ${closure.length} selected table(s)? This cannot be undone.`, `${closure.length} selected table(s) delete karni hain? Ye wapas nahi ho sakta.`),
+      description: uiText(
+        `A full backup will be taken first. ${extraFromCascade.length > 0 ? `Because of linked data, this will ALSO delete: ${extraFromCascade.join(", ")}.` : ""} Everything else stays untouched.`,
+        `Pehle poora backup banega. ${extraFromCascade.length > 0 ? `Linked data ki wajah se, ye bhi delete hoga: ${extraFromCascade.join(", ")}.` : ""} Baaki sab kuch untouched rahega.`
+      ),
+      confirmLabel: uiText("Yes, delete these tables", "Haan, ye tables delete karo"),
+      cancelLabel: uiText("Cancel", "Cancel"),
+      destructive: true,
+    });
+    if (!ok) return;
+    setSelStatus("loading");
+    setSelErrorMessage("");
+    try {
+      const res = await fetch("/api/admin/factory-reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirmationPhrase: selPhrase, reason: selReason, tables: [...selected] }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Delete failed");
+      setSelResult({ tablesReset: data.tablesReset, tableNames: data.tableNames ?? [], backupFilePath: data.backupFilePath });
+      setSelStatus("done");
+      setSelPhrase("");
+      setSelReason("");
+      setSelected(new Set());
+      load();
+    } catch (err) {
+      setSelErrorMessage(err instanceof Error ? err.message : "Delete failed");
+      setSelStatus("error");
     }
   }
 
@@ -210,6 +301,93 @@ export default function FactoryResetPage() {
           </CardContent>
         </Card>
 
+        <Card className="border-chart-2/30">
+          <CardHeader>
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-chart-2/20 bg-chart-2/10 text-chart-2">
+                <ListChecks className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <CardTitle>{uiText("Or: delete only selected tables", "Ya: sirf selected tables delete karo")}</CardTitle>
+                <CardDescription>
+                  {uiText(
+                    "Tick the checkbox next to any table(s) below to delete only that data — everything else is left untouched. If a table has linked data (e.g. a menu item's recipe), that linked data is deleted too automatically, shown below before you confirm.",
+                    "Neeche kisi bhi table ke saath checkbox tick karo sirf uska data delete karne ke liye — baaki sab untouched rahega. Agar kisi table ka linked data hai (jaise menu item ki recipe), wo bhi automatically delete hoga, confirm karne se pehle neeche dikhega."
+                  )}
+                </CardDescription>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {preview && (
+              <div className="max-h-64 overflow-y-auto rounded-md border border-border/70">
+                {preview.tables.map((t) => (
+                  <label key={t.table} className="flex items-center justify-between gap-2 border-b border-border/40 px-3 py-1.5 text-sm last:border-b-0 hover:bg-muted/40">
+                    <span className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 shrink-0 cursor-pointer rounded border-input accent-destructive"
+                        checked={selected.has(t.table)}
+                        onChange={(e) => toggleTable(t.table, e.target.checked)}
+                      />
+                      <span>{t.table}</span>
+                      {extraFromCascade.includes(t.table) && <Badge variant="warning">{uiText("auto (linked)", "auto (linked)")}</Badge>}
+                    </span>
+                    <span className="text-muted-foreground">{t.rows}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+            {selected.size > 0 && (
+              <div className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm">
+                <p className="font-semibold">
+                  {uiText(`Selected: ${selected.size} table(s). Total with linked data: ${closure.length} table(s), ${closureRowCount} rows.`, `Select kiye: ${selected.size} table(s). Linked data ke saath total: ${closure.length} table(s), ${closureRowCount} rows.`)}
+                </p>
+                {extraFromCascade.length > 0 && (
+                  <p className="mt-1 text-muted-foreground">
+                    {uiText(`Also deleted automatically (linked data): ${extraFromCascade.join(", ")}`, `Automatically bhi delete hoga (linked data): ${extraFromCascade.join(", ")}`)}
+                  </p>
+                )}
+              </div>
+            )}
+            <div>
+              <label className="mb-1 block text-xs font-medium text-muted-foreground">{uiText("Reason (required, 10-500 characters)", "Reason (zaroori, 10-500 characters)")}</label>
+              <textarea
+                className="w-full rounded-md border border-input bg-card px-3 py-2 text-sm"
+                rows={2}
+                value={selReason}
+                onChange={(e) => setSelReason(e.target.value)}
+                placeholder={uiText("e.g. Re-testing the menu catalog, clearing old test items", "jaise: Menu catalog dobara test kar rahe hain, purane test items clear kar rahe hain")}
+                maxLength={500}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                {uiText(`Type the exact phrase to confirm: "${CONFIRMATION_PHRASE}"`, `Confirm karne ke liye exact phrase type karein: "${CONFIRMATION_PHRASE}"`)}
+              </label>
+              <Input value={selPhrase} onChange={(e) => setSelPhrase(e.target.value)} placeholder={CONFIRMATION_PHRASE} />
+              {selPhrase.length > 0 && !selPhraseMatches && <p className="mt-1 text-xs text-destructive">{uiText("Phrase does not match", "Phrase match nahi karta")}</p>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-4">
+              <Button variant="destructive" onClick={runSelectiveDelete} disabled={!canSubmitSelective}>
+                <Trash2 /> {uiText("Delete Selected Tables", "Selected Tables Delete Karo")}
+              </Button>
+              {selStatus === "loading" && <Badge variant="warning">{uiText("Deleting…", "Delete ho raha hai…")}</Badge>}
+              {selStatus === "done" && selResult && (
+                <div className="flex items-center gap-1.5 rounded-md border border-success/30 bg-success/10 px-3 py-1.5 text-sm font-medium text-success">
+                  <CheckCircle2 className="size-4" />
+                  {uiText(`Done — ${selResult.tablesReset} tables deleted (${selResult.tableNames.join(", ")}). Backup: ${selResult.backupFilePath}`, `Ho gaya — ${selResult.tablesReset} tables delete hui (${selResult.tableNames.join(", ")}). Backup: ${selResult.backupFilePath}`)}
+                </div>
+              )}
+              {selStatus === "error" && (
+                <div className="flex items-center gap-1.5 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-1.5 text-sm font-medium text-destructive">
+                  <XCircle className="size-4" /> {selErrorMessage || uiText("Delete failed", "Delete fail ho gaya")}
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
         <Card>
           <CardHeader>
             <div className="flex items-start gap-3">
@@ -231,9 +409,15 @@ export default function FactoryResetPage() {
                     <div className="flex items-center gap-2 font-medium">
                       <ShieldCheck className="size-4 text-success" />
                       {h.performedByName} — {new Date(h.performedAt).toLocaleString()}
+                      <Badge variant={h.scope === "SELECTIVE" ? "warning" : "destructive"}>{h.scope === "SELECTIVE" ? uiText("Selected tables", "Selected tables") : uiText("Everything", "Everything")}</Badge>
                     </div>
                     <p className="mt-1 text-muted-foreground">{h.reason}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{uiText(`${h.tablesReset} tables reset · Backup: ${h.backupFilePath}`, `${h.tablesReset} tables reset · Backup: ${h.backupFilePath}`)}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {uiText(`${h.tablesReset} tables reset · Backup: ${h.backupFilePath}`, `${h.tablesReset} tables reset · Backup: ${h.backupFilePath}`)}
+                    </p>
+                    {h.scope === "SELECTIVE" && h.tableNames && h.tableNames.length > 0 && (
+                      <p className="mt-1 text-xs text-muted-foreground">{uiText(`Tables: ${h.tableNames.join(", ")}`, `Tables: ${h.tableNames.join(", ")}`)}</p>
+                    )}
                   </div>
                 ))}
               </div>
