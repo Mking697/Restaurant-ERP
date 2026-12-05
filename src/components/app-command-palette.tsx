@@ -18,6 +18,7 @@ const NAV_HINGLISH: Record<string, string> = {
   "/workforce": "Staff, Attendance aur Salary", "/pos": "POS / Cashier", "/kitchen": "Kitchen / Bar Queue", "/waiter": "Waiter — Order Lo",
   "/cash-drop": "Blind Cash Jama", "/accounts": "Hisaab", "/admin/settings/restaurant": "Restaurant ki Settings", "/admin/users": "Users aur Permissions",
   "/admin/branches": "Branches", "/admin/settings/whatsapp": "WhatsApp Settings", "/admin/settings/business-policy": "Business Policy Settings",
+  "/admin/settings/factory-reset": "Factory Reset",
   "/guide": "Guide Book", "/app-downloads": "App Downloads", "/customers": "Customers aur Rewards", "/admin/settings/shifts": "Shifts",
 };
 
