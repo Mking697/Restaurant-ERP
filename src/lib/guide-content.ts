@@ -42,117 +42,121 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
   }
 },
   {
-  "module": "DASHBOARD_OWNER",
-  "route": "/dashboard",
-  "icon": "📊",
-  "cat": "frontend",
-  "status": "live",
-  "title": "Owner Dashboard",
-  "short": "Real branch KPIs, charts and saved MIS snapshots.",
-  "what": "Reads completed POS sales, branch inventory, overdue tasks, saved MIS, actual closing variances, pilferage-flag counts (trailing 30 days) and a cross-module Recent activity feed (last 7 days). Inventory valuation excludes missing vendor rates. Food cost uses current recipes/rates: an estimate, not historical posted COGS. Prime Cost %, unmeasured MIS and cash variance all show a plain — (never N/A or zero). A separate My Performance card shows the logged-in user's own personal task-completion score, not the branch-level MIS. Owner also sees a first-run onboarding checklist until every setup step is real. Compiled food cost is an arithmetic mean of measured branch estimates, not a weighted chain ratio.",
-  "how": [
-    "Select a permitted branch or the Owner compiled view.",
-    "Review Sales — Today, Inventory Value, Avg. Food Cost %, Overdue Tasks, MIS Score / Top MIS Branch and branch detail.",
-    "Inspect missing-rate notes, saved MIS coverage, 14-day revenue trend and month-to-date channel mix; check Pilferage watch (trailing 30-day night-variance flags) and Recent activity (last 7 days, every row traces to a real module record). Viewing writes nothing."
-  ],
-  "example": "Example: a material without a vendor rate is excluded from value with a missing-rate warning. No saved MIS snapshot means —, not an invented score. Prime Cost % also shows — with a tooltip reason, never N/A.",
-  "hinglish": {
+    "module": "DASHBOARD_OWNER",
+    "route": "/dashboard",
+    "icon": "📊",
+    "cat": "frontend",
+    "status": "live",
     "title": "Owner Dashboard",
-    "short": "Real branch KPIs, charts aur saved MIS snapshots.",
-    "what": "Completed POS sales, branch inventory, overdue tasks, saved MIS, actual closing variance, pilferage-flag counts (trailing 30 days) aur cross-module Recent activity feed (last 7 days) padhta hai. Missing vendor rate wale material value se exclude hain. Food cost current recipes/rates ka estimate hai, historical posted COGS nahi. Prime Cost %, unmeasured MIS aur cash variance sab par plain — dikhta hai (kabhi N/A ya zero nahi). Ek alag My Performance card logged-in user ka apna personal task-completion score dikhata hai, branch-level MIS nahi. Owner ko first-run onboarding checklist bhi dikhta hai jab tak saare setup steps real na ho jaayen. Compiled food cost measured branch estimates ka arithmetic mean hai, weighted chain ratio nahi.",
+    "short": "A one-screen summary of how the business is doing right now — sales, stock value, costs, tasks, cash.",
+    "what": "This is the Owner's morning-check screen. Everything on it is read from real, already-saved records — nothing here is invented or guessed. It shows: today's sales, how much the current stock is worth, an estimated food cost %, how many tasks are overdue, and the latest MIS (performance) score.\n\nA few honesty rules worth knowing, so a blank or a dash doesn't look like a bug:\n- If a raw material has no vendor price saved, it is left OUT of the stock-value total rather than being guessed at — you'll see a note about which materials are missing a rate.\n- Food cost % here is an ESTIMATE using today's recipes and prices, not the exact historical cost of what was actually sold — for the real historical number, see the Reports page's 'Actual (Posted)' column.\n- Prime Cost %, an unmeasured MIS score, or a missing cash variance always show a plain dash (—), never a fake zero or 'N/A' — a dash always means 'not enough real data yet', never 'nothing happened'.\n- There's a separate 'My Performance' card for whoever is logged in — that is YOUR OWN task-completion score, completely different from the branch-wide MIS score shown elsewhere on the page.\n- A brand-new Owner also sees a first-time setup checklist here, which disappears once every real setup step is actually done.\n- If you're looking at the compiled (all-branches) view, the food cost % shown is a simple average of each branch's own estimate — not a weighted number based on how much each branch sold.",
     "how": [
-      "Permitted branch ya Owner compiled view chuno.",
-      "Sales — Today, Inventory Value, Avg. Food Cost %, Overdue Tasks, MIS Score / Top MIS Branch aur branch detail dekho.",
-      "Missing-rate notes, saved MIS coverage, 14-day revenue trend aur month-to-date channel mix dekho; Pilferage watch (trailing 30-din night-variance flags) aur Recent activity (last 7 days, har row kisi real module record se trace hoti hai) check karo. Viewing se write nahi hota."
+      "Pick a branch you have access to, or the compiled Owner view across every branch.",
+      "Look at the top row: Sales — Today, Inventory Value, Avg. Food Cost %, Overdue Tasks, and the MIS Score / Top MIS Branch.",
+      "Scroll down for the detail: which materials are missing a vendor rate (so you know why the stock value might look low), how many branches have a saved MIS score, the 14-day sales trend chart, and this month's sales mix by channel.",
+      "Check Pilferage watch (flags unusual cash variance at night over the last 30 days) and Recent activity (every single-branch action from the last 7 days, each one traceable back to a real record elsewhere in the app). Just looking at this page never changes or writes anything."
     ],
-    "example": "Example: vendor rate na ho to material value se exclude aur warning aati hai. Saved MIS snapshot na ho to — dikhega, invented score nahi. Prime Cost % par bhi — dikhta hai tooltip reason ke saath, kabhi N/A nahi."
-  }
-},
+    "example": "Example: if Chicken has no vendor rate saved, it's excluded from the stock-value total and a 'missing rate' note appears instead of a wrong number. If no one has run MIS for a branch yet, its score shows a dash, never an invented number. Prime Cost % also shows a dash with a tooltip explaining why, never a fake N/A or zero.",
+    "hinglish": {
+      "title": "Owner Dashboard",
+      "short": "Ek screen par business kaisa chal raha hai — sales, stock value, cost, tasks, cash.",
+      "what": "Ye Owner ka subah-subah check karne wala screen hai. Isme sab kuch real, already-saved records se aata hai — yahan kuch bhi invent ya guess nahi kiya jaata. Ye dikhata hai: aaj ki sales, abhi stock ki value kitni hai, estimated food cost %, kitne tasks overdue hain, aur latest MIS (performance) score.\n\nKuch honesty rules jaanna zaroori hai, taaki koi khali ya dash dekh ke bug na lage:\n- Kisi raw material ki vendor price save na ho to use stock-value total se BAAHAR rakha jaata hai, guess nahi kiya jaata — kaunse materials ka rate missing hai uska note milega.\n- Yahan food cost % aaj ke recipes/prices ka ESTIMATE hai, actually becha gaya saaman ka exact historical cost nahi — real historical number ke liye Reports page ka 'Actual (Posted)' column dekho.\n- Prime Cost %, unmeasured MIS score, ya missing cash variance hamesha plain dash (—) dikhate hain, kabhi fake zero ya 'N/A' nahi — dash ka hamesha matlab hai 'abhi tak enough real data nahi hai', 'kuch hua nahi' nahi.\n- Ek alag 'My Performance' card hai jo logged-in user ke liye hai — ye AAPKA APNA task-completion score hai, page par kahin aur dikhne wale branch-wide MIS score se bilkul alag.\n- Naya Owner yahan pehli baar ek setup checklist bhi dekhta hai, jo har real setup step hone ke baad gayab ho jaati hai.\n- Agar aap compiled (saari branches) view dekh rahe ho, to dikhaya gaya food cost % har branch ke apne estimate ka simple average hai — har branch ne kitna becha uske weighted number nahi.",
+      "how": [
+        "Apni permitted branch chuno, ya saari branches ka compiled Owner view.",
+        "Top row dekho: Sales — Today, Inventory Value, Avg. Food Cost %, Overdue Tasks, aur MIS Score / Top MIS Branch.",
+        "Neeche detail ke liye scroll karo: kaunse materials ka vendor rate missing hai (taaki pata chale stock value kam kyun dikh rahi hai), kitni branches ka MIS score saved hai, 14-din sales trend chart, aur is mahine ka channel-wise sales mix.",
+        "Pilferage watch check karo (last 30 din ki raat ki unusual cash variance flag karta hai) aur Recent activity (last 7 days ki har single-branch action, har ek app mein kisi real record se trace hoti hai). Sirf page dekhne se kuch nahi badalta ya likhta."
+      ],
+      "example": "Example: Chicken ka vendor rate save nahi hai to wo stock-value total se exclude ho jaata hai aur galat number ki jagah 'missing rate' note aata hai. Kisi branch ke liye MIS kabhi run nahi hua to uska score dash dikhata hai, invented number nahi. Prime Cost % par bhi dash tooltip reason ke saath dikhta hai, kabhi fake N/A ya zero nahi."
+    }
+  },
   {
-  "module": "REPORTS",
-  "route": "/reports",
-  "icon": "📑",
-  "cat": "frontend",
-  "status": "live",
-  "title": "Reports",
-  "short": "Seven database-backed reports, each gated by its own module grant, with scoped rows and CSV exports.",
-  "what": "Seven database-backed reports, each gated by its own underlying module grant (not REPORTS alone): Sales Trend and Food Cost need REPORTS; MIS Scorecard needs MIS_PERFORMANCE; Inventory Variance and End-of-Day Stock & Reorder need INVENTORY; Aggregator Reconciliation needs AGGREGATOR_RECON. Sales Trend reads POS sales; MIS reads saved branch snapshots; Food Cost estimates sold-item recipe cost at current vendor rates (not historical posted COGS) and also shows a separate Actual (Posted) COGS/food-cost% column captured at sale time — shown only when every completed order in the period priced completely, otherwise withheld (null), never understated or zero. Inventory Variance reads recorded counts, Cash Reconciliation actual shift closings, Aggregator Reconciliation saved settlement orders, and End-of-Day Stock & Reorder a generated/regenerated RAW+Prepared snapshot per branch/date that can be submitted to HO. Missing recipes/rates are disclosed; incomplete cost totals stay unavailable. Reports estimates do not connect Accounts P&L revenue/COGS; prime cost is unavailable.",
-  "how": [
-    "Open a report card — four cards (Inventory Variance, End-of-Day Stock & Reorder, MIS Scorecard, Aggregator Reconciliation) need their own specific module grant, not just REPORTS. Select a permitted branch.",
-    "Set Days, Month (EAT), or From/To as offered; review rows, coverage and exclusion reasons.",
-    "On Food Cost, compare EstimatedFoodCostPercent (current rates) against ActualPostedFoodCostPercent — blank with a reason if even one completed order that period wasn't fully costed at sale time, never 0%.",
-    "Export CSV downloads displayed real rows; Food Cost also offers branch-summary export; End-of-Day Stock & Reorder can be Generated/Regenerated and Submitted to HO."
-  ],
-  "example": "Example: Food Cost shows sold quantities and current BOM cost where available, plus a separate Actual (Posted) COGS column captured at sale time; missing recipe/rate reasons prevent silently understated branch cost. A user with only REPORTS (no INVENTORY/MIS_PERFORMANCE/AGGREGATOR_RECON) sees 'Requires X access' on the other four report cards.",
-  "hinglish": {
+    "module": "REPORTS",
+    "route": "/reports",
+    "icon": "📑",
+    "cat": "frontend",
+    "status": "live",
     "title": "Reports",
-    "short": "Saat DB-backed reports, har ek apna module grant maangta hai, scoped rows aur CSV exports.",
-    "what": "Saat DB-backed reports hain, har ek apna module grant maangta hai (sirf REPORTS kaafi nahi): Sales Trend aur Food Cost ko REPORTS; MIS Scorecard ko MIS_PERFORMANCE; Inventory Variance aur End-of-Day Stock & Reorder ko INVENTORY; Aggregator Reconciliation ko AGGREGATOR_RECON chahiye. Sales Trend real POS sales, MIS saved branch snapshots padhta hai. Food Cost sold items ka current recipe/vendor-rate estimate dikhata hai (historical posted COGS nahi) aur ek alag Actual (Posted) COGS/food-cost% column bhi dikhata hai jo sale time par capture hua tha — sirf tab dikhta hai jab period ke har completed order ki costing poori ho, warna withheld (null), kabhi understate ya zero nahi. Inventory Variance recorded counts, Cash Reconciliation actual shift closings, Aggregator Reconciliation saved settlement orders, aur End-of-Day Stock & Reorder har branch/date ka generate/regenerate hone wala RAW+Prepared snapshot padhta hai jo HO ko submit ho sakta hai. Missing recipe/rate disclose hain; incomplete cost total unavailable hai. Reports estimate se Accounts P&L revenue/COGS connect nahi hote; prime cost unavailable hai.",
+    "short": "7 report cards, each built from real saved records — but each one needs its OWN separate access, not just 'Reports'.",
+    "what": "There are 7 different reports here, and a common surprise: having REPORTS access alone only unlocks 2 of them (Sales Trend, Food Cost). The other 5 each need their OWN specific access as well — MIS Scorecard needs MIS_PERFORMANCE, Inventory Variance and End-of-Day Stock & Reorder need INVENTORY, Aggregator Reconciliation needs AGGREGATOR_RECON. If you're missing one, that card just shows 'Requires X access' instead of data.\n\nWhat each one actually shows: Sales Trend reads real POS sales. MIS Scorecard reads saved performance snapshots. Food Cost shows TWO numbers side by side on purpose — an ESTIMATE using today's recipe and prices, and a separate 'Actual (Posted)' % that is the real historical cost captured at the moment each order was actually sold. The Actual column only appears once every single completed order in that period was fully priced — if even one order is missing a cost, the system shows a blank with a reason rather than quietly underselling the real number. Inventory Variance reads real stock counts. Cash Reconciliation reads actual shift-closing records. Aggregator Reconciliation reads saved settlement orders. End-of-Day Stock & Reorder builds a fresh raw+prepared-stock snapshot per branch/date that can be sent on to Head Office.",
     "how": [
-      "Report card kholo — 4 cards (Inventory Variance, End-of-Day Stock & Reorder, MIS Scorecard, Aggregator Reconciliation) ko apna specific module grant chahiye, sirf REPORTS kaafi nahi. Permitted branch chuno.",
-      "Diye gaye Days, Month (EAT), ya From/To set karo; rows, coverage aur exclusion reason padho.",
-      "Food Cost mein EstimatedFoodCostPercent (current rates) ko ActualPostedFoodCostPercent se compare karo — agar us period ka ek bhi completed order fully cost nahi hua tha sale time par, blank with reason dikhega, 0% kabhi nahi.",
-      "Export CSV displayed real rows deta hai; Food Cost ka branch-summary export bhi hai; End-of-Day Stock & Reorder ko Generate/Regenerate aur Submit to HO kiya ja sakta hai."
+      "Open a report card. Four of the seven (Inventory Variance, End-of-Day Stock & Reorder, MIS Scorecard, Aggregator Reconciliation) need their own separate access beyond plain REPORTS — pick a branch you're allowed to see.",
+      "Set the date range the report offers (Days, Month, or From/To) and review the rows along with any 'excluded/missing data' notes.",
+      "On Food Cost specifically, compare the Estimated % (today's rates) against the Actual (Posted) % — the Actual column stays blank with a reason if even one order that period wasn't fully costed, it is never shown as a misleading 0%.",
+      "Click Export CSV to download exactly the rows you're looking at on screen; Food Cost also has a branch-summary export, and End-of-Day Stock & Reorder can be Generated/Regenerated and then Submitted to HO."
     ],
-    "example": "Example: Food Cost sold qty aur current BOM estimate dikhata hai, ek alag Actual (Posted) COGS column sale time ki capture ke saath; missing recipe/rate reason aata hai, cost silently kam nahi hoti. Jis user ke paas sirf REPORTS ho (INVENTORY/MIS_PERFORMANCE/AGGREGATOR_RECON nahi), use baaki 4 report cards par 'Requires X access' dikhega."
-  }
-},
+    "example": "Example: Food Cost shows the quantity sold and today's recipe-cost estimate for each dish, plus a separate Actual (Posted) column captured at the moment of each real sale. If a recipe or vendor rate is missing anywhere in the period, the report tells you exactly why rather than silently showing a lower cost than reality. Someone with only REPORTS access (no INVENTORY/MIS_PERFORMANCE/AGGREGATOR_RECON) sees 'Requires X access' on the other 4 cards instead of data.",
+    "hinglish": {
+      "title": "Reports",
+      "short": "7 report cards, sab real saved records se bante hain — par har ek ko APNA alag access chahiye, sirf 'Reports' kaafi nahi.",
+      "what": "Yahan 7 alag reports hain, aur ek common surprise: sirf REPORTS access se sirf 2 (Sales Trend, Food Cost) unlock hote hain. Baaki 5 ko apna specific access chahiye — MIS Scorecard ko MIS_PERFORMANCE, Inventory Variance aur End-of-Day Stock & Reorder ko INVENTORY, Aggregator Reconciliation ko AGGREGATOR_RECON. Agar wo nahi hai to us card par data ki jagah 'Requires X access' dikhega.\n\nHar ek actually kya dikhata hai: Sales Trend real POS sales padhta hai. MIS Scorecard saved performance snapshots padhta hai. Food Cost jaan-boojh kar 2 number saath dikhata hai — aaj ke recipe/price ka ESTIMATE, aur ek alag 'Actual (Posted)' % jo har order actually bikne ke exact waqt capture hua real historical cost hai. Actual column sirf tab dikhta hai jab us period ke har completed order ki costing poori hui ho — ek bhi order ki cost missing ho to system blank with reason dikhata hai, silently kam number nahi dikhata. Inventory Variance real stock counts padhta hai. Cash Reconciliation actual shift-closing records padhta hai. Aggregator Reconciliation saved settlement orders padhta hai. End-of-Day Stock & Reorder har branch/date ke liye raw+prepared-stock ka naya snapshot banata hai jo Head Office ko bheja ja sakta hai.",
+      "how": [
+        "Report card kholo. 7 mein se 4 (Inventory Variance, End-of-Day Stock & Reorder, MIS Scorecard, Aggregator Reconciliation) ko plain REPORTS se zyada apna alag access chahiye — permitted branch chuno.",
+        "Report jo date range deta hai wahi set karo (Days, Month, ya From/To) aur rows plus koi 'excluded/missing data' notes dekho.",
+        "Food Cost mein specifically Estimated % (aaj ke rates) ko Actual (Posted) % se compare karo — us period ka ek bhi order fully cost nahi hua ho to Actual column blank with reason dikhega, kabhi misleading 0% nahi.",
+        "Export CSV click karo screen par dikh rahe exact rows download karne ke liye; Food Cost ka branch-summary export bhi hai, aur End-of-Day Stock & Reorder ko Generate/Regenerate karke Submit to HO kiya ja sakta hai."
+      ],
+      "example": "Example: Food Cost har dish ke liye becha gaya quantity aur aaj ke recipe-cost estimate ke saath, ek alag Actual (Posted) column dikhata hai jo har real sale ke exact waqt capture hua. Period mein kahin recipe ya vendor rate missing ho to report exactly bata deti hai kyun, silently real se kam cost nahi dikhati. Jiske paas sirf REPORTS access ho (INVENTORY/MIS_PERFORMANCE/AGGREGATOR_RECON nahi), use baaki 4 cards par data ki jagah 'Requires X access' dikhega."
+    }
+  },
   {
-  "module": "MIS_PERFORMANCE",
-  "route": "/performance",
-  "icon": "🏆",
-  "cat": "frontend",
-  "status": "live",
-  "title": "MIS Leaderboard",
-  "short": "Saved branch-level MIS rankings and measured-component coverage.",
-  "what": "Manual Compute MIS uses real recurring tasks, one-time delegation, night variance and closed shifts with base weights 40/30/20/10. Missing components are excluded; remaining weights re-normalize to 100%. Components used preserves snapshot coverage. Branches without measurable data are skipped. These persisted branch/period snapshots are not employee scores, payroll results or cron updates.",
-  "how": [
-    "Set Period start and Period end for a window of at most 31 days.",
-    "Owner or CENTRAL_STORE_MGR clicks Compute MIS to save/recompute; other permitted readers view saved scores.",
-    "Compare branch On Time, Delay, Not Done and Components used before ranking; Export CSV exports visible scores."
-  ],
-  "example": "Example: only recurring/delegation data exists: weights become 40/70 and 30/70. Missing variance/cashier is not scored zero.",
-  "hinglish": {
+    "module": "MIS_PERFORMANCE",
+    "route": "/performance",
+    "icon": "🏆",
+    "cat": "frontend",
+    "status": "live",
     "title": "MIS Leaderboard",
-    "short": "Saved branch-level MIS rank aur measured-component coverage.",
-    "what": "Manual Compute MIS real recurring tasks, one-time delegation, night variance aur closed shifts par 40/30/20/10 base weights lagata hai. Missing components exclude karke baaki weights 100% par re-normalize hote hain. Components used snapshot coverage rakhta hai. Data na ho to branch skip; saved branch/period snapshots employee scores, payroll ya cron updates nahi hain.",
+    "short": "A saved score ranking every branch, based only on real recorded work — never an employee's personal rating.",
+    "what": "This page ranks branches against each other using 4 real things that actually happened: completed recurring tasks, completed one-time delegated tasks, night cash-variance records, and closed shifts — weighted 40/30/20/10 by default. If a branch is missing one of these (say it has no closed-shift data for the period), that piece is simply left out and the remaining weights are scaled back up to still add up to 100% — a missing piece is never counted as a zero score. A branch with genuinely no measurable data for the whole period is skipped entirely rather than shown an unfair score.\n\nImportant: this is a saved BRANCH-level snapshot for a chosen time period, not a live number, not an individual employee's personal rating, and not something that updates automatically on a schedule — someone with the right access has to click Compute MIS to generate or refresh it.",
     "how": [
-      "Period start aur Period end mein maximum 31-day window chuno.",
-      "Owner ya CENTRAL_STORE_MGR Compute MIS se save/recompute kare; doosre permitted readers saved scores dekhein.",
-      "Rank se pehle branch On Time, Delay, Not Done aur Components used dekho; Export CSV visible scores deta hai."
+      "Pick a Period start and Period end — the window can be at most 31 days.",
+      "If you're the Owner or a Central Store Manager, click Compute MIS to save (or recompute) the ranking for that period. Anyone else with viewing access just sees whatever was last saved.",
+      "Before trusting the ranking, check each branch's On Time, Delay, Not Done and Components used columns — 'Components used' tells you how many of the 4 pieces actually had real data for that branch in that period.",
+      "Click Export CSV to download exactly the scores currently on screen."
     ],
-    "example": "Example: sirf recurring/delegation data ho to weights 40/70 aur 30/70 hain. Missing variance/cashier ko zero nahi milta."
-  }
-},
+    "example": "Example: if only recurring-task and delegation data exists for a branch in that period (the other 2 pieces have no data), the weights for those two automatically become 40/70 and 30/70 instead of 40/30 — the missing night-variance and shift pieces are left out of the score entirely, never counted as a zero.",
+    "hinglish": {
+      "title": "MIS Leaderboard",
+      "short": "Saari branches ko real recorded kaam ke aadhar par ek saved score se rank karta hai — kisi employee ki personal rating nahi.",
+      "what": "Ye page branches ko ek doosre ke against rank karta hai 4 real hui hui cheezon ke aadhar par: complete hue recurring tasks, complete hue one-time delegated tasks, raat ke cash-variance records, aur closed shifts — default 40/30/20/10 weight ke saath. Agar kisi branch mein inme se koi ek missing ho (jaise us period mein koi closed-shift data nahi hai), to wo piece simply chhoda jaata hai aur baaki weights badhaa ke phir se 100% bana diye jaate hain — missing piece ko kabhi zero score nahi gina jaata. Jis branch ka poore period mein genuinely koi measurable data hi nahi hai, use poori tarah skip kiya jaata hai, unfair score nahi diya jaata.\n\nZaroori baat: ye ek chuna gaya time period ke liye saved BRANCH-level snapshot hai, live number nahi, kisi individual employee ki personal rating nahi, aur automatically schedule par update nahi hota — right access wale ko Compute MIS click karna padta hai use banane ya refresh karne ke liye.",
+      "how": [
+        "Period start aur Period end chuno — window maximum 31 din ka ho sakta hai.",
+        "Agar aap Owner ya Central Store Manager ho, Compute MIS click karo us period ka ranking save (ya recompute) karne ke liye. Baaki viewing-access wale jo last saved hua wahi dekhte hain.",
+        "Ranking par bharosa karne se pehle, har branch ke On Time, Delay, Not Done aur Components used columns check karo — 'Components used' batata hai us period mein us branch ke liye 4 piece mein se kitne mein actually real data tha.",
+        "Export CSV click karo screen par abhi dikh rahe scores download karne ke liye."
+      ],
+      "example": "Example: agar kisi branch ke us period mein sirf recurring-task aur delegation data hai (baaki 2 piece mein data nahi), to un dono ke weights automatically 40/30 ki jagah 40/70 aur 30/70 ho jaate hain — missing night-variance aur shift piece score se poori tarah bahar reh jaate hain, kabhi zero nahi ginte."
+    }
+  },
   {
-  "module": "TASKS_DELEGATION",
-  "route": "/tasks",
-  "icon": "✅",
-  "cat": "frontend",
-  "status": "live",
-  "title": "Tasks & Checklists",
-  "short": "Persisted recurring definitions, one-time delegation and completion.",
-  "what": "Definitions and delegated completion save to PostgreSQL. Select an existing same-branch doer from the branch-scoped dropdown; task grants do not grant user administration or reveal private user fields. Pause/Resume changes definitions, not generated occurrences. Marking a ONE_TIME delegated task Done now REQUIRES a real camera photo (capture=\"environment\"): the browser blocks submission without one, the server validates the real file signature (PNG/JPEG/WebP, max 8 MB, rejects corrupt/animated files) and stores the original bytes on this app's own private VPS disk storage — this is a true file upload, not a text reference. Location is captured best-effort for a real Haversine-distance geofence check against the branch's configured coordinates; denied/unavailable GPS or an unconfigured branch never blocks completion and is recorded as \"not available,\" never a fabricated pass/fail. A real authenticated cron endpoint (POST/GET /api/cron/tasks, bearer-secret only, never session/cookie) generates each recurring definition's due occurrence, escalates anything over 30 minutes overdue to OVERDUE, AND sends real WhatsApp messages: a due-task reminder to the assigned doer, and an escalation notice to branch managers/Owner — both gated by a settings toggle and sent only to Active users with a phone on file; it is bounded/idempotent. Evidence for older completions may still show a plain text/URL reference (pre-upload legacy rows), kept read-only.",
-  "how": [
-    "Practice only in a QA branch: New Recurring / Checklist saves title, a doer selected from the dropdown, frequency, anchor assign date and shift time.",
-    "Delegate Task saves a one-time task with a same-branch doer selected by name, priority and due time.",
-    "Mark Done on a ONE_TIME delegated task stays disabled until you attach a real camera photo — the server re-validates the file signature and stores the original bytes privately. Location is captured best-effort for a geofence check; a denied/unavailable location never blocks completion.",
-    "A real authenticated cron endpoint (bearer-secret only) generates each recurring occurrence and flips anything overdue to OVERDUE — nothing in this UI does either directly. The same cron run also sends real WhatsApp due-reminder and escalation messages, gated by a settings toggle, only to Active users with a phone on file."
-  ],
-  "example": "Example: delegate Clean fridge to an existing QA doer selected by name. Mark Done requires attaching a real photo — the button stays disabled without one; a denied location is recorded as unavailable but never blocks completion. DONE persists after reload with the uploaded photo viewable via View evidence. A DAILY recurring definition's cron-generated occurrence appears on this page once the cron endpoint runs, flips to OVERDUE 30+ minutes past due if still pending, and (if the setting is on) sends the doer a real WhatsApp reminder.",
-  "hinglish": {
+    "module": "TASKS_DELEGATION",
+    "route": "/tasks",
+    "icon": "✅",
+    "cat": "frontend",
+    "status": "live",
     "title": "Tasks & Checklists",
-    "short": "Recurring definitions, one-time delegation aur completion persist hote hain.",
-    "what": "Definitions aur delegated completion PostgreSQL mein save hain. Branch-scoped dropdown se existing same-branch doer chuno; task grants se user administration ya private user fields nahi milte. Pause/Resume definitions badalta hai, generated occurrences nahi. Ab ONE_TIME delegated task ko Done mark karne ke liye REAL camera photo ZAROORI hai (capture=\"environment\"): browser photo ke bina submit nahi hone deta, server real file signature check karta hai (PNG/JPEG/WebP, max 8MB, corrupt/animated files reject), aur original bytes app ke apne private VPS disk storage par save hote hain — yeh asli file upload hai, text reference nahi. Location best-effort capture hoti hai real Haversine-distance geofence check ke liye branch ki configured coordinates se; GPS deny/unavailable ho ya branch unconfigured ho to completion kabhi block nahi hota, status \"not available\" record hota hai, fabricated pass/fail kabhi nahi. Real authenticated cron endpoint (POST/GET /api/cron/tasks, sirf bearer-secret, session/cookie nahi) har recurring definition ka due occurrence banata hai, 30+ minute overdue ko OVERDUE karta hai, AUR real WhatsApp messages bhejta hai: assigned doer ko due-task reminder, aur branch managers/Owner ko escalation notice — dono settings toggle se gated hain aur sirf Active, phone-wale users ko jaate hain; yeh bounded/idempotent hai. Purane completions mein kabhi plain text/URL reference bhi dikh sakta hai (legacy rows, upload se pehle ke), read-only rakha gaya hai.",
+    "short": "Recurring checklists and one-off assigned tasks, with a required photo and a bit of smart escalation.",
+    "what": "This page handles two kinds of work:\n1) RECURRING checklists (e.g. 'Clean fridge, every day') — you set a doer, how often, and a time, and the system generates a fresh occurrence each cycle automatically.\n2) One-time DELEGATED tasks (e.g. 'Fix the AC today by 5pm') — you pick someone from your own branch, set a priority and a deadline.\n\nSelecting a doer only ever picks someone already in your own branch's staff list — having this access never lets you manage users or see anyone's private details.\n\nThe biggest real rule here: finishing a ONE-TIME delegated task now REQUIRES taking an actual photo with the camera right there — you cannot type a note instead, and you cannot submit without one. The photo is genuinely checked and saved (not just a filename) on the app's own private server storage. The system also tries to capture your location to check you're actually near the branch, but if GPS is denied or unavailable, it still lets you finish the task — it just honestly records 'location not available' instead of faking a pass or a fail.\n\nBehind the scenes, an automated job (not anything a human clicks) creates each day's recurring occurrence, and marks anything more than 30 minutes late as OVERDUE. That same automated job can also send real WhatsApp messages — a reminder to whoever the task is assigned to, and an escalation to branch managers/the Owner if it's overdue — but only if that's switched on in settings and the person has a phone number on file.\n\nOne more thing: on almost every module page in this app (POS, Inventory, Kitchen, Warehouse, Purchase, Accounts, Workforce, and more), you'll see a small 'Pending work' widget showing your own task count plus other pending items relevant to that page — it's the same real task data as this page, just surfaced everywhere so you don't have to keep switching screens to remember what's due.",
     "how": [
-      "Sirf QA branch mein New Recurring / Checklist se title, dropdown se doer, frequency, anchor assign date aur shift time save karo.",
-      "Delegate Task mein dropdown se same-branch doer, priority aur due time se one-time task save karo.",
-      "ONE_TIME delegated task ka Mark Done tab tak disabled rahega jab tak real camera photo attach na ho — server file signature re-validate karke bytes privately store karta hai. Location best-effort capture hoti hai geofence check ke liye; deny/unavailable location completion kabhi block nahi karti.",
-      "Real authenticated cron endpoint (sirf bearer-secret) har recurring occurrence banata hai aur overdue ko OVERDUE kar deta hai — yeh UI khud kabhi nahi karti. Wahi cron run real WhatsApp due-reminder aur escalation messages bhi bhejta hai, settings toggle se gated, sirf Active aur phone-wale users ko."
+      "Click New Recurring / Checklist to set up a repeating task: title, a doer from the dropdown, how often, and the time it's due each cycle.",
+      "Click Delegate Task for a one-off job: pick a doer from your branch, set priority and a due time.",
+      "To finish a one-time delegated task, click Mark Done — the button stays disabled until you actually attach a camera photo. Your location is captured if possible for a quick check, but a denied or missing location never blocks you from finishing.",
+      "You don't need to click anything for recurring occurrences to appear or go OVERDUE — an automated job handles that every day, and also sends the WhatsApp reminder/escalation messages if that setting is turned on."
     ],
-    "example": "Example: dropdown se existing QA doer chun kar Clean fridge do. Mark Done ke liye real photo attach karna zaroori hai — bina photo button disabled rahega; deny ki hui location unavailable record hoti hai par completion block nahi karti. DONE reload ke baad bhi rehta hai aur uploaded photo View evidence se dikhti hai. Ek DAILY recurring definition ka cron-generated occurrence is page par cron endpoint chalne ke baad dikhta hai, 30+ minute overdue ho to OVERDUE ho jata hai, aur (setting on ho to) doer ko real WhatsApp reminder jaata hai."
-  }
-},
+    "example": "Example: you delegate 'Clean fridge' to someone on your team. When they click Mark Done, the button won't let them submit until they attach a real photo — if their phone's location is off, the task still completes, just marked 'location not available'. The DONE status and photo are saved and viewable later via View evidence. Meanwhile a DAILY recurring 'Mop floor' checklist shows up again automatically the next day, and flips to OVERDUE on its own if it's 30+ minutes late and still not done.",
+    "hinglish": {
+      "title": "Tasks & Checklists",
+      "short": "Recurring checklists aur one-off assigned tasks, mandatory photo aur thodi smart escalation ke saath.",
+      "what": "Ye page 2 tarah ka kaam handle karta hai:\n1) RECURRING checklists (jaise 'Fridge saaf karo, har din') — aap doer, kitni baar, aur ek time set karte ho, system khud har cycle mein naya occurrence bana deta hai.\n2) One-time DELEGATED tasks (jaise 'AC aaj 5 baje tak theek karo') — aap apni branch ke kisi staff ko chunte ho, priority aur deadline set karte ho.\n\nDoer select karna hamesha sirf aapki apni branch ke staff list mein se hota hai — ye access hone se aap kabhi users manage ya kisi ki private details nahi dekh sakte.\n\nYahan ka sabse zaroori rule: ONE-TIME delegated task finish karne ke liye ab actual camera photo wahi uss waqt lena ZAROORI hai — note type nahi kar sakte, aur bina photo submit nahi ho sakta. Photo genuinely check hoti hai aur save hoti hai (sirf filename nahi) app ke apne private server storage par. System aapki location bhi capture karne ki koshish karta hai check karne ke liye ki aap branch ke paas ho, lekin GPS deny ya unavailable ho to bhi task finish karne deta hai — ye honestly 'location not available' record karta hai, fake pass ya fail nahi karta.\n\nPeeche, ek automated job (koi insaan click nahi karta) har din ka recurring occurrence banata hai, aur 30 minute se zyada late ko OVERDUE mark karta hai. Wahi automated job real WhatsApp messages bhi bhej sakta hai — jisko task assign hua use reminder, aur agar overdue ho to branch managers/Owner ko escalation — lekin sirf tab jab settings mein ye on ho aur us insaan ka phone number file mein ho.\n\nEk aur baat: app ke almost har module page par (POS, Inventory, Kitchen, Warehouse, Purchase, Accounts, Workforce, aur bhi), aapko ek chhota 'Pending work' widget dikhega jo aapka apna task count aur us page se related baaki pending items dikhata hai — ye isi page ka real task data hai, sirf sabhi jagah dikhaya jaata hai taaki aapko kya due hai yaad rakhne ke liye baar-baar screen switch na karni pade.",
+      "how": [
+        "New Recurring / Checklist click karo repeating task set karne ke liye: title, dropdown se doer, kitni baar, aur har cycle mein due hone ka time.",
+        "Delegate Task click karo one-off job ke liye: apni branch se doer chuno, priority aur due time set karo.",
+        "One-time delegated task finish karne ke liye Mark Done click karo — jab tak aap actually camera photo attach na karo, button disabled rehta hai. Aapki location bhi capture hoti hai possible ho to quick check ke liye, lekin deny ya missing location aapko finish karne se kabhi nahi rokti.",
+        "Recurring occurrence dikhne ya OVERDUE hone ke liye aapko kuch click nahi karna — ek automated job ye roz khud karta hai, aur setting on ho to WhatsApp reminder/escalation messages bhi bhej deta hai."
+      ],
+      "example": "Example: aap apni team ke kisi member ko 'Fridge saaf karo' delegate karte ho. Jab wo Mark Done click karega, button use submit nahi hone dega jab tak wo real photo attach na kare — agar uska phone location off hai, task phir bhi complete hoti hai, sirf 'location not available' mark hoti hai. DONE status aur photo save hoti hai aur baad mein View evidence se dekhi ja sakti hai. Isi beech ek DAILY recurring 'Floor mop karo' checklist agle din automatically dobara dikhti hai, aur agar 30+ minute late ho aur abhi tak na hui ho to khud OVERDUE ho jaati hai."
+    }
+  },
   {
     "module": "INVENTORY",
     "route": "/inventory",
