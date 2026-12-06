@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { useToast } from "@/components/toast";
 import { useConfirm } from "@/components/confirm-dialog";
+import { Input } from "@/components/ui/input";
 import { Plus, Check, X, Trash2, ClipboardList, Clock, CheckCircle2, PackageCheck } from "lucide-react";
 import { requestJson, RequestJsonError, useCurrentUser } from "@/lib/current-user";
 import { useBranches } from "@/lib/current-branch";
@@ -70,6 +71,19 @@ function formatDateTime(iso: string) {
   try { return new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }); } catch { return iso; }
 }
 
+// Dec 2026 (Owner request): "Receive" directly on this page, per indent —
+// previously only possible on the Warehouse & Transfers page. Reuses the
+// SAME existing, already-tested receive APIs (POST /api/stock-transfers/
+// {id}/receive for RAW lines, POST /api/semi-fg-transfers/{id}/receive for
+// PREPARED lines) — no new backend logic, just a shortcut UI here so a
+// branch doesn't have to leave the Purchase page to confirm receipt. Batch/
+// lot allocations (if any) are fetched from the SAME list endpoints the
+// Warehouse page already uses (GET /api/stock-transfers, GET
+// /api/semi-fg-transfers), keyed by transfer id so they line up with the
+// `events` already returned by GET /api/purchase/indents.
+interface TransferAllocation { id: string; batchNo: string; expiryDate: string | null; qtyDispatched: string; }
+interface ReceiveTarget { transferId: string; lineType: "RAW" | "PREPARED"; unit: string; qtyDispatched: string; allocations: TransferAllocation[]; }
+
 const INDENT_VARIANT: Record<string, "secondary" | "warning" | "success" | "destructive" | "outline"> = {
   DRAFT: "secondary",
   PENDING_APPROVAL: "warning",
@@ -108,10 +122,70 @@ export default function PurchasePage() {
     requestJson<{ indents: IndentRow[] }>("/api/purchase/indents").then((data) => setIndents(data.indents)).catch((err) => setLoadError(errMsg(err, "Could not load indents")));
   }, []);
 
+  // Dec 2026: allocations per transfer, keyed by transfer id (unique across
+  // both RAW stock_transfers and PREPARED semi_fg_transfers tables) — see
+  // ReceiveTarget's comment above for why this reuses the existing list APIs.
+  const [allocationsByTransferId, setAllocationsByTransferId] = React.useState<Record<string, TransferAllocation[]>>({});
+  const loadTransferAllocations = React.useCallback(() => {
+    Promise.all([
+      requestJson<{ stockTransfers: { id: string; allocations: { id: string; batchNo: string; expiryDate: string | null; qtyDispatched: string }[] }[] }>("/api/stock-transfers").catch(() => ({ stockTransfers: [] })),
+      requestJson<{ semiFgTransfers: { id: string; allocations: { id: string; batchNo: string; expiryDate: string | null; qtyDispatched: string }[] }[] }>("/api/semi-fg-transfers").catch(() => ({ semiFgTransfers: [] })),
+    ]).then(([raw, prepared]) => {
+      const map: Record<string, TransferAllocation[]> = {};
+      for (const t of raw.stockTransfers) map[t.id] = t.allocations ?? [];
+      for (const t of prepared.semiFgTransfers) map[t.id] = t.allocations ?? [];
+      setAllocationsByTransferId(map);
+    }).catch(() => {});
+  }, []);
+
   React.useEffect(() => {
     requestJson<{ rawMaterials: RawMaterialOption[] }>("/api/raw-materials").then((data) => setMaterials(data.rawMaterials)).catch(() => setMaterials([]));
     loadIndents();
-  }, [loadIndents]);
+    loadTransferAllocations();
+  }, [loadIndents, loadTransferAllocations]);
+
+  // Receive dialog state (per in-transit event) — see ReceiveTarget comment above.
+  const [receiveTarget, setReceiveTarget] = React.useState<ReceiveTarget | null>(null);
+  const [lotCounts, setLotCounts] = React.useState<Record<string, string>>({});
+  const [qtyReceivedSingle, setQtyReceivedSingle] = React.useState("");
+  const [receiveBusy, setReceiveBusy] = React.useState(false);
+  const [receiveError, setReceiveError] = React.useState("");
+  const [receiveResult, setReceiveResult] = React.useState<{ variance: string } | null>(null);
+
+  function openReceive(transferId: string, lineType: "RAW" | "PREPARED", unit: string, qtyDispatched: string) {
+    const allocations = allocationsByTransferId[transferId] ?? [];
+    setReceiveTarget({ transferId, lineType, unit, qtyDispatched, allocations });
+    setLotCounts(Object.fromEntries(allocations.map((a) => [a.id, a.qtyDispatched])));
+    setQtyReceivedSingle(qtyDispatched);
+    setReceiveError("");
+    setReceiveResult(null);
+  }
+
+  async function confirmReceive() {
+    if (!receiveTarget || receiveBusy) return;
+    const { transferId, lineType, allocations, qtyDispatched } = receiveTarget;
+    const lineAllocations = allocations.map((lot) => ({ allocationId: lot.id, qtyReceived: lotCounts[lot.id] ?? lot.qtyDispatched }));
+    const total = lineAllocations.length ? lineAllocations.reduce((sum, a) => sum + Math.round(Number(a.qtyReceived) * 1000), 0) / 1000 : Number(qtyReceivedSingle);
+    const invalid = !Number.isFinite(total) || total < 0 || total > Number(qtyDispatched) ||
+      lineAllocations.some((a) => !/^\d+(?:\.\d{1,3})?$/.test(a.qtyReceived) || Number(a.qtyReceived) > Number(allocations.find((l) => l.id === a.allocationId)!.qtyDispatched));
+    if (invalid) { setReceiveError(uiText("Enter valid received counts within each dispatched lot quantity.", "Har lot ki dispatch ki hui QTY ke andar valid count daalein.")); return; }
+    setReceiveBusy(true); setReceiveError(""); setReceiveResult(null);
+    try {
+      const endpoint = lineType === "RAW" ? `/api/stock-transfers/${transferId}/receive` : `/api/semi-fg-transfers/${transferId}/receive`;
+      const data = await requestJson<{ variance: string }>(endpoint, {
+        method: "POST",
+        body: JSON.stringify({ qtyReceived: lineAllocations.length ? total.toFixed(3) : qtyReceivedSingle, ...(lineAllocations.length ? { allocations: lineAllocations } : {}) }),
+      });
+      setReceiveResult({ variance: data.variance });
+      notify(uiText("Received — quantity added to branch inventory.", "Receive ho gaya — QTY branch inventory mein add ho gayi."));
+      loadIndents();
+      loadTransferAllocations();
+    } catch (err) {
+      setReceiveError(errMsg(err, "Could not receive."));
+    } finally {
+      setReceiveBusy(false);
+    }
+  }
 
   const [raiseOpen, setRaiseOpen] = React.useState(false);
   const [indentBusy, setIndentBusy] = React.useState(false);
@@ -441,7 +515,12 @@ export default function PurchasePage() {
                                       ) : ev.status === "CANCELLED" ? (
                                         <span>{" → "}{uiText("Cancelled", "Cancel ho gaya")}</span>
                                       ) : (
-                                        <span>{" → "}{uiText("In transit — not yet received at branch", "Raste mein — branch par abhi receive nahi hua")}</span>
+                                        <span>
+                                          {" → "}{uiText("In transit — not yet received at branch", "Raste mein — branch par abhi receive nahi hua")}
+                                          <Button size="sm" variant="outline" className="ml-2 h-6 px-2 py-0 text-[11px]" onClick={() => openReceive(ev.id, line.lineType, line.unit, ev.qtyDispatched)}>
+                                            <PackageCheck className="size-3" /> {uiText(" Receive ", " Receive karein ")}
+                                          </Button>
+                                        </span>
                                       )}
                                     </li>
                                   ))}
@@ -468,6 +547,37 @@ export default function PurchasePage() {
             />
           )}
       </DataCard>
+
+      <Dialog open={!!receiveTarget} onOpenChange={(v) => { if (!v) setReceiveTarget(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{uiText("Confirm Receipt", "Receipt Confirm Karein")}</DialogTitle>
+            <DialogDescription>{uiText("Enter the actual quantity received — it is verified against what was dispatched, and the accepted quantity is added to this branch's inventory immediately.", "Jitni QTY actual mein mili hai wo daalein — dispatch se verify hogi aur accept hui QTY turant is branch ki inventory mein add ho jayegi.")}</DialogDescription>
+          </DialogHeader>
+          {receiveError && <p role="alert" className="text-sm text-destructive">{uiText(receiveError)}</p>}
+          {receiveTarget && (receiveTarget.allocations.length ? (
+            <fieldset disabled={receiveBusy} className="space-y-2">
+              <p className="text-xs text-muted-foreground">{uiText("Count each original batch/lot separately. Full dispatched quantities are prefilled; change for a shortfall.", "Har batch/lot ki QTY alag se count karein. Poori dispatch hui QTY pehle se bhari hai; kam mili ho to badal dein.")}</p>
+              {receiveTarget.allocations.map((lot) => (
+                <label key={lot.id} className="block space-y-1 text-xs">
+                  <span>{lot.batchNo}{lot.expiryDate && ` — ${uiText("expiry")}: ${lot.expiryDate.slice(0, 10)}`}; {uiText("Dispatched")}: {lot.qtyDispatched} {receiveTarget.unit}</span>
+                  <Input aria-label={`Received quantity for lot ${lot.id}`} type="number" min="0" max={lot.qtyDispatched} step="0.001" value={lotCounts[lot.id] ?? lot.qtyDispatched} onChange={(e) => setLotCounts((prev) => ({ ...prev, [lot.id]: e.target.value }))} />
+                </label>
+              ))}
+            </fieldset>
+          ) : (
+            <label className="block space-y-1 text-xs font-medium">
+              <span>{uiText("Qty received", "Mili hui QTY")} ({receiveTarget.unit})</span>
+              <Input type="number" min="0" max={receiveTarget.qtyDispatched} step="0.001" value={qtyReceivedSingle} onChange={(e) => setQtyReceivedSingle(e.target.value)} />
+            </label>
+          ))}
+          {receiveResult && <p className={Number(receiveResult.variance) > 0 ? "text-sm text-destructive" : "text-sm"}>{uiText("Variance:", "Antar:")} {receiveResult.variance}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setReceiveTarget(null)}>{uiText("Close", "Band karein")}</Button>
+            <Button disabled={receiveBusy} onClick={confirmReceive}>{receiveBusy ? uiText("Confirming…", "Confirm ho raha hai…") : uiText("Confirm Receipt", "Receipt Confirm Karein")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <ToastHost />
       <ConfirmHost />
