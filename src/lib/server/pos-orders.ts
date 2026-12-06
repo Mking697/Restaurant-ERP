@@ -19,13 +19,13 @@ import { validOptionalPhone } from "./whatsapp-triggers";
 import { postPosSaleJournal } from "./accounts-ledger";
 import { findOrCreateCustomer } from "./customers";
 import { earnPoints } from "./rewards";
-import { assertAllowedFields, idempotencyKey, ORDER_CHANNELS, orderFlow, parsePolicyLines, productionTickets, sameReplayPayload, tableNumber, type BranchConcept, type OrderChannel, type ProductionStation } from "./pos-order-policy";
+import { assertAllowedFields, idempotencyKey, ORDER_CHANNELS, orderFlow, parsePolicyLines, productionTickets, sameReplayPayload, tableNumber, TENDERS, type BranchConcept, type OrderChannel, type ProductionStation } from "./pos-order-policy";
 
-// Nov 2026 (real-use audit): SWIGGY/ZOMATO kept for backward compatibility
-// with historical orders only — see ORDER_CHANNELS in pos-order-policy.ts
-// for why they are never offered as a NEW choice. The 4 Tanzania aggregator
-// channels double as their own tenderType (same convention as before).
-const TENDERS = ["CASH", "UPI", "CREDIT_CARD", "DEBIT_CARD", "SWIGGY", "ZOMATO", "PIKI", "BOLT_FOOD", "SELCOM_DUKA", "KUKURICO"] as const;
+// Dec 2026 (fix): TENDERS now lives in pos-order-policy.ts (shared,
+// cycle-free) — re-exported here for backward compatibility since other
+// files already import it from "./pos-orders". See pos-order-policy.ts's
+// own comment for why defining it here caused a circular-import bug.
+export { TENDERS };
 const POS_COUNTERS = ["COUNTER_1", "COUNTER_2"] as const;
 type Action = "CREATE" | "ADD_LINES" | "SETTLE";
 type InputLine = { menuItemId: string; qty: number };

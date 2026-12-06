@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db/client";
 import { indents, indentLines } from "@/db/schema/purchase";
 import { branches } from "@/db/schema/platform";
@@ -113,9 +114,43 @@ export async function GET(request: Request) {
             .groupBy(semiFgTransfers.indentLineId)
         : [];
       const sumsByLineId = new Map([...transferSums, ...semiFgSums].map((t) => [t.indentLineId, t]));
+
+      // Dec 2026 (Owner request): a per-line QTY total alone doesn't show
+      // WHO dispatched/received and WHEN — surface the actual individual
+      // stock-transfer/semi-fg-transfer EVENTS per indent so the branch can
+      // see the real history ("kya kya hua"), not just an aggregate number.
+      const dispatcher = alias(users, "dispatcher");
+      const receiver = alias(users, "receiver");
+      const rawEvents = rawLineIds.length
+        ? await db
+            .select({ indentLineId: stockTransfers.indentLineId, id: stockTransfers.id, status: stockTransfers.status, qtyDispatched: stockTransfers.qtyDispatched, qtyReceived: stockTransfers.qtyReceived, dispatchedAt: stockTransfers.dispatchedAt, receivedAt: stockTransfers.receivedAt, dispatchedBy: dispatcher.name, receivedBy: receiver.name })
+            .from(stockTransfers)
+            .innerJoin(dispatcher, eq(dispatcher.id, stockTransfers.dispatchedById))
+            .leftJoin(receiver, eq(receiver.id, stockTransfers.receivedById))
+            .where(inArray(stockTransfers.indentLineId, rawLineIds))
+            .orderBy(desc(stockTransfers.dispatchedAt))
+        : [];
+      const preparedEvents = preparedLineIds.length
+        ? await db
+            .select({ indentLineId: semiFgTransfers.indentLineId, id: semiFgTransfers.id, status: semiFgTransfers.status, qtyDispatched: semiFgTransfers.qtyDispatched, qtyReceived: semiFgTransfers.qtyReceived, dispatchedAt: semiFgTransfers.dispatchedAt, receivedAt: semiFgTransfers.receivedAt, dispatchedBy: dispatcher.name, receivedBy: receiver.name })
+            .from(semiFgTransfers)
+            .innerJoin(dispatcher, eq(dispatcher.id, semiFgTransfers.dispatchedById))
+            .leftJoin(receiver, eq(receiver.id, semiFgTransfers.receivedById))
+            .where(inArray(semiFgTransfers.indentLineId, preparedLineIds))
+            .orderBy(desc(semiFgTransfers.dispatchedAt))
+        : [];
+      const eventsByLineId = new Map<string, typeof rawEvents>();
+      for (const e of [...rawEvents, ...preparedEvents]) {
+        if (!e.indentLineId) continue;
+        const existing = eventsByLineId.get(e.indentLineId) ?? [];
+        existing.push(e);
+        eventsByLineId.set(e.indentLineId, existing);
+      }
+
       for (const line of lineRows) {
         const sums = sumsByLineId.get(line.lineId);
-        const entry = { lineType: line.lineType, rawMaterialId: line.rawMaterialId, menuItemId: line.menuItemId, name: line.lineType === "PREPARED" ? (line.menuName ?? line.menuItemId ?? "") : (line.rawName ?? line.rawMaterialId ?? ""), unit: line.lineType === "PREPARED" ? (line.menuUnit ?? "") : (line.rawUnit ?? ""), qtyRequested: line.qty, qtyDispatched: sums?.dispatched ?? "0", qtyReceived: sums?.received ?? "0", qtyInTransit: sums?.inTransit ?? "0", qtyShort: sums?.short ?? "0" };
+        const events = (eventsByLineId.get(line.lineId) ?? []).map((e) => ({ id: e.id, status: e.status, qtyDispatched: e.qtyDispatched, qtyReceived: e.qtyReceived, dispatchedAt: e.dispatchedAt, receivedAt: e.receivedAt, dispatchedBy: e.dispatchedBy, receivedBy: e.receivedBy }));
+        const entry = { lineType: line.lineType, rawMaterialId: line.rawMaterialId, menuItemId: line.menuItemId, name: line.lineType === "PREPARED" ? (line.menuName ?? line.menuItemId ?? "") : (line.rawName ?? line.rawMaterialId ?? ""), unit: line.lineType === "PREPARED" ? (line.menuUnit ?? "") : (line.rawUnit ?? ""), qtyRequested: line.qty, qtyDispatched: sums?.dispatched ?? "0", qtyReceived: sums?.received ?? "0", qtyInTransit: sums?.inTransit ?? "0", qtyShort: sums?.short ?? "0", events };
         const existing = fulfillmentByIndentId.get(line.indentId) ?? [];
         existing.push(entry);
         fulfillmentByIndentId.set(line.indentId, existing);

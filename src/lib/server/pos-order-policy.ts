@@ -14,6 +14,13 @@ export const ORDER_CHANNELS = ["DINE_IN", "TAKEAWAY", "SWIGGY", "ZOMATO", "PIKI"
 export type OrderChannel = (typeof ORDER_CHANNELS)[number];
 export const PRODUCTION_STATIONS = ["KITCHEN", "BAR"] as const;
 export type ProductionStation = (typeof PRODUCTION_STATIONS)[number];
+// Dec 2026 (fix): moved here from pos-orders.ts, which both pos-orders.ts
+// and pos-payments.ts need — defining it in pos-orders.ts created a real
+// circular import (pos-orders.ts -> pos-payments.ts -> back to pos-orders.ts
+// for this constant), which broke module evaluation order under bundling
+// ("Cannot access 'TENDERS' before initialization"). pos-order-policy.ts has
+// no dependency on either file, so it is a safe, cycle-free home.
+export const TENDERS = ["CASH", "UPI", "CREDIT_CARD", "DEBIT_CARD", "SWIGGY", "ZOMATO", "PIKI", "BOLT_FOOD", "SELCOM_DUKA", "KUKURICO"] as const;
 
 export function assertAllowedFields(input: Record<string, unknown>, allowed: readonly string[]) {
   const allowedSet = new Set(allowed);

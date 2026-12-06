@@ -3,6 +3,7 @@ import { and, desc, eq, gte, inArray, lt, or } from "drizzle-orm";
 import { posOrders, posReceipts } from "../../db/schema/pos";
 import { posDocuments } from "../../db/schema/pos-documents";
 import { posPayments, posPaymentAllocations } from "../../db/schema/pos-payments";
+import { TENDERS } from "./pos-order-policy";
 import type { Payment } from "../pos-payments";
 import type { Executor } from "./auth";
 import { assertModule, branchScope, HttpError, type Identity } from "./permissions";
@@ -11,6 +12,20 @@ import { businessDayRange, businessDateRange } from "./business-calendar";
 type Order = typeof posOrders.$inferSelect;
 type Evidence = { payments: (typeof posPayments.$inferSelect)[]; allocations: (typeof posPaymentAllocations.$inferSelect)[]; receipts: (typeof posReceipts.$inferSelect)[]; finals: (typeof posDocuments.$inferSelect)[] };
 const unavailable = () => new HttpError(409, 'Collection evidence missing or inconsistent');
+// CRITICAL fix (real-use audit, Dec 2026): this whitelist had drifted from
+// pos-orders.ts's own TENDERS constant and was missing all 4 real Tanzania
+// aggregator channels (PIKI, BOLT_FOOD, SELCOM_DUKA, KUKURICO) — every
+// payment captured with one of those tender types failed verification here,
+// which made listPosPayments mark the order UNAVAILABLE and made
+// endShiftAndHandover/liveShiftSummary (which both call this transitively)
+// throw 409 for the WHOLE branch the moment even one such order existed in
+// the shift, blocking shift close entirely. Now imports the single real
+// TENDERS list instead of hand-duplicating it, plus "CARD" (not in TENDERS
+// — it predates the CREDIT_CARD/DEBIT_CARD split and only ever appears on
+// historical orders; shifts.ts/shift-summary.ts still classify it, so it
+// must stay accepted here even though it's no longer offered as a new
+// choice) so the two lists can never silently diverge again.
+const ALLOWED_TENDER_TYPES: readonly string[] = [...TENDERS, 'CARD'];
 function money(value: string): string {
   if (!/^\d+(?:\.\d{1,2})?$/.test(value)) throw unavailable();
   const [whole, fraction = ''] = value.split('.');
@@ -61,7 +76,7 @@ export function verifiedPosPayments(order: Order, evidence: Evidence): Payment[]
       p.tenderCurrencyCode !== order.tenderCurrencyCode || p.fxRateToInr !== order.fxRateToInr ||
       !Number.isFinite(Number(p.fxRateToInr)) || Number(p.fxRateToInr) <= 0 ||
       p.shiftRunId !== order.shiftRunId || !p.collectorId || !p.collectorName?.trim() ||
-      !['CREATE', 'SETTLE'].includes(p.sourceAction) || !['CASH', 'UPI', 'CARD', 'CREDIT_CARD', 'DEBIT_CARD', 'SWIGGY', 'ZOMATO'].includes(p.tenderType) ||
+      !['CREATE', 'SETTLE'].includes(p.sourceAction) || !ALLOWED_TENDER_TYPES.includes(p.tenderType) ||
       !/^[A-Z]{3}$/.test(p.tenderCurrencyCode) ||
       p.finalDocumentId !== (f?.id ?? null) || p.finalDocumentNumber !== (f?.number ?? null) || a.finalDocumentId !== p.finalDocumentId
     ) throw unavailable();

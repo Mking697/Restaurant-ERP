@@ -41,6 +41,17 @@ interface RawMaterialOption { id: string; name: string; unit: string; sourceWare
 interface MenuItemOption { id: string; name: string; outputUnit: string; isSemiFg: boolean; branchId: string; }
 interface IndentLineInput { lineType: "RAW" | "PREPARED"; rawMaterialId: string; menuItemId: string; qty: string; }
 
+interface IndentTransferEvent {
+  id: string;
+  status: "DISPATCHED" | "RECEIVED" | "CANCELLED";
+  qtyDispatched: string;
+  qtyReceived: string | null;
+  dispatchedAt: string;
+  receivedAt: string | null;
+  dispatchedBy: string;
+  receivedBy: string | null;
+}
+
 interface IndentRow {
   id: string;
   indentNumber: string;
@@ -52,7 +63,11 @@ interface IndentRow {
   spikePercent: string | null;
   lineCount: number;
   createdAt: string;
-  lines: { lineType: "RAW" | "PREPARED"; rawMaterialId: string | null; menuItemId: string | null; name: string; unit: string; qtyRequested: string; qtyDispatched: string; qtyReceived: string; qtyInTransit: string; qtyShort: string }[] | null;
+  lines: { lineType: "RAW" | "PREPARED"; rawMaterialId: string | null; menuItemId: string | null; name: string; unit: string; qtyRequested: string; qtyDispatched: string; qtyReceived: string; qtyInTransit: string; qtyShort: string; events: IndentTransferEvent[] }[] | null;
+}
+
+function formatDateTime(iso: string) {
+  try { return new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }); } catch { return iso; }
 }
 
 const INDENT_VARIANT: Record<string, "secondary" | "warning" | "success" | "destructive" | "outline"> = {
@@ -400,14 +415,38 @@ export default function PurchasePage() {
                           const requested = Number(line.qtyRequested), received = Number(line.qtyReceived), inTransit = Number(line.qtyInTransit), short = Number(line.qtyShort);
                           const pct = requested > 0 ? Math.min(100, Math.round((received / requested) * 100)) : 0;
                           return (
-                            <div key={line.rawMaterialId ?? line.menuItemId ?? idx} className="flex items-center gap-3 text-xs">
-                              <span className="w-40 shrink-0">{line.name}</span>
-                              <div className="h-2 flex-1 max-w-48 rounded bg-muted"><div className={`h-2 rounded ${short > 0 ? "bg-destructive" : "bg-primary"}`} style={{ width: `${pct}%` }} /></div>
-                              <span className="w-64 shrink-0 text-muted-foreground">
-                                {uiText(`${line.qtyReceived} / ${line.qtyRequested} ${line.unit} received`, `${line.qtyReceived} / ${line.qtyRequested} ${line.unit} mila`)}
-                                {inTransit > 0 && ` (${uiText(`${inTransit.toFixed(3)} ${line.unit} in transit`, `${inTransit.toFixed(3)} ${line.unit} raste me hai`)})`}
-                                {short > 0 && <Badge variant="destructive" className="ml-2">{uiText(`${short.toFixed(3)} ${line.unit} short — cross-check`, `${short.toFixed(3)} ${line.unit} kam mila — cross-check karein`)}</Badge>}
-                              </span>
+                            <div key={line.rawMaterialId ?? line.menuItemId ?? idx} className="space-y-1.5">
+                              <div className="flex items-center gap-3 text-xs">
+                                <span className="w-40 shrink-0">{line.name}</span>
+                                <div className="h-2 flex-1 max-w-48 rounded bg-muted"><div className={`h-2 rounded ${short > 0 ? "bg-destructive" : "bg-primary"}`} style={{ width: `${pct}%` }} /></div>
+                                <span className="w-64 shrink-0 text-muted-foreground">
+                                  {uiText(`${line.qtyReceived} / ${line.qtyRequested} ${line.unit} received`, `${line.qtyReceived} / ${line.qtyRequested} ${line.unit} mila`)}
+                                  {inTransit > 0 && ` (${uiText(`${inTransit.toFixed(3)} ${line.unit} in transit`, `${inTransit.toFixed(3)} ${line.unit} raste me hai`)})`}
+                                  {short > 0 && <Badge variant="destructive" className="ml-2">{uiText(`${short.toFixed(3)} ${line.unit} short — cross-check`, `${short.toFixed(3)} ${line.unit} kam mila — cross-check karein`)}</Badge>}
+                                </span>
+                              </div>
+                              {line.events.length > 0 && (
+                                <ul className="ml-40 space-y-1 border-l pl-3 text-[11px] text-muted-foreground">
+                                  {line.events.map((ev) => (
+                                    <li key={ev.id}>
+                                      <span>{uiText(`Dispatched by ${ev.dispatchedBy} on ${formatDateTime(ev.dispatchedAt)} — ${ev.qtyDispatched} ${line.unit}`, `${ev.dispatchedBy} ne ${formatDateTime(ev.dispatchedAt)} ko ${ev.qtyDispatched} ${line.unit} dispatch kiya`)}</span>
+                                      {ev.status === "RECEIVED" ? (
+                                        <span>
+                                          {" → "}
+                                          {uiText(`Received by ${ev.receivedBy} on ${formatDateTime(ev.receivedAt!)} — ${ev.qtyReceived} ${line.unit}`, `${ev.receivedBy} ne ${formatDateTime(ev.receivedAt!)} ko ${ev.qtyReceived} ${line.unit} receive kiya`)}
+                                          {Number(ev.qtyReceived) < Number(ev.qtyDispatched) && (
+                                            <Badge variant="destructive" className="ml-1">{uiText("Shortage", "Kam mila")}</Badge>
+                                          )}
+                                        </span>
+                                      ) : ev.status === "CANCELLED" ? (
+                                        <span>{" → "}{uiText("Cancelled", "Cancel ho gaya")}</span>
+                                      ) : (
+                                        <span>{" → "}{uiText("In transit — not yet received at branch", "Raste mein — branch par abhi receive nahi hua")}</span>
+                                      )}
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
                             </div>
                           );
                         })}
