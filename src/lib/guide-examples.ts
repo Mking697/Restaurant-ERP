@@ -129,24 +129,24 @@ export const GUIDE_EXAMPLES: Record<string, { en: GuideExample; hinglish: GuideE
   },
   "/purchase": {
   "en": {
-    "scenario": "Raise an Indent in a QA branch, get it approved, and watch Central Warehouse fulfill it — no vendor/GRN exists on this page anymore.",
+    "scenario": "Raise an Indent in a QA branch, get it approved, watch Central Warehouse dispatch it, and Receive it right here — no vendor/GRN exists on this page anymore.",
     "steps": [
       "Click Raise Indent in a QA branch, add one raw-material line with Qty 5, and Raise.",
       "Click Submit for Approval. If it isn't a spike/over-threshold, an authorized manager can Approve directly; otherwise only Owner can.",
       "As Owner, open Warehouse & Transfers → Central Warehouse → Pending Request tab; find this branch's request and Dispatch it.",
-      "Back on /purchase, expand the APPROVED indent's fulfillment row and confirm it now shows received progress once the branch Receives the transfer."
+      "Back on /purchase, expand the APPROVED indent's fulfillment row, click Receive on the in-transit line, enter the quantity actually received, and confirm."
     ],
-    "result": "A real Indent and its fulfillment progress persist. Vendor, PO, GRN, quality and invoice records are no longer created from /purchase at all — those live under Warehouse & Transfers' Central/Base Kitchen Purchase tabs."
+    "result": "A real Indent and its fulfillment progress persist exactly as before. Receiving it can now also be done directly here — the accepted quantity is credited to branch inventory immediately, after a quantity check against what was dispatched. Vendor, PO, GRN, quality and invoice records are still never created from /purchase — those live under Warehouse & Transfers' Central/Base Kitchen Purchase tabs."
   },
   "hinglish": {
-    "scenario": "QA branch mein Indent raise karo, approve karwao, aur Central Warehouse se fulfill hote dekho — is page par ab koi vendor/GRN nahi hai.",
+    "scenario": "QA branch mein Indent raise karo, approve karwao, Central Warehouse se dispatch hote dekho, aur yahin par Receive karo — is page par ab koi vendor/GRN nahi hai.",
     "steps": [
       "QA branch mein Raise Indent dabao, ek raw-material line Qty 5 ke saath add karo, aur Raise karo.",
       "Submit for Approval dabao. Spike/over-threshold na ho to authorized manager seedha Approve kar sakta hai; warna sirf Owner kar sakta hai.",
       "Owner se Warehouse & Transfers → Central Warehouse → Pending Request tab kholo; is branch ki request dhoondho aur Dispatch karo.",
-      "/purchase par wapas, APPROVED indent ki fulfillment row expand karo aur confirm karo ki branch Receive kare to received progress dikhta hai."
+      "/purchase par wapas, APPROVED indent ki fulfillment row expand karo, in-transit line par Receive click karo, actual mili hui QTY daalo, aur confirm karo."
     ],
-    "result": "Real Indent aur uska fulfillment progress persist hota hai. Vendor, PO, GRN, quality aur invoice records ab /purchase se bilkul nahi bante — wo sab Warehouse & Transfers ke Central/Base Kitchen Purchase tabs mein hain."
+    "result": "Real Indent aur uska fulfillment progress pehle jaisa hi persist hota hai. Ab yahin se seedha Receive bhi ho sakta hai — accept hui QTY turant branch inventory mein credit ho jaati hai, dispatch ke against QTY check ke baad. Vendor, PO, GRN, quality aur invoice records ab bhi /purchase se bilkul nahi bante — wo sab Warehouse & Transfers ke Central/Base Kitchen Purchase tabs mein hain."
   }
 },
   "/pos": {
