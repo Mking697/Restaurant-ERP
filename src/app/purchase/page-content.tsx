@@ -71,6 +71,14 @@ function formatDateTime(iso: string) {
   try { return new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }); } catch { return iso; }
 }
 
+// Dec 2026: a lot's batchNo can be a raw system-generated UUID (no human
+// label was ever set for it) — showing the full 36 characters overflowed
+// the receive dialog and was unreadable. Shorten ONLY the UUID case; a real
+// human batch code (e.g. "GRN-2026-00123") is shown as-is, unchanged.
+function batchLabel(batchNo: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(batchNo) ? `Batch #${batchNo.slice(-6).toUpperCase()}` : batchNo;
+}
+
 // Dec 2026 (Owner request): "Receive" directly on this page, per indent —
 // previously only possible on the Warehouse & Transfers page. Reuses the
 // SAME existing, already-tested receive APIs (POST /api/stock-transfers/
@@ -500,25 +508,24 @@ export default function PurchasePage() {
                                 </span>
                               </div>
                               {line.events.length > 0 && (
-                                <ul className="ml-40 space-y-1 border-l pl-3 text-[11px] text-muted-foreground">
+                                <ul className="ml-40 space-y-1.5 border-l pl-3 text-[11px] text-muted-foreground">
                                   {line.events.map((ev) => (
-                                    <li key={ev.id}>
+                                    <li key={ev.id} className="flex flex-wrap items-center gap-x-1 gap-y-1">
                                       <span>{uiText(`Dispatched by ${ev.dispatchedBy} on ${formatDateTime(ev.dispatchedAt)} — ${ev.qtyDispatched} ${line.unit}`, `${ev.dispatchedBy} ne ${formatDateTime(ev.dispatchedAt)} ko ${ev.qtyDispatched} ${line.unit} dispatch kiya`)}</span>
                                       {ev.status === "RECEIVED" ? (
-                                        <span>
-                                          {" → "}
-                                          {uiText(`Received by ${ev.receivedBy} on ${formatDateTime(ev.receivedAt!)} — ${ev.qtyReceived} ${line.unit}`, `${ev.receivedBy} ne ${formatDateTime(ev.receivedAt!)} ko ${ev.qtyReceived} ${line.unit} receive kiya`)}
+                                        <span className="flex flex-wrap items-center gap-1">
+                                          <span>{"→ "}{uiText(`Received by ${ev.receivedBy} on ${formatDateTime(ev.receivedAt!)} — ${ev.qtyReceived} ${line.unit}`, `${ev.receivedBy} ne ${formatDateTime(ev.receivedAt!)} ko ${ev.qtyReceived} ${line.unit} receive kiya`)}</span>
                                           {Number(ev.qtyReceived) < Number(ev.qtyDispatched) && (
-                                            <Badge variant="destructive" className="ml-1">{uiText("Shortage", "Kam mila")}</Badge>
+                                            <Badge variant="destructive">{uiText("Shortage", "Kam mila")}</Badge>
                                           )}
                                         </span>
                                       ) : ev.status === "CANCELLED" ? (
-                                        <span>{" → "}{uiText("Cancelled", "Cancel ho gaya")}</span>
+                                        <span>{"→ "}{uiText("Cancelled", "Cancel ho gaya")}</span>
                                       ) : (
-                                        <span>
-                                          {" → "}{uiText("In transit — not yet received at branch", "Raste mein — branch par abhi receive nahi hua")}
-                                          <Button size="sm" variant="outline" className="ml-2 h-6 px-2 py-0 text-[11px]" onClick={() => openReceive(ev.id, line.lineType, line.unit, ev.qtyDispatched)}>
-                                            <PackageCheck className="size-3" /> {uiText(" Receive ", " Receive karein ")}
+                                        <span className="flex flex-wrap items-center gap-2">
+                                          <span>{"→ "}{uiText("In transit — not yet received at branch", "Raste mein — branch par abhi receive nahi hua")}</span>
+                                          <Button size="sm" variant="outline" className="h-6 shrink-0 px-2 py-0 text-[11px]" onClick={() => openReceive(ev.id, line.lineType, line.unit, ev.qtyDispatched)}>
+                                            <PackageCheck className="size-3" /> {uiText("Receive", "Receive karein")}
                                           </Button>
                                         </span>
                                       )}
@@ -560,7 +567,7 @@ export default function PurchasePage() {
               <p className="text-xs text-muted-foreground">{uiText("Count each original batch/lot separately. Full dispatched quantities are prefilled; change for a shortfall.", "Har batch/lot ki QTY alag se count karein. Poori dispatch hui QTY pehle se bhari hai; kam mili ho to badal dein.")}</p>
               {receiveTarget.allocations.map((lot) => (
                 <label key={lot.id} className="block space-y-1 text-xs">
-                  <span>{lot.batchNo}{lot.expiryDate && ` — ${uiText("expiry")}: ${lot.expiryDate.slice(0, 10)}`}; {uiText("Dispatched")}: {lot.qtyDispatched} {receiveTarget.unit}</span>
+                  <span className="break-words">{batchLabel(lot.batchNo)}{lot.expiryDate && ` — ${uiText("expiry")}: ${lot.expiryDate.slice(0, 10)}`}; {uiText("Dispatched")}: {lot.qtyDispatched} {receiveTarget.unit}</span>
                   <Input aria-label={`Received quantity for lot ${lot.id}`} type="number" min="0" max={lot.qtyDispatched} step="0.001" value={lotCounts[lot.id] ?? lot.qtyDispatched} onChange={(e) => setLotCounts((prev) => ({ ...prev, [lot.id]: e.target.value }))} />
                 </label>
               ))}
