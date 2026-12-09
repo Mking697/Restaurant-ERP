@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { TableSkeleton } from "@/components/ui/skeleton";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { StepIndicator } from "@/components/step-indicator";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/toast";
@@ -20,7 +21,7 @@ const PIPELINE_STEPS = [
   { label: "Receive" }, { label: "Quality" }, { label: "Invoice" }, { label: "Payment" },
 ];
 
-interface Vendor { id: string; name: string; phoneE164: string; status: "DRAFT" | "APPROVED" | "SUSPENDED"; scope: "CENTRAL" | "STORE" }
+interface Vendor { id: string; name: string; phoneE164: string; status: "DRAFT" | "APPROVED" | "SUSPENDED"; scope: "CENTRAL" | "STORE"; contactPerson?: string; address?: string; vrn?: string; currency?: "TZS" | "USD" | "EUR"; paymentTerms?: string; bankDetails?: string; email?: string; tin?: string }
 interface Material { id: string; name: string; unit: string }
 interface LineInput { rawMaterialId: string; qty: string; rate: string }
 interface RequestRow { id: string; warehouseId: string; requestedBy: string; vendor: string; vendorId: string; linesJson: LineInput[]; valueTsh: string; status: string; createdAt: string }
@@ -64,8 +65,25 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
   const [vendorFormOpen, setVendorFormOpen] = React.useState(false);
   const [newVendorName, setNewVendorName] = React.useState("");
   const [newVendorPhone, setNewVendorPhone] = React.useState("");
+  const [newVendorContact, setNewVendorContact] = React.useState("");
+  const [newVendorAddress, setNewVendorAddress] = React.useState("");
+  const [newVendorVrn, setNewVendorVrn] = React.useState("");
+  const [newVendorCurrency, setNewVendorCurrency] = React.useState<"TZS" | "USD" | "EUR">("TZS");
+  const [newVendorPaymentTerms, setNewVendorPaymentTerms] = React.useState("");
+  const [newVendorBankDetails, setNewVendorBankDetails] = React.useState("");
   const [vendorBusy, setVendorBusy] = React.useState(false);
   const [approveBusyId, setApproveBusyId] = React.useState("");
+  // Dec 2026 (Owner-requested Vendor Master addition — purchase-flow spec):
+  // edit an EXISTING vendor's profile details (contact/address/VRN/
+  // currency/payment terms/bank details) via PATCH /api/purchase/vendors/[id].
+  const [editVendorId, setEditVendorId] = React.useState("");
+  const [editVendorContact, setEditVendorContact] = React.useState("");
+  const [editVendorAddress, setEditVendorAddress] = React.useState("");
+  const [editVendorVrn, setEditVendorVrn] = React.useState("");
+  const [editVendorCurrency, setEditVendorCurrency] = React.useState<"TZS" | "USD" | "EUR">("TZS");
+  const [editVendorPaymentTerms, setEditVendorPaymentTerms] = React.useState("");
+  const [editVendorBankDetails, setEditVendorBankDetails] = React.useState("");
+  const [editVendorBusy, setEditVendorBusy] = React.useState(false);
 
   React.useEffect(() => { if (!warehouseId && warehouses[0]) setWarehouseId(warehouses[0].id); }, [warehouses, warehouseId]);
 
@@ -95,12 +113,24 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     e.preventDefault(); if (vendorBusy || !newVendorName.trim() || !newVendorPhone.trim()) return;
     setVendorBusy(true); setError("");
     try {
-      await requestJson("/api/purchase/vendors", { method: "POST", body: JSON.stringify({ name: newVendorName.trim(), phoneE164: newVendorPhone.trim(), scope: "CENTRAL" }) });
+      await requestJson("/api/purchase/vendors", { method: "POST", body: JSON.stringify({ name: newVendorName.trim(), phoneE164: newVendorPhone.trim(), scope: "CENTRAL", contactPerson: newVendorContact.trim(), address: newVendorAddress.trim(), vrn: newVendorVrn.trim(), currency: newVendorCurrency, paymentTerms: newVendorPaymentTerms.trim(), bankDetails: newVendorBankDetails.trim() }) });
       notify(isOwner ? uiText("Vendor added — approve it below before using it.", "Vendor add ho gaya — use karne se pehle neeche approve karein.") : uiText("Vendor added as DRAFT — ask the Owner to approve it before using it.", "Vendor DRAFT me add hua — use karne se pehle Owner se approve karwayein."));
-      setNewVendorName(""); setNewVendorPhone(""); setVendorFormOpen(false);
+      setNewVendorName(""); setNewVendorPhone(""); setNewVendorContact(""); setNewVendorAddress(""); setNewVendorVrn(""); setNewVendorCurrency("TZS"); setNewVendorPaymentTerms(""); setNewVendorBankDetails(""); setVendorFormOpen(false);
       await load();
     } catch (err) { const msg = err instanceof Error ? err.message : "Could not add vendor"; setError(msg); notifyError(msg); }
     finally { setVendorBusy(false); }
+  }
+
+  async function saveVendorDetails(e: React.FormEvent) {
+    e.preventDefault(); if (editVendorBusy || !editVendorId) return;
+    setEditVendorBusy(true); setError("");
+    try {
+      await requestJson("/api/purchase/vendors", { method: "PATCH", body: JSON.stringify({ id: editVendorId, contactPerson: editVendorContact.trim(), address: editVendorAddress.trim(), vrn: editVendorVrn.trim(), currency: editVendorCurrency, paymentTerms: editVendorPaymentTerms.trim(), bankDetails: editVendorBankDetails.trim() }) });
+      notify(uiText("Vendor details saved.", "Vendor details save ho gaye."));
+      setEditVendorId("");
+      await load();
+    } catch (err) { const msg = err instanceof Error ? err.message : "Could not save vendor details"; setError(msg); notifyError(msg); }
+    finally { setEditVendorBusy(false); }
   }
 
   async function approveVendor(id: string) {
@@ -208,22 +238,44 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     <Card>
       <CardHeader><CardTitle className="flex items-center gap-2"><Users className="size-4 text-muted-foreground" />{uiText("0. Vendors")}</CardTitle></CardHeader>
       <CardContent className="space-y-3">
-        <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Phone")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
+        <Table><TableHeader><TableRow><TableHead>{uiText("Name")}</TableHead><TableHead>{uiText("Phone")}</TableHead><TableHead>{uiText("Currency")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
           {vendors.map((v) => <TableRow key={v.id}>
             <TableCell>{v.name}</TableCell><TableCell>{v.phoneE164}</TableCell>
+            <TableCell>{v.currency ?? "TZS"}</TableCell>
             <TableCell><Badge variant={v.status === "APPROVED" ? "success" : v.status === "SUSPENDED" ? "destructive" : "warning"}>{v.status}</Badge></TableCell>
-            <TableCell>{v.status === "DRAFT" && isOwner && <Button size="sm" disabled={!!approveBusyId} onClick={() => approveVendor(v.id)}>{approveBusyId === v.id ? uiText("Approving…") : uiText("Approve")}</Button>}</TableCell>
+            <TableCell className="flex flex-wrap gap-1">
+              {v.status === "DRAFT" && isOwner && <Button size="sm" disabled={!!approveBusyId} onClick={() => approveVendor(v.id)}>{approveBusyId === v.id ? uiText("Approving…") : uiText("Approve")}</Button>}
+              <Button size="sm" variant="outline" onClick={() => { setEditVendorId(v.id); setEditVendorContact(v.contactPerson ?? ""); setEditVendorAddress(v.address ?? ""); setEditVendorVrn(v.vrn ?? ""); setEditVendorCurrency(v.currency ?? "TZS"); setEditVendorPaymentTerms(v.paymentTerms ?? ""); setEditVendorBankDetails(v.bankDetails ?? ""); }}>{uiText("Edit details")}</Button>
+            </TableCell>
           </TableRow>)}
         </TableBody></Table>
         {!vendors.length && <EmptyState icon={Users} title={uiText("No vendors yet — add one below.", "Abhi koi vendor nahi — neeche ek add karein.")} />}
         {vendorFormOpen ? <form onSubmit={createVendor}><fieldset disabled={vendorBusy} className="flex flex-wrap items-end gap-2 rounded-lg border p-3">
           <label className="block space-y-1 text-xs font-medium"><span>{uiText("Vendor name")}</span><Input required value={newVendorName} onChange={(e) => setNewVendorName(e.target.value)} /></label>
           <label className="block space-y-1 text-xs font-medium"><span>{uiText("Phone (e.g. +255XXXXXXXXX)")}</span><Input required value={newVendorPhone} onChange={(e) => setNewVendorPhone(e.target.value)} /></label>
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Contact person")}</span><Input value={newVendorContact} onChange={(e) => setNewVendorContact(e.target.value)} /></label>
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Address")}</span><Input value={newVendorAddress} onChange={(e) => setNewVendorAddress(e.target.value)} /></label>
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("VRN number")}</span><Input value={newVendorVrn} onChange={(e) => setNewVendorVrn(e.target.value)} /></label>
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Currency")}</span><Select value={newVendorCurrency} onChange={(e) => setNewVendorCurrency(e.target.value as "TZS" | "USD" | "EUR")}><option value="TZS">TZS</option><option value="USD">USD</option><option value="EUR">EUR</option></Select></label>
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Payment terms")}</span><Input value={newVendorPaymentTerms} onChange={(e) => setNewVendorPaymentTerms(e.target.value)} /></label>
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Bank details")}</span><Input value={newVendorBankDetails} onChange={(e) => setNewVendorBankDetails(e.target.value)} /></label>
           <Button type="submit" disabled={vendorBusy}>{vendorBusy ? uiText("Adding…") : uiText("Add Vendor")}</Button>
           <Button type="button" variant="outline" onClick={() => setVendorFormOpen(false)}>{uiText("Cancel")}</Button>
         </fieldset></form> : <Button type="button" variant="outline" size="sm" onClick={() => setVendorFormOpen(true)}>{uiText("+ Add Vendor")}</Button>}
       </CardContent>
     </Card>
+
+    <Dialog open={!!editVendorId} onOpenChange={(v) => { if (!editVendorBusy && !v) setEditVendorId(""); }}><DialogContent><DialogHeader><DialogTitle>{uiText("Edit vendor details")}</DialogTitle><DialogDescription>{uiText(`${vendors.find(v => v.id === editVendorId)?.name ?? ""} — name, phone, email and TIN are not edited here.`)}</DialogDescription></DialogHeader>
+      <form onSubmit={saveVendorDetails}><fieldset disabled={editVendorBusy} className="space-y-3">
+        <label className="block space-y-1 text-xs font-medium"><span>{uiText("Contact person")}</span><Input value={editVendorContact} onChange={(e) => setEditVendorContact(e.target.value)} /></label>
+        <label className="block space-y-1 text-xs font-medium"><span>{uiText("Address")}</span><Input value={editVendorAddress} onChange={(e) => setEditVendorAddress(e.target.value)} /></label>
+        <label className="block space-y-1 text-xs font-medium"><span>{uiText("VRN number")}</span><Input value={editVendorVrn} onChange={(e) => setEditVendorVrn(e.target.value)} /></label>
+        <label className="block space-y-1 text-xs font-medium"><span>{uiText("Currency")}</span><Select value={editVendorCurrency} onChange={(e) => setEditVendorCurrency(e.target.value as "TZS" | "USD" | "EUR")}><option value="TZS">TZS</option><option value="USD">USD</option><option value="EUR">EUR</option></Select></label>
+        <label className="block space-y-1 text-xs font-medium"><span>{uiText("Payment terms")}</span><Input value={editVendorPaymentTerms} onChange={(e) => setEditVendorPaymentTerms(e.target.value)} /></label>
+        <label className="block space-y-1 text-xs font-medium"><span>{uiText("Bank details")}</span><Input value={editVendorBankDetails} onChange={(e) => setEditVendorBankDetails(e.target.value)} /></label>
+        <DialogFooter><Button type="button" variant="outline" onClick={() => setEditVendorId("")}>{uiText("Cancel")}</Button><Button type="submit">{editVendorBusy ? uiText("Saving…") : uiText("Save")}</Button></DialogFooter>
+      </fieldset></form>
+    </DialogContent></Dialog>
 
     <Card>
       <CardHeader><CardTitle className="flex items-center gap-2"><FileText className="size-4 text-muted-foreground" />{uiText(`1. Raise a ${warehouseTypeLabel ?? "Central"} Purchase Request`)}</CardTitle></CardHeader>

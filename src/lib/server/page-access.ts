@@ -15,6 +15,7 @@ const RULES: Array<[string, ModuleKey[]]> = [
  ["/kitchen", ["POS_KITCHEN", "POS_CASHIER"]],
  ["/waiter", ["POS_WAITER", "POS_CASHIER"]],
  ["/warehouse", ["WAREHOUSE_TRANSFER"]],
+ ["/item-master", ["WAREHOUSE_TRANSFER"]],
  ["/cash-drop", ["CASH_DROP"]], ["/accounts", ["PETTY_CASH", "AGGREGATOR_RECON", "ACCOUNTS_EXPENSES", "PAYROLL", "OFFICIAL_SALES_REPORTS", "VENDOR_REFUNDS"]],
  ["/admin/settings/shifts", ["SHIFT_MANAGEMENT"]],
  ["/workforce", ["PAYROLL", "ATTENDANCE", "LEAVE_APPROVAL", "LEAVE_SELF"]],
@@ -31,7 +32,7 @@ export function canOpenPath(user: Identity, path: string) {
 // No mock business records are exposed as if persisted and branch-isolated.
 // Enable each remaining route only after its DB-backed acceptance is complete.
 export function isPersistedPath(path: string) {
- const persisted = ["/", "/guide", "/dashboard", "/reports", "/ho-stock-review", "/performance", "/tasks", "/purchase", "/accounts", "/workforce", "/admin/users", "/admin/branches", "/inventory", "/menu", "/pos", "/customers", "/kitchen", "/waiter", "/app-downloads", "/warehouse", "/admin/settings/whatsapp", "/admin/settings/restaurant", "/admin/settings/shifts", "/admin/settings/business-policy", "/admin/settings/factory-reset", "/cash-drop"];
+ const persisted = ["/", "/guide", "/dashboard", "/reports", "/ho-stock-review", "/performance", "/tasks", "/purchase", "/accounts", "/workforce", "/admin/users", "/admin/branches", "/inventory", "/menu", "/pos", "/customers", "/kitchen", "/waiter", "/app-downloads", "/warehouse", "/item-master", "/admin/settings/whatsapp", "/admin/settings/restaurant", "/admin/settings/shifts", "/admin/settings/business-policy", "/admin/settings/factory-reset", "/cash-drop"];
  // Report details share the real-data implementation; do not classify other
  // arbitrary nested routes as persisted. Purchase labels its remaining
  // quality-result/return/refund limitations beside those specific actions.

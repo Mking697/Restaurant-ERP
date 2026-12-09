@@ -44,6 +44,20 @@ export const vendors = pgTable("vendors", {
   approvedBranchId: text("approved_branch_id").references(() => branches.id),
   approvedCategory: text("approved_category"),
   scope: vendorScopeEnum("scope").notNull().default("STORE"),
+  // Dec 2026 (Owner-requested Vendor Master addition): purchase-flow spec's
+  // extra vendor profile fields. contactPerson is a human name distinct
+  // from the vendor company's own phoneE164 WhatsApp identity; vrn is
+  // Tanzania's separate VAT Registration Number (distinct from the TIN
+  // already captured above). currency defaults to TZS (this app's own
+  // base currency) but a vendor can be USD/EUR-denominated. paymentTerms
+  // and bankDetails are free-text notes, not structured accounting data —
+  // same convention as every other free-text vendor field here.
+  contactPerson: text("contact_person").notNull().default(""),
+  address: text("address").notNull().default(""),
+  vrn: text("vrn").notNull().default(""),
+  currency: text("currency").$type<"TZS" | "USD" | "EUR">().notNull().default("TZS"),
+  paymentTerms: text("payment_terms").notNull().default(""),
+  bankDetails: text("bank_details").notNull().default(""),
 });
 
 // Append-only review history — every approve/suspend action, who, when and

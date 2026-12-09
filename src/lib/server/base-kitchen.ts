@@ -24,6 +24,7 @@ import { stockBatches } from "../../db/schema/inventory";
 import { businessDateString } from "./business-calendar";
 import { planBaseKitchenProduction } from "./base-kitchen-planning";
 import { calendarDate, fields, text } from "./batch-policy";
+import { assertValidUom } from "./uom";
 
 function identifier(value: unknown, field: string, max: number): string {
   if (typeof value !== "string" || !value.trim() || value !== value.trim() || value.length > max || /[\x00-\x1f\x7f]/.test(value)) throw new HttpError(400, `Invalid ${field}`);
@@ -51,7 +52,7 @@ export async function createBaseKitchenMenuItem(tx: Executor, actor: Identity, i
   assertBaseKitchenAccess(actor);
   const name = string(input.name, "name", 200);
   const outputUnit = string(input.outputUnit, "outputUnit", 30);
-  if (!["kg", "g", "ltr", "ml", "pcs", "box", "pack"].includes(outputUnit)) throw new HttpError(400, "Invalid outputUnit");
+  await assertValidUom(outputUnit);
   const [existing] = await tx.select().from(baseKitchenMenuItems).where(eq(baseKitchenMenuItems.name, name)).limit(1);
   if (existing) throw new HttpError(409, "A Base Kitchen item with this name already exists");
   const id = randomUUID();

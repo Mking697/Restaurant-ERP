@@ -9,11 +9,10 @@ import { creditLocatedBatch } from "@/lib/server/stock-batches";
 import { parseBatchInput, fields } from "@/lib/server/batch-policy";
 import { rawMaterials } from "@/db/schema/menu";
 import { warehouseStock } from "@/db/schema/warehouse-stock";
+import { assertValidUom } from "@/lib/server/uom";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-const UNITS = ["kg", "g", "ltr", "ml", "pcs", "box", "pack"];
 
 // POST /api/warehouses/[id]/stock-in — GAP-004 follow-up slice, extended by
 // GAP-006 to also record a real stockBatches lot (location {warehouseId})
@@ -61,7 +60,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       } else {
         const name = string(input.name, "name");
         const unit = string(input.unit, "unit", 30);
-        if (!UNITS.includes(unit)) throw new HttpError(400, "Invalid unit");
+        await assertValidUom(unit);
         const [existing] = await tx.select().from(rawMaterials).where(eq(rawMaterials.name, name)).limit(1);
         if (existing && existing.unit !== unit) throw new HttpError(409, "Material name already uses another unit");
         if (existing) rawMaterialId = existing.id;

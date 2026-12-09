@@ -32,6 +32,7 @@ function harness(seed = {}) {
       if (name === './stock-batches') return { allocateLocatedConsume: async (...args) => { effects.push(['consume',...args.slice(1)]); return [{ batchId: 'lot', batchNo: 'RAW-1', qty: args[3], expiryDate: '2026-12-31', expiryStatus: 'DATED', originBatchId: 'lot', unitCostTsh: '2.00' }]; }, creditLocatedBatch: async () => {} };
       if (name === './warehouse-stock') return { debitWarehouseStock: async (...args) => effects.push(['debit',...args.slice(1)]), creditWarehouseStock: async () => {} };
       if (name === './prepared-batches') return { creditPreparedBatch: async (...args) => { effects.push(['prepared',...args.slice(1)]); return { id: 'prepared-lot' }; } };
+      if (name === './uom') return { assertValidUom: async () => {} };
       return load(path.resolve(path.dirname(file),name + '.ts'));
     };
     vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{ compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,{ module, exports: module.exports, require: requireLocal, Date, Map, Set });

@@ -43,6 +43,29 @@ export default function BusinessPolicySettingsPage() {
     } catch (err) { if (live.current === scope) { setError(err instanceof Error ? err.message : "Save unconfirmed; reload before retrying."); setStatus("error"); } }
   }
 
+  // Dec 2026 (Owner-requested purchase-flow spec: "UOM ... Should be able
+  // to define this in the masters") — a simple comma-separated list editor
+  // for the shared Unit-of-Measure list every Item Master / stock-in /
+  // receive-stock form across the app reads via GET /api/admin/settings/uom.
+  const [uomText, setUomText] = React.useState("");
+  const [uomLoaded, setUomLoaded] = React.useState(false);
+  const [uomStatus, setUomStatus] = React.useState<"idle" | "loading" | "saved" | "error">("idle");
+  const [uomError, setUomError] = React.useState("");
+  React.useEffect(() => {
+    if (!allowed) return;
+    requestJson<{ units: string[] }>("/api/admin/settings/uom").then(data => { setUomText(data.units.join(", ")); setUomLoaded(true); }).catch(err => { setUomError(err instanceof Error ? err.message : "Could not load units"); setUomLoaded(true); });
+  }, [allowed]);
+  async function saveUom() {
+    if (!allowed || uomStatus === "loading") return;
+    const units = uomText.split(",").map(u => u.trim()).filter(Boolean);
+    if (!units.length) { setUomError("Enter at least one unit."); setUomStatus("error"); return; }
+    setUomStatus("loading"); setUomError("");
+    try {
+      const data = await requestJson<{ units: string[] }>("/api/admin/settings/uom", { method: "PATCH", body: JSON.stringify({ units }) });
+      setUomText(data.units.join(", ")); setUomStatus("saved");
+    } catch (err) { setUomError(err instanceof Error ? err.message : "Save failed"); setUomStatus("error"); }
+  }
+
   return (
     <AppShell activeHref="/admin/settings/business-policy">
       <PageHeader
@@ -113,6 +136,23 @@ export default function BusinessPolicySettingsPage() {
         </CardContent>
       </Card>
       </fieldset>}
+
+      {allowed && <Card className="max-w-xl mt-6">
+        <CardHeader>
+          <CardTitle>{uiText("Units of Measure (UOM)", "Units of Measure (UOM)")}</CardTitle>
+          <CardDescription>{uiText("The exact list every Item Master / stock-in / receive-stock dropdown across the app offers. Comma-separated — add a new unit or remove one here, no code change needed.", "App ke har Item Master / stock-in / receive-stock dropdown mein yehi list dikhti hai. Comma se alag karein — yahan naya unit add ya hatao, code change ki zaroorat nahi.")}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {!uomLoaded ? <p role="status">{uiText(uomError || "Loading units…")}</p> : <>
+            <label className="block space-y-1 text-xs font-medium">{uiText("Units (comma-separated)", "Units (comma se alag)")}<input aria-label="UOM units" value={uomText} onChange={e => setUomText(e.target.value)} className="w-full rounded-md border border-input bg-card px-3 py-1.5 text-sm" /></label>
+            <div className="flex items-center gap-2">
+              <Button onClick={saveUom} disabled={uomStatus === "loading"}><Save /> {uiText("Save Units", "Units Save karein")}</Button>
+              {uomStatus === "saved" && <span className="flex items-center gap-1 text-sm text-success"><CheckCircle2 className="size-4" /> {uiText("Saved", "Save ho gaya")}</span>}
+              {uomStatus === "error" && <span className="text-sm text-destructive">{uomError}</span>}
+            </div>
+          </>}
+        </CardContent>
+      </Card>}
     </AppShell>
   );
 }

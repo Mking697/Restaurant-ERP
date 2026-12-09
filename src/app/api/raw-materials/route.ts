@@ -5,6 +5,7 @@ import { rawMaterials } from "@/db/schema/menu";
 import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json, string } from "@/lib/server/http";
 import { assertOwner, hasModule, HttpError } from "@/lib/server/permissions";
+import { assertValidUom } from "@/lib/server/uom";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,12 +27,22 @@ export async function POST(request: Request) {
       const input = await body(request);
       const name = string(input.name, "name", 200);
       const unit = string(input.unit, "unit", 30);
-      if (!["kg", "g", "ltr", "ml", "pcs", "box", "pack"].includes(unit)) throw new HttpError(400, "Invalid unit");
+      await assertValidUom(unit);
+      // Dec 2026 (Owner-requested Item Master addition): description/brand/
+      // price are all optional at creation (never required), same
+      // convention as every other free-text catalog field in this codebase.
+      const description = input.description === undefined || input.description === null ? "" : String(input.description).slice(0, 1000);
+      const brand = input.brand === undefined || input.brand === null || String(input.brand).trim() === "" ? "Generic" : String(input.brand).slice(0, 200);
+      let price: string | null = null;
+      if (input.price !== undefined && input.price !== null && input.price !== "") {
+        price = String(input.price);
+        if (!/^\d{1,10}(\.\d{1,2})?$/.test(price)) throw new HttpError(400, "Invalid price");
+      }
       const [existing] = await tx.select({ id: rawMaterials.id }).from(rawMaterials).where(eq(rawMaterials.name, name)).limit(1);
       if (existing) throw new HttpError(409, "A raw material with this name already exists");
       const id = randomUUID();
-      await tx.insert(rawMaterials).values({ id, name, unit });
-      const [row] = await tx.select({ id: rawMaterials.id, name: rawMaterials.name, unit: rawMaterials.unit, category: rawMaterials.category, sourceWarehouseType: rawMaterials.sourceWarehouseType }).from(rawMaterials).where(eq(rawMaterials.id, id));
+      await tx.insert(rawMaterials).values({ id, name, unit, description, brand, price });
+      const [row] = await tx.select({ id: rawMaterials.id, name: rawMaterials.name, unit: rawMaterials.unit, category: rawMaterials.category, sourceWarehouseType: rawMaterials.sourceWarehouseType, description: rawMaterials.description, brand: rawMaterials.brand, price: rawMaterials.price }).from(rawMaterials).where(eq(rawMaterials.id, id));
       return row;
     });
     return json({ rawMaterial: material }, 201);
@@ -44,8 +55,8 @@ export async function POST(request: Request) {
 export async function GET(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
-    if (!hasModule(actor, "MENU_BOM") && !hasModule(actor, "INVENTORY") && !hasModule(actor, "WAREHOUSE_TRANSFER")) throw new HttpError(403, "Module access required");
-    const materials = await db.select({ id: rawMaterials.id, name: rawMaterials.name, unit: rawMaterials.unit, category: rawMaterials.category, sourceWarehouseType: rawMaterials.sourceWarehouseType }).from(rawMaterials).orderBy(rawMaterials.name);
+    if (!hasModule(actor, "MENU_BOM") && !hasModule(actor, "INVENTORY") && !hasModule(actor, "WAREHOUSE_TRANSFER") && !hasModule(actor, "PURCHASE_ORDER")) throw new HttpError(403, "Module access required");
+    const materials = await db.select({ id: rawMaterials.id, name: rawMaterials.name, unit: rawMaterials.unit, category: rawMaterials.category, sourceWarehouseType: rawMaterials.sourceWarehouseType, description: rawMaterials.description, brand: rawMaterials.brand, price: rawMaterials.price }).from(rawMaterials).orderBy(rawMaterials.name);
     return json({ rawMaterials: materials });
   });
 }
@@ -58,30 +69,34 @@ export async function GET(request: Request) {
 // id, so every existing reference (recipes, stock, purchases, ledger rows,
 // historical GRNs/invoices) keeps pointing at the exact same record and
 // instantly shows the corrected name everywhere, with no data migration.
-// At least one of sourceWarehouseType/name must be supplied. The table's
-// own name UNIQUE constraint still applies — a clashing rename surfaces as
-// the existing 23505 -> 409 "Record already exists" mapping in http.ts's
-// api() wrapper, never a silent overwrite.
+// At least one of sourceWarehouseType/name/description/brand/price must be
+// supplied. The table's own name UNIQUE constraint still applies — a
+// clashing rename surfaces as the existing 23505 -> 409 "Record already
+// exists" mapping in http.ts's api() wrapper, never a silent overwrite.
 export async function PATCH(request: Request) {
   return api(async () => {
     const updated = await mutate(request, async (tx, actor) => {
       assertOwner(actor);
       const input = await body(request);
       const id = string(input.id, "id");
-      const hasSourceType = input.sourceWarehouseType !== undefined;
-      const hasName = input.name !== undefined;
-      if (!hasSourceType && !hasName) throw new HttpError(400, "sourceWarehouseType or name is required");
-      const patch: { sourceWarehouseType?: "CENTRAL" | "BASE_KITCHEN"; name?: string } = {};
-      if (hasSourceType) {
+      const patch: { sourceWarehouseType?: "CENTRAL" | "BASE_KITCHEN"; name?: string; description?: string; brand?: string; price?: string | null } = {};
+      if (input.sourceWarehouseType !== undefined) {
         const sourceWarehouseType = string(input.sourceWarehouseType, "sourceWarehouseType");
         if (sourceWarehouseType !== "CENTRAL" && sourceWarehouseType !== "BASE_KITCHEN") throw new HttpError(400, "sourceWarehouseType must be CENTRAL or BASE_KITCHEN");
         patch.sourceWarehouseType = sourceWarehouseType;
       }
-      if (hasName) patch.name = string(input.name, "name");
+      if (input.name !== undefined) patch.name = string(input.name, "name");
+      if (input.description !== undefined) patch.description = String(input.description).slice(0, 1000);
+      if (input.brand !== undefined) patch.brand = String(input.brand).trim() === "" ? "Generic" : String(input.brand).slice(0, 200);
+      if (input.price !== undefined) {
+        if (input.price === null || input.price === "") patch.price = null;
+        else { const price = String(input.price); if (!/^\d{1,10}(\.\d{1,2})?$/.test(price)) throw new HttpError(400, "Invalid price"); patch.price = price; }
+      }
+      if (!Object.keys(patch).length) throw new HttpError(400, "sourceWarehouseType, name, description, brand or price is required");
       const [existing] = await tx.select({ id: rawMaterials.id }).from(rawMaterials).where(eq(rawMaterials.id, id)).limit(1);
       if (!existing) throw new HttpError(404, "Raw material not found");
       await tx.update(rawMaterials).set(patch).where(eq(rawMaterials.id, id));
-      const [row] = await tx.select({ id: rawMaterials.id, name: rawMaterials.name, unit: rawMaterials.unit, category: rawMaterials.category, sourceWarehouseType: rawMaterials.sourceWarehouseType }).from(rawMaterials).where(eq(rawMaterials.id, id));
+      const [row] = await tx.select({ id: rawMaterials.id, name: rawMaterials.name, unit: rawMaterials.unit, category: rawMaterials.category, sourceWarehouseType: rawMaterials.sourceWarehouseType, description: rawMaterials.description, brand: rawMaterials.brand, price: rawMaterials.price }).from(rawMaterials).where(eq(rawMaterials.id, id));
       return row;
     });
     return json({ rawMaterial: updated });

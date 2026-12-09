@@ -66,6 +66,16 @@ export const rawMaterials = pgTable("raw_materials", {
   isHighValue: boolean("is_high_value").notNull().default(false), // Top-20 night variance watchlist
   shelfLifeDays: numeric("shelf_life_days"),
   sourceWarehouseType: rawMaterialSourceEnum("source_warehouse_type").notNull().default("CENTRAL"),
+  // Dec 2026 (Owner-requested Item Master addition): free-text catalog
+  // detail fields the Owner's purchase-flow spec asked for. description is
+  // a plain note (not used in any business logic); brand defaults to the
+  // generic placeholder the spec specified, editable per item; price is a
+  // REFERENCE/default price only (the real transaction price always comes
+  // from vendor_rates/PO lines at purchase time — this never drives a
+  // calculation, purely informational for quick reference in Item Master).
+  description: text("description").notNull().default(""),
+  brand: text("brand").notNull().default("Generic"),
+  price: numeric("price", { precision: 12, scale: 2 }),
 });
 
 // ---------------------------------------------------------------------------

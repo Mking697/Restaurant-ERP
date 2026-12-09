@@ -533,6 +533,13 @@
       "when": 1796458098994,
       "tag": "0075_ordinary_vertigo",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1796837677926,
+      "tag": "0076_long_doctor_faustus",
+      "breakpoints": true
     }
   ]
 }

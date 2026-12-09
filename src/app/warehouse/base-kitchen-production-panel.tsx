@@ -9,6 +9,23 @@ import { useUiCopy } from "@/lib/ui-copy";
 
 export interface KitchenItem { id: string; name: string; outputUnit: string; isActive: boolean; }
 export interface KitchenMaterial { id: string; name: string; unit: string; sourceWarehouseType?: string; }
+const DEFAULT_UNITS = ["kg", "g", "ltr", "ml", "pcs", "box", "pack"];
+// Dec 2026 (Owner-requested purchase-flow spec: "UOM ... Should be able to
+// define this in the masters") — local to this file (not a new cross-file
+// import) since this file is deep-rendered by tests/base-kitchen-ui.test.cjs's
+// own hand-rolled harness, whose require() shim silently returns a useless
+// Proxy for any unmocked module path rather than failing fast; keeping this
+// fetch self-contained avoids that risk entirely. Falls back to the
+// historical hardcoded list on any read failure.
+function useUomUnitsLocal(): string[] {
+  const [units, setUnits] = React.useState<string[]>(DEFAULT_UNITS);
+  React.useEffect(() => {
+    let active = true;
+    requestJson<{ units: string[] }>("/api/admin/settings/uom").then(data => { if (active && Array.isArray(data.units) && data.units.length) setUnits(data.units); }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  return units;
+}
 export function useKitchenAccess(mode: "BASE_KITCHEN" | "CENTRAL" = "BASE_KITCHEN") {
   const actor = useCurrentUser();
   const selected = useSelectedBranchId();
@@ -129,6 +146,7 @@ function KitchenProductionWorkspace({ scope, onPurchase }: { scope: string; onPu
   const materials = useKitchenRead<{ rawMaterials: KitchenMaterial[] }>("/api/raw-materials", scope);
   const history = useKitchenRead<ProductionData>("/api/base-kitchen/production", scope);
   const [name, setName] = React.useState(""); const [unit, setUnit] = React.useState("kg");
+  const uomUnits = useUomUnitsLocal();
   const [itemId, setItemId] = React.useState(""); const [quantity, setQuantity] = React.useState("1");
   const [batchNo, setBatchNo] = React.useState(""); const [expiryDate, setExpiryDate] = React.useState("");
   const [lines, setLines] = React.useState<{ rawMaterialId: string; qtyPerUnit: string }[]>([]);
@@ -154,7 +172,7 @@ function KitchenProductionWorkspace({ scope, onPurchase }: { scope: string; onPu
     <h3 className="font-semibold">{t("Base Kitchen catalog, RAW recipe & production", "Base Kitchen catalog, RAW recipe aur production")}</h3>
     <p className="text-sm text-muted-foreground">{t("Independent RAW-only BOM. Only this kitchen's verified, unexpired lots are usable. Preview reserves nothing; manufacture revalidates stock.", "Apni RAW-only BOM. Sirf is kitchen ke verified, unexpired lots usable hain. Preview reservation nahi karta; production stock dobara check karti hai.")}</p>
     {[catalog.error, materials.error, history.error, recipe.error, preview.error, validation].filter(Boolean).map((err, i) => <p key={i} role="alert" className="text-destructive">{err}</p>)}
-    <form onSubmit={async e => { e.preventDefault(); await create.run({ name, outputUnit: unit }, catalog.reload); }}><fieldset disabled={create.blocked} className="flex flex-wrap items-end gap-2"><label>{t("New item name", "Naye item ka naam")}<Input required maxLength={200} value={name} onChange={e => setName(e.target.value)} /></label><label>{t("Output unit", "Output unit")}<Select value={unit} onChange={e => setUnit(e.target.value)}>{["kg", "g", "ltr", "ml", "pcs", "box", "pack"].map(u => <option key={u}>{u}</option>)}</Select></label><Button>{t("Create catalog item", "Catalog item banayein")}</Button></fieldset></form><KitchenWriteStatus action={create} />
+    <form onSubmit={async e => { e.preventDefault(); await create.run({ name, outputUnit: unit }, catalog.reload); }}><fieldset disabled={create.blocked} className="flex flex-wrap items-end gap-2"><label>{t("New item name", "Naye item ka naam")}<Input required maxLength={200} value={name} onChange={e => setName(e.target.value)} /></label><label>{t("Output unit", "Output unit")}<Select value={unit} onChange={e => setUnit(e.target.value)}>{uomUnits.map(u => <option key={u}>{u}</option>)}</Select></label><Button>{t("Create catalog item", "Catalog item banayein")}</Button></fieldset></form><KitchenWriteStatus action={create} />
     <label className="block">{t("Base Kitchen item", "Base Kitchen item chunein")}<Select value={itemId} disabled={editLocked} onChange={e => { setItemId(e.target.value); setRecipeScope(""); setLines([]); setPreviewQuery(""); }}><option value="">{t("Select", "Chunein")}</option>{catalog.data?.items.map(i => <option key={i.id} value={i.id}>{i.name} ({i.outputUnit})</option>)}</Select></label>
     {itemId && <form onSubmit={async e => { e.preventDefault(); if (!lines.length || lines.some(l => !l.rawMaterialId || !kitchenQuantity(l.qtyPerUnit)) || new Set(lines.map(l => l.rawMaterialId)).size !== lines.length) { setValidation(t("Use unique RAW ingredients with positive quantities.", "Alag RAW ingredients aur positive quantities daalein.")); return; } await saveRecipe.run({ baseKitchenMenuItemId: itemId, lines }, async () => { setPreviewQuery(""); return recipe.reload(); }); }}><fieldset disabled={saveRecipe.blocked || editLocked || recipeScope !== itemId} className="space-y-2"><h4>{t("RAW ingredients per 1 output unit", "Har 1 output unit ke RAW ingredients")}</h4>{lines.map((line, index) => <div key={index} className="flex flex-wrap gap-2"><Select aria-label={t("RAW ingredient", "RAW ingredient")} required value={line.rawMaterialId} onChange={e => setLines(rows => rows.map((r, i) => i === index ? { ...r, rawMaterialId: e.target.value } : r))}><option value="">{t("Select RAW", "RAW chunein")}</option>{materials.data?.rawMaterials.map(m => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select><Input aria-label={t("Quantity per output unit", "Har output unit ki quantity")} type="number" min="0.001" step="0.001" required value={line.qtyPerUnit} onChange={e => setLines(rows => rows.map((r, i) => i === index ? { ...r, qtyPerUnit: e.target.value } : r))} /><Button type="button" variant="outline" onClick={() => setLines(rows => rows.filter((_, i) => i !== index))}>{t("Remove", "Hataayein")}</Button></div>)}<div className="flex gap-2"><Button type="button" variant="outline" disabled={lines.length >= 50} onClick={() => setLines(rows => [...rows, { rawMaterialId: "", qtyPerUnit: "1" }])}>{t("Add RAW ingredient", "RAW ingredient jodein")}</Button><Button disabled={!lines.length}>{t("Save RAW recipe", "RAW recipe save karein")}</Button></div></fieldset></form>}<KitchenWriteStatus action={saveRecipe} />
     <form onSubmit={submitProduction} className="space-y-3"><fieldset disabled={editLocked} className="flex flex-wrap items-end gap-2"><label>{t("Output quantity", "Taiyar quantity")}<Input required type="number" min="0.001" max="999999.999" step="0.001" value={quantity} onChange={e => { setQuantity(e.target.value); setPreviewQuery(""); }} /></label><label>{t("Actual batch reference", "Asli batch reference")}<Input required maxLength={100} value={batchNo} onChange={e => setBatchNo(e.target.value)} /></label><label>{t("Actual expiry date", "Asli expiry date")}<Input type="date" required value={expiryDate} onChange={e => setExpiryDate(e.target.value)} /></label><Button type="button" variant="outline" disabled={!itemId || !kitchenQuantity(quantity)} onClick={() => { const q = `/api/base-kitchen/production/preview?${new URLSearchParams({ baseKitchenMenuItemId: itemId, quantity })}`; if (q === previewQuery) void preview.reload(); else setPreviewQuery(q); }}>{t("Preview usable RAW & shortages", "Usable RAW aur kami dekhein")}</Button></fieldset><Button disabled={produce.busy || !produce.ready || (!produce.pending && !previewCurrent?.canProduce)}>{produce.pending ? t("Retry exact production", "Wahi production retry karein") : t("Record production", "Production record karein")}</Button></form><KitchenWriteStatus action={produce} />
@@ -214,6 +232,7 @@ export function BaseKitchenItemMasterPanel() {
   const [createOpen, setCreateOpen] = React.useState(false);
   const [newName, setNewName] = React.useState("");
   const [newUnit, setNewUnit] = React.useState("kg");
+  const uomUnits = useUomUnitsLocal();
   const [createBusy, setCreateBusy] = React.useState(false);
   const [createError, setCreateError] = React.useState("");
   async function createItem(e: React.FormEvent) {
@@ -233,7 +252,7 @@ export function BaseKitchenItemMasterPanel() {
       ? <Button size="sm" onClick={() => { setCreateOpen(true); setCreateError(""); }}>{t("+ Add New Item", "+ Naya Item Jodein")}</Button>
       : <form onSubmit={createItem}><fieldset disabled={createBusy} className="flex flex-wrap items-end gap-2 rounded-lg border p-3">
           <label>{t("New item name", "Naye item ka naam")}<Input autoFocus required maxLength={200} value={newName} onChange={e => setNewName(e.target.value)} /></label>
-          <label>{t("Output unit", "Output unit")}<Select value={newUnit} onChange={e => setNewUnit(e.target.value)}>{["kg", "g", "ltr", "ml", "pcs", "box", "pack"].map(u => <option key={u}>{u}</option>)}</Select></label>
+          <label>{t("Output unit", "Output unit")}<Select value={newUnit} onChange={e => setNewUnit(e.target.value)}>{uomUnits.map(u => <option key={u}>{u}</option>)}</Select></label>
           <Button type="submit" size="sm" disabled={createBusy || !newName.trim()}>{createBusy ? t("Adding…", "Jod rahe hain…") : t("Add item", "Item jodein")}</Button>
           <Button type="button" size="sm" variant="outline" disabled={createBusy} onClick={() => { setCreateOpen(false); setNewName(""); setCreateError(""); }}>{t("Cancel")}</Button>
         </fieldset></form>}

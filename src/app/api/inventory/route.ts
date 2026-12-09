@@ -9,6 +9,7 @@ import { api, body, json, numeric, string } from "@/lib/server/http";
 import { assertModule, branchScope, HttpError } from "@/lib/server/permissions";
 import { creditBatch } from "@/lib/server/stock-batches";
 import { parseBatchInput } from "@/lib/server/batch-policy";
+import { assertValidUom } from "@/lib/server/uom";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const columns = { id: inventoryStock.id, branchId: inventoryStock.branchId, rawMaterialId: inventoryStock.rawMaterialId, name: rawMaterials.name, unit: rawMaterials.unit, category: rawMaterials.category, isHighValue: rawMaterials.isHighValue, qtyOnHand: inventoryStock.qtyOnHand, minStockLevel: inventoryStock.minStockLevel, maxStockLevel: inventoryStock.maxStockLevel, updatedAt: inventoryStock.updatedAt };
@@ -31,7 +32,7 @@ export async function POST(request: Request) { return api(async () => {
       if (!(await tx.select({ id: rawMaterials.id }).from(rawMaterials).where(eq(rawMaterials.id, rawMaterialId)).limit(1)).length) throw new HttpError(400, "Material not found");
     } else {
       const name = string(input.name, "name"), unit = string(input.unit, "unit", 30);
-      if (!["kg", "g", "ltr", "ml", "pcs", "box", "pack"].includes(unit)) throw new HttpError(400, "Invalid unit");
+      await assertValidUom(unit);
       // Owner's 8-point real-use-audit spec, point #1 (Nov 2026): optional
       // at creation — defaults to CENTRAL, exactly the pre-existing
       // behavior, so every caller that doesn't know about this yet is
