@@ -195,10 +195,40 @@ export function RawMaterialItemMasterPanel({ materials, onChanged }: { materials
     } catch (err) { setRenameError(err instanceof Error ? err.message : uiText("Rename failed — the name may already be in use.")); }
     finally { setRenameBusy(false); }
   }
+  // Dec 2026 (Owner-requested): "item master me hi new item add krne ka
+  // option do" — a pure catalog-create form, right here in Item Master,
+  // instead of making the Owner detour through Inventory's "Receive stock"
+  // form just to onboard a new raw material name. Reuses the new
+  // catalog-only POST /api/raw-materials (no stock quantity involved).
+  const [createOpen, setCreateOpen] = React.useState(false);
+  const [newName, setNewName] = React.useState("");
+  const [newUnit, setNewUnit] = React.useState("kg");
+  const [createBusy, setCreateBusy] = React.useState(false);
+  const [createError, setCreateError] = React.useState("");
+  async function createMaterial(e: React.FormEvent) {
+    e.preventDefault();
+    if (createBusy || !newName.trim()) return;
+    setCreateBusy(true); setCreateError("");
+    try {
+      await requestJson("/api/raw-materials", { method: "POST", body: JSON.stringify({ name: newName.trim(), unit: newUnit }) });
+      setNewName(""); setNewUnit("kg"); setCreateOpen(false);
+      onChanged?.();
+    } catch (err) { setCreateError(err instanceof Error ? err.message : uiText("Could not add item — the name may already be in use.")); }
+    finally { setCreateBusy(false); }
+  }
   return <section className="space-y-3">
     {actor.role !== "SUPER_ADMIN" ? <p role="alert">{uiText("Owner access required.", "Owner access chahiye.")}</p> : <>
     <h2>{uiText("Item Master — Raw materials (Owner)", "Item Master — Raw materials (Owner)")}</h2>
     <p className="text-xs text-muted-foreground">{uiText("Rename only changes the display name (same record everywhere). Delete only works if this material is not referenced anywhere at all — any stock (even zero), recipe, purchase or transfer history blocks it.", "Rename sirf naam badalta hai (har jagah wahi record rehta hai). Delete tabhi hoga jab yeh material kahin bhi reference na ho — koi bhi stock (zero bhi), recipe, purchase ya transfer history isse block kar degi.")}</p>
+    {!createOpen
+      ? <Button size="sm" onClick={() => { setCreateOpen(true); setCreateError(""); }}>{uiText("+ Add New Item", "+ Naya Item Jodein")}</Button>
+      : <form onSubmit={createMaterial}><fieldset disabled={createBusy} className="flex flex-wrap items-end gap-2 rounded-lg border p-3">
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("New item name", "Naye item ka naam")}</span><Input autoFocus required aria-label={uiText("New item name")} value={newName} onChange={e => setNewName(e.target.value)} /></label>
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Unit")}</span><Select aria-label={uiText("New item unit")} value={newUnit} onChange={e => setNewUnit(e.target.value)}>{["kg", "g", "ltr", "ml", "pcs", "box", "pack"].map(u => <option key={u} value={u}>{u}</option>)}</Select></label>
+          <Button type="submit" size="sm" disabled={createBusy || !newName.trim()}>{createBusy ? uiText("Adding…", "Jod rahe hain…") : uiText("Add item", "Item jodein")}</Button>
+          <Button type="button" size="sm" variant="outline" disabled={createBusy} onClick={() => { setCreateOpen(false); setNewName(""); setCreateError(""); }}>{uiText("Cancel")}</Button>
+        </fieldset></form>}
+    {createError && <p role="alert" className="text-destructive">{uiText(createError)}</p>}
     {deleteError && <p role="alert" className="text-destructive">{uiText(deleteError)}</p>}
     {renameError && <p role="alert" className="text-destructive">{uiText(renameError)}</p>}
     <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Unit")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>

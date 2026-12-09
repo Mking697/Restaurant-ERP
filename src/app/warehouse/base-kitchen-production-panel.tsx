@@ -198,11 +198,38 @@ export function BaseKitchenItemMasterPanel() {
     catch (err) { setRenameError(err instanceof Error ? err.message : t("Rename failed — the name may already be in use.")); }
     finally { setRenameBusy(false); }
   }
+  // Dec 2026 (Owner-requested): "item master me hi new item add krne ka
+  // option do" — reuses the existing POST /api/base-kitchen/menu-items
+  // (same route the "Catalog & Production" tab's own create form already
+  // calls), just exposed right here too so the Owner doesn't have to
+  // switch tabs just to onboard a new Base Kitchen catalog item.
+  const [createOpen, setCreateOpen] = React.useState(false);
+  const [newName, setNewName] = React.useState("");
+  const [newUnit, setNewUnit] = React.useState("kg");
+  const [createBusy, setCreateBusy] = React.useState(false);
+  const [createError, setCreateError] = React.useState("");
+  async function createItem(e: React.FormEvent) {
+    e.preventDefault();
+    if (createBusy || !newName.trim()) return;
+    setCreateBusy(true); setCreateError("");
+    try { await requestJson("/api/base-kitchen/menu-items", { method: "POST", body: JSON.stringify({ name: newName.trim(), outputUnit: newUnit }) }); setNewName(""); setNewUnit("kg"); setCreateOpen(false); await catalog.reload(); }
+    catch (err) { setCreateError(err instanceof Error ? err.message : t("Could not add item — the name may already be in use.")); }
+    finally { setCreateBusy(false); }
+  }
   if (!allowed) return null;
   if (actor.role !== "SUPER_ADMIN") return <p role="alert">{t("Owner access required.", "Owner access chahiye.")}</p>;
   return <section className="space-y-3 rounded-xl border bg-card p-4">
     <h3 className="font-semibold">{t("Item Master — Base Kitchen catalog (Owner)", "Item Master — Base Kitchen catalog (Owner)")}</h3>
     <p className="text-xs text-muted-foreground">{t("Rename only changes the display name (same record everywhere). Delete only works if this item is not referenced anywhere at all — any recipe, prepared stock (even zero) or production history blocks it.", "Rename sirf naam badalta hai (har jagah wahi record rehta hai). Delete tabhi hoga jab yeh item kahin bhi reference na ho — koi bhi recipe, prepared stock (zero bhi) ya production history isse block kar degi.")}</p>
+    {!createOpen
+      ? <Button size="sm" onClick={() => { setCreateOpen(true); setCreateError(""); }}>{t("+ Add New Item", "+ Naya Item Jodein")}</Button>
+      : <form onSubmit={createItem}><fieldset disabled={createBusy} className="flex flex-wrap items-end gap-2 rounded-lg border p-3">
+          <label>{t("New item name", "Naye item ka naam")}<Input autoFocus required maxLength={200} value={newName} onChange={e => setNewName(e.target.value)} /></label>
+          <label>{t("Output unit", "Output unit")}<Select value={newUnit} onChange={e => setNewUnit(e.target.value)}>{["kg", "g", "ltr", "ml", "pcs", "box", "pack"].map(u => <option key={u}>{u}</option>)}</Select></label>
+          <Button type="submit" size="sm" disabled={createBusy || !newName.trim()}>{createBusy ? t("Adding…", "Jod rahe hain…") : t("Add item", "Item jodein")}</Button>
+          <Button type="button" size="sm" variant="outline" disabled={createBusy} onClick={() => { setCreateOpen(false); setNewName(""); setCreateError(""); }}>{t("Cancel")}</Button>
+        </fieldset></form>}
+    {createError && <p role="alert" className="text-destructive">{createError}</p>}
     {catalog.error && <p role="alert" className="text-destructive">{catalog.error}</p>}
     {deleteError && <p role="alert" className="text-destructive">{deleteError}</p>}
     {renameError && <p role="alert" className="text-destructive">{renameError}</p>}

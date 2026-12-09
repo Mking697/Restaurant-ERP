@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { rawMaterials } from "@/db/schema/menu";
@@ -7,6 +8,35 @@ import { assertOwner, hasModule, HttpError } from "@/lib/server/permissions";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// Dec 2026 (Owner-requested: "item master me hi new item add krne ka option
+// do"): Item Master's own Add-New-Item button (Central Warehouse / Raw
+// Materials tab) needs a pure catalog-create path — no stock quantity, no
+// branch/warehouse context, unlike the existing POST /api/inventory and
+// POST /api/warehouses/[id]/stock-in routes which always bundle catalog
+// creation with an initial stock movement. Owner-only, same gate as this
+// route's own PATCH (rename/retag). sourceWarehouseType defaults CENTRAL
+// (the table's own default) since this is reached from the Central
+// Warehouse Item Master tab; Owner can retag it via the existing PATCH if
+// it actually belongs to Base Kitchen.
+export async function POST(request: Request) {
+  return api(async () => {
+    const material = await mutate(request, async (tx, actor) => {
+      assertOwner(actor);
+      const input = await body(request);
+      const name = string(input.name, "name", 200);
+      const unit = string(input.unit, "unit", 30);
+      if (!["kg", "g", "ltr", "ml", "pcs", "box", "pack"].includes(unit)) throw new HttpError(400, "Invalid unit");
+      const [existing] = await tx.select({ id: rawMaterials.id }).from(rawMaterials).where(eq(rawMaterials.name, name)).limit(1);
+      if (existing) throw new HttpError(409, "A raw material with this name already exists");
+      const id = randomUUID();
+      await tx.insert(rawMaterials).values({ id, name, unit });
+      const [row] = await tx.select({ id: rawMaterials.id, name: rawMaterials.name, unit: rawMaterials.unit, category: rawMaterials.category, sourceWarehouseType: rawMaterials.sourceWarehouseType }).from(rawMaterials).where(eq(rawMaterials.id, id));
+      return row;
+    });
+    return json({ rawMaterial: material }, 201);
+  });
+}
 
 // Raw materials are a global catalog (not branch-scoped), same convention as
 // the inventory POST route's catalog-reuse comment. Gated to either module
