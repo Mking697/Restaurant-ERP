@@ -163,7 +163,7 @@ export async function receiveCentralPo(tx: Executor, actor: Identity, poId: stri
 export interface CentralQualityLineInput { lineId: string; qtyFailed: string }
 export async function recordCentralGrnQuality(tx: Executor, actor: Identity, grnId: string, result: "PASS" | "FAIL" | "PARTIAL", note: string, failedLines: CentralQualityLineInput[]) {
   assertModule(actor, "PURCHASE_ORDER");
-  assertModule(actor, "INVENTORY");
+  assertModule(actor, "WAREHOUSE_TRANSFER");
   const [grn] = await tx.select().from(centralGrns).where(eq(centralGrns.id, grnId)).limit(1);
   if (!grn) throw new HttpError(404, "Central GRN not found");
   const warehouse = await assertCentralWarehouse(tx, grn.warehouseId);

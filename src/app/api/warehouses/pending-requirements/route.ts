@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
-    assertModule(actor, "INVENTORY");
+    assertModule(actor, "WAREHOUSE_TRANSFER");
     const type = new URL(request.url).searchParams.get("type");
     if (type !== "CENTRAL" && type !== "BASE_KITCHEN") throw new HttpError(400, "type must be CENTRAL or BASE_KITCHEN");
     const requirements = await listPendingRawMaterialRequirements(db, type);

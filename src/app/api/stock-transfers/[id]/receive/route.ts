@@ -32,7 +32,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   return api(async () => {
     const { id } = await params;
     const result = await mutate(request, async (tx, actor) => {
-      assertModule(actor, "INVENTORY");
+      assertModule(actor, "WAREHOUSE_TRANSFER");
       const input = await body(request);
 
       const [transfer] = await tx.select().from(stockTransfers).where(eq(stockTransfers.id, id)).limit(1);

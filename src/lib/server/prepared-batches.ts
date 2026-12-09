@@ -81,7 +81,7 @@ async function readScope(tx: Executor, actor: Identity, input: Record<string, un
   const warehouseId = optionalId(input, "warehouseId"), requestedBranch = optionalId(input, "branchId");
   const baseKitchenMenuItemId = optionalId(input, "baseKitchenMenuItemId"), menuItemId = optionalId(input, "menuItemId");
   if (warehouseId && requestedBranch || warehouseId && menuItemId || !warehouseId && baseKitchenMenuItemId) throw new HttpError(400, "Supply warehouse/baseKitchenMenuItem XOR branch/menuItem");
-  assertAnyModule(actor, ["MENU_BOM", "INVENTORY"]);
+  assertAnyModule(actor, ["MENU_BOM", "INVENTORY", "WAREHOUSE_TRANSFER"]);
   if (warehouseId) {
     assertBaseKitchenAccess(actor);
     const [warehouse] = await tx.select().from(warehouses).where(eq(warehouses.id, warehouseId));
@@ -181,7 +181,7 @@ export async function wasteExpiredPreparedBatch(tx: Executor, actor: Identity, i
     if (actor.role === "BASE_KITCHEN_MGR" || actor.role === "CENTRAL_STORE_MGR") throw new HttpError(403, "Branch prepared stock requires branch membership or Owner access");
     if (actor.role !== "SUPER_ADMIN" && actor.branchId !== location.branchId) throw new HttpError(403, "Not your branch");
   }
-  assertAnyModule(actor, ["MENU_BOM", "INVENTORY"]);
+  assertAnyModule(actor, ["MENU_BOM", "INVENTORY", "WAREHOUSE_TRANSFER"]);
   await lockPreparedLocation(tx, location);
   const sourceId = randomUUID();
   const changed = await tx.update(preparedBatches).set({ qtyRemaining: decimal(remaining - amount) }).where(and(eq(preparedBatches.id, id), eq(preparedBatches.qtyRemaining, batch.qtyRemaining))).returning({ id: preparedBatches.id });

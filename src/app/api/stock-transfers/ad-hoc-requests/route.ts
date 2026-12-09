@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
-    assertModule(actor, "INVENTORY");
+    assertModule(actor, "WAREHOUSE_TRANSFER");
     const scope = branchScope(actor, new URL(request.url).searchParams.get("branchId"));
     const rows = await db.select().from(adHocDispatchRequests)
       .where(scope ? eq(adHocDispatchRequests.branchId, scope) : undefined)
@@ -35,7 +35,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   return api(async () => {
     const result = await mutate(request, async (tx, actor) => {
-      assertModule(actor, "INVENTORY");
+      assertModule(actor, "WAREHOUSE_TRANSFER");
       // Dec 2026 security-audit fix (CRITICAL): this is the Warehouse side's
       // own proposal ("I want to send this branch X qty of Y") — it must be
       // restricted to a warehouse manager (or Owner), same as the dispatch

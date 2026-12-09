@@ -12,7 +12,7 @@ export interface KitchenMaterial { id: string; name: string; unit: string; sourc
 export function useKitchenAccess(mode: "BASE_KITCHEN" | "CENTRAL" = "BASE_KITCHEN") {
   const actor = useCurrentUser();
   const selected = useSelectedBranchId();
-  const allowed = hasCurrentModule(actor, "INVENTORY") && !actor.error && actor.status === "Active" && (actor.role === "SUPER_ADMIN" || actor.role === (mode === "CENTRAL" ? "CENTRAL_STORE_MGR" : "BASE_KITCHEN_MGR"));
+  const allowed = hasCurrentModule(actor, "WAREHOUSE_TRANSFER") && !actor.error && actor.status === "Active" && (actor.role === "SUPER_ADMIN" || actor.role === (mode === "CENTRAL" ? "CENTRAL_STORE_MGR" : "BASE_KITCHEN_MGR"));
   return { actor, allowed, scope: JSON.stringify([actor.id, actor.role, actor.branchId, actor.ready, actor.authenticated, actor.error, actor.status, actor.moduleAccess, selected, mode, allowed]) };
 }
 /** Scope and read generations are checked both before sending and after completion. */

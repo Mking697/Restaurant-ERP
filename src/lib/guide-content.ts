@@ -604,7 +604,7 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
     }
   },
   {
-    "module": "INVENTORY",
+    "module": "WAREHOUSE_TRANSFER",
     "route": "/warehouse",
     "icon": "🏭",
     "cat": "backend",

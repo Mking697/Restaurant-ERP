@@ -42,7 +42,7 @@ export default function WarehousePage() {
   const actor = useCurrentUser();
   const selected = useSelectedBranchId();
   const { branches } = useBranches();
-  const allowed = hasCurrentModule(actor, "INVENTORY");
+  const allowed = hasCurrentModule(actor, "WAREHOUSE_TRANSFER");
   const isOwner = actor.role === "SUPER_ADMIN";
 
   const [baseKitchenTab, setBaseKitchenTab] = React.useState("inventory");

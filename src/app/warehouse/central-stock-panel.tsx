@@ -34,7 +34,7 @@ type BatchRow = RawExpiryBatch;
 // BatchPanel below already loads.
 export function CentralStockPanel({ warehouses, materials, label, onMaterialCreated, onMaterialDeleted }: { warehouses: { id: string; name: string }[]; materials: { id: string; name: string; unit: string }[]; label?: string; onMaterialCreated?: () => void; onMaterialDeleted?: () => void }) {
   const uiText = useUiCopy(), actor = useCurrentUser();
-  const allowed = hasCurrentModule(actor, "INVENTORY");
+  const allowed = hasCurrentModule(actor, "WAREHOUSE_TRANSFER");
   const [warehouseId, setWarehouseId] = React.useState("");
   const [newItemMode, setNewItemMode] = React.useState(false);
   const [rawMaterialId, setRawMaterialId] = React.useState("");

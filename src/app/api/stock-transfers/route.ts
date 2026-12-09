@@ -36,7 +36,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
-    assertModule(actor, "INVENTORY");
+    assertModule(actor, "WAREHOUSE_TRANSFER");
     const scope = branchScope(actor, new URL(request.url).searchParams.get("branchId"));
     const rows = scope
       ? await db
@@ -61,7 +61,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   return api(async () => {
     const transfer = await mutate(request, async (tx, actor) => {
-      assertModule(actor, "INVENTORY");
+      assertModule(actor, "WAREHOUSE_TRANSFER");
       const input = await body(request);
       const fromWarehouseId = string(input.fromWarehouseId, "fromWarehouseId");
       const toWarehouseId = string(input.toWarehouseId, "toWarehouseId");

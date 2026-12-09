@@ -10,7 +10,8 @@ export const MODULE_KEYS = [
   "USER_ADMIN", // create users, assign role + moduleAccess
   "MENU_BOM", // menu items + BOM recipes (HQ lock editing)
   "VENDOR_RATES", // vendor master + HQ-locked rates
-  "INVENTORY", // stock, batches, wastage, night variance
+  "INVENTORY", // branch-level stock, batches, wastage, stock counts, night variance (the /inventory page)
+  "WAREHOUSE_TRANSFER", // Central Warehouse / Base Kitchen stock, dispatch/transfers, vendor purchase pipeline (the /warehouse page) — split from INVENTORY (Dec 2026 usability audit) so a Branch Manager can be granted branch Inventory without also getting HQ warehouse/vendor-purchase access
   "PURCHASE_INDENT", // raise/approve indents
   "PURCHASE_ORDER", // PO + GRN + 3-way match
   "TASKS_RECURRING", // recurring FMS task definitions

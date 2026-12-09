@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
-    if (!hasModule(actor, "MENU_BOM") && !hasModule(actor, "INVENTORY")) throw new HttpError(403, "Module access required");
+    if (!hasModule(actor, "MENU_BOM") && !hasModule(actor, "INVENTORY") && !hasModule(actor, "WAREHOUSE_TRANSFER")) throw new HttpError(403, "Module access required");
     const materials = await db.select({ id: rawMaterials.id, name: rawMaterials.name, unit: rawMaterials.unit, category: rawMaterials.category, sourceWarehouseType: rawMaterials.sourceWarehouseType }).from(rawMaterials).orderBy(rawMaterials.name);
     return json({ rawMaterials: materials });
   });

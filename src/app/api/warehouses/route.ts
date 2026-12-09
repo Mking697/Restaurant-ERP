@@ -15,7 +15,7 @@ const WAREHOUSE_TYPES = ["CENTRAL", "BRANCH", "BASE_KITCHEN"] as const;
 export async function GET(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
-    assertModule(actor, "INVENTORY");
+    assertModule(actor, "WAREHOUSE_TRANSFER");
     const rows = await db.select().from(warehouses).orderBy(warehouses.type, warehouses.name);
     return json({ warehouses: rows });
   });

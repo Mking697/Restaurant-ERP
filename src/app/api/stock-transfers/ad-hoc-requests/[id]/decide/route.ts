@@ -19,7 +19,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   return api(async () => {
     const { id } = await params;
     const result = await mutate(request, async (tx, actor) => {
-      assertModule(actor, "INVENTORY");
+      assertModule(actor, "WAREHOUSE_TRANSFER");
       const [row] = await tx.select({ branchId: adHocDispatchRequests.branchId }).from(adHocDispatchRequests).where(eq(adHocDispatchRequests.id, id)).limit(1);
       if (!row) throw new HttpError(404, "Ad-hoc dispatch request not found");
       if (actor.role !== "SUPER_ADMIN" && actor.branchId !== row.branchId) throw new HttpError(403, "Only the destination branch's own Branch Manager or the Owner can decide this request");

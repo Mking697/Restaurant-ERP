@@ -99,7 +99,7 @@ async function trend(type: "CENTRAL" | "BASE_KITCHEN", currentValue: number) {
 export async function GET(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
-    assertModule(actor, "INVENTORY");
+    assertModule(actor, "WAREHOUSE_TRANSFER");
     const [rateMap, policy] = await Promise.all([inventoryRates(), readBusinessPolicy()]);
     const today = businessDateString();
     const warnDays = policy.nearExpiryWarningDays === null ? null : Number(policy.nearExpiryWarningDays);

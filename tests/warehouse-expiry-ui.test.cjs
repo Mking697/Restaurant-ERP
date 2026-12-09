@@ -15,7 +15,7 @@ function harness(requestJson, props, options = {}) {
     useEffect(effect, deps) { const i = cursor++; if (!same(slots[i]?.deps, deps)) effects.push(() => { slots[i]?.cleanup?.(); slots[i] = { deps, cleanup: effect() }; }); },
   };
   let selected = 'a';
-  const actor = { id: 'kitchen-manager', role: 'BASE_KITCHEN_MGR', ready: true, authenticated: true, branchId: null, moduleAccess: ['INVENTORY'], status: 'Active' };
+  const actor = { id: 'kitchen-manager', role: 'BASE_KITCHEN_MGR', ready: true, authenticated: true, branchId: null, moduleAccess: ['WAREHOUSE_TRANSFER', 'INVENTORY'], status: 'Active' };
   const module = { exports: {} }, jsx = (type, props) => ({ type, props: props || {} });
   const file = options.file || 'src/app/warehouse/central-stock-panel.tsx';
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText, {
@@ -158,7 +158,7 @@ for (const panel of ['warehouse', 'branch', 'batch']) test(`${panel} grant revoc
   await h.settle(); h.setActor({ moduleAccess: [] }); h.render();
   for (const request of pending.splice(0)) request.resolve(request.url.includes('/stock-in') ? { warehouseStock: [{ ...balances.warehouseStock[0], qtyOnHand: '999.000' }] } : request.url.includes('/batches') ? { batches: [{ ...datedBatch('2099-12-31'), branchId: 'a', name: 'PRIVATE OLD LOT' }], reconciliation: [], policy: { nearExpiryWarningDays: '77' } } : inventoryRows('a'));
   assert.doesNotMatch(text(await h.settle()), /2099-12-31|999\.000|PRIVATE OLD LOT/);
-  h.setActor({ moduleAccess: ['INVENTORY'] });
+  h.setActor({ moduleAccess: panel === 'branch' ? ['INVENTORY'] : ['WAREHOUSE_TRANSFER'] });
   assert.doesNotMatch(text(await h.settle()), /2099-12-31|999\.000|PRIVATE OLD LOT/);
   for (const request of pending.splice(0)) request.resolve(request.url.includes('/stock-in') ? balances : request.url.includes('/batches') ? { batches: [], reconciliation: [], policy: { nearExpiryWarningDays: null } } : inventoryRows('a'));
   await h.settle(); h.unmount();

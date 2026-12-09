@@ -29,7 +29,7 @@ export function preparedReconcileRequest(location: Location, itemId: string, dif
 }
 export function PreparedBatchPanel({ location }: { location: Location }) {
   const actor = useCurrentUser();
-  const allowed = !actor.error && (hasCurrentModule(actor, "INVENTORY") || hasCurrentModule(actor, "MENU_BOM")) && (actor.role === "SUPER_ADMIN" || (location.warehouseId ? actor.role === "BASE_KITCHEN_MGR" : actor.branchId === location.branchId));
+  const allowed = !actor.error && (hasCurrentModule(actor, "WAREHOUSE_TRANSFER") || hasCurrentModule(actor, "MENU_BOM")) && (actor.role === "SUPER_ADMIN" || (location.warehouseId ? actor.role === "BASE_KITCHEN_MGR" : actor.branchId === location.branchId));
   const scope = JSON.stringify([actor.id, actor.role, actor.branchId, actor.ready, actor.authenticated, actor.status, actor.error, actor.moduleAccess, location, allowed]);
   return allowed ? <PreparedBatchWorkspace key={scope} location={location} scope={scope} owner={actor.role === "SUPER_ADMIN"} /> : null;
 }

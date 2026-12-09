@@ -14,7 +14,7 @@ const RULES: Array<[string, ModuleKey[]]> = [
  ["/customers", ["POS_CASHIER"]],
  ["/kitchen", ["POS_KITCHEN", "POS_CASHIER"]],
  ["/waiter", ["POS_WAITER", "POS_CASHIER"]],
- ["/warehouse", ["INVENTORY"]],
+ ["/warehouse", ["WAREHOUSE_TRANSFER"]],
  ["/cash-drop", ["CASH_DROP"]], ["/accounts", ["PETTY_CASH", "AGGREGATOR_RECON", "ACCOUNTS_EXPENSES", "PAYROLL", "OFFICIAL_SALES_REPORTS", "VENDOR_REFUNDS"]],
  ["/admin/settings/shifts", ["SHIFT_MANAGEMENT"]],
  ["/workforce", ["PAYROLL", "ATTENDANCE", "LEAVE_APPROVAL", "LEAVE_SELF"]],

@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     if (branchParam && warehouseParam) throw new HttpError(400, "Supply branchId or warehouseId, not both");
     const rawMaterialId = url.searchParams.get("rawMaterialId");
 
-    assertModule(actor, "INVENTORY");
+    assertModule(actor, warehouseParam ? "WAREHOUSE_TRANSFER" : "INVENTORY");
     let scope: { branchId?: string; warehouseId?: string };
     if (warehouseParam) {
       assertAnyWarehouseManagerRole(actor);

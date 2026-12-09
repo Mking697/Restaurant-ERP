@@ -46,7 +46,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       const { id } = await context.params;
       const warehouse = await assertCentralWarehouse(tx, id);
       assertWarehouseManagerAccess(actor, warehouse.type);
-      assertModule(actor, "INVENTORY");
+      assertModule(actor, "WAREHOUSE_TRANSFER");
       const input = await body(request);
       fields(input, ["rawMaterialId", "name", "unit", "qty", "note", "batchNo", "expiryDate", "nonExpiring", "evidence"]);
       const qty = input.qty as string;
@@ -80,7 +80,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   return api(async () => {
     const actor = await requireIdentity(request);
-    assertModule(actor, "INVENTORY");
+    assertModule(actor, "WAREHOUSE_TRANSFER");
     const { id } = await context.params;
     const rows = await db.select().from(warehouseStock).where(eq(warehouseStock.warehouseId, id));
     return json({ warehouseStock: rows });
@@ -97,7 +97,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       const { id } = await context.params;
       const warehouse = await assertCentralWarehouse(tx, id);
       assertWarehouseManagerAccess(actor, warehouse.type);
-      assertModule(actor, "INVENTORY");
+      assertModule(actor, "WAREHOUSE_TRANSFER");
       const input = await body(request);
       fields(input, ["rawMaterialId", "minStockLevel", "maxStockLevel"]);
       const rawMaterialId = string(input.rawMaterialId, "rawMaterialId");

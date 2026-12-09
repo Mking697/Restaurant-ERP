@@ -24,7 +24,7 @@ function quantity(value: string) { return /^\d+(?:\.\d{1,3})?$/.test(value) ? Bi
 export function BatchPanel({ branchId, warehouseId, refreshToken = 0 }: { branchId?: string; warehouseId?: string; refreshToken?: number }) {
   const uiText = useUiCopy();
   const actor = useCurrentUser();
-  const allowed = hasCurrentModule(actor, "INVENTORY");
+  const allowed = warehouseId ? hasCurrentModule(actor, "WAREHOUSE_TRANSFER") : hasCurrentModule(actor, "INVENTORY");
   const owner = actor.role === "SUPER_ADMIN";
   const scope = JSON.stringify([actor.id, actor.ready, actor.authenticated, actor.error, actor.role, actor.branchId, actor.moduleAccess, branchId, warehouseId]);
   const live = React.useRef(scope); live.current = scope;

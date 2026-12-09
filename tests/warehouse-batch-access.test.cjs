@@ -31,7 +31,7 @@ const http = load('src/lib/server/http.ts', { 'next/server': require('next/serve
 const quantity = load('src/lib/server/production-quantity.ts', { './permissions': permissions });
 const batchPolicy = load('src/lib/server/batch-policy.ts', { './permissions': permissions, './production-quantity': quantity });
 function harness() {
-  const actor = { id: 'manager', name: 'QA', role: 'BASE_KITCHEN_MGR', branchId: null, moduleAccess: ['INVENTORY'], status: 'Active' };
+  const actor = { id: 'manager', name: 'QA', role: 'BASE_KITCHEN_MGR', branchId: null, moduleAccess: ['WAREHOUSE_TRANSFER'], status: 'Active' };
   const rows = {
     warehouses: [{ id: 'central', type: 'CENTRAL' }, { id: 'kitchen', type: 'BASE_KITCHEN' }, { id: 'store', type: 'BRANCH' }],
     materials: [{ id: 'raw', name: 'QA RAW', unit: 'kg' }],
@@ -84,7 +84,7 @@ test('warehouse reads require inventory access, an explicit warehouse and a real
   const h = harness();
   h.actor.moduleAccess = [];
   assert.equal((await h.get('?warehouseId=kitchen')).status, 403);
-  h.actor.moduleAccess = ['INVENTORY'];
+  h.actor.moduleAccess = ['WAREHOUSE_TRANSFER'];
   assert.equal((await h.get()).status, 403);
   assert.equal((await h.get('?branchId=branch-a')).status, 403);
   assert.equal((await h.get('?warehouseId=missing')).status, 404);
