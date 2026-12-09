@@ -217,6 +217,19 @@ export default function GuideBookPage() {
                 <div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-orange-500">{uiText("Yeh kya hai?")}</div>
                 <p className="text-muted-foreground">{open.what}</p>
               </div>
+              {open.tabs && open.tabs.length > 0 && (
+                <div>
+                  <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-orange-500">{uiText("Tab-by-tab — ek bhi tab miss nahi")}</div>
+                  <div className="space-y-2">
+                    {open.tabs.map((tab, i) => (
+                      <div key={i} className="rounded-lg border border-border/60 bg-muted/30 p-3">
+                        <div className="mb-1 font-semibold text-foreground">{tab.label}</div>
+                        <p className="text-muted-foreground">{tab.description}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div>
                 <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-orange-500">
                   {uiText(" Process Flow — Kaise use hota hai? ")}</div>
