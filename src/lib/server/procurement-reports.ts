@@ -9,7 +9,8 @@
 // numbers independently (same underlying tables, same shortfall definition)
 // so this new reporting surface can never accidentally change already-tested
 // production behavior on those live operational endpoints.
-import { and, desc, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { Executor } from "./auth";
 import { indents, indentLines } from "../../db/schema/purchase";
 import { branches } from "../../db/schema/platform";
@@ -17,6 +18,7 @@ import { rawMaterials, menuItems } from "../../db/schema/menu";
 import { stockTransfers } from "../../db/schema/warehouses";
 import { semiFgTransfers } from "../../db/schema/semi-fg-transfers";
 import { warehouses } from "../../db/schema/warehouses";
+import { users } from "../../db/schema/auth";
 import { centralPurchaseOrders, centralPurchaseOrderLines, centralGrns, centralGrnLines } from "../../db/schema/central-purchase";
 import { assertModule, assertWarehouseManagerAccess, branchScope, HttpError, type Identity } from "./permissions";
 
@@ -34,6 +36,19 @@ export interface IndentShortageLine {
   indentId: string; indentNumber: string; branchName: string; status: string;
   material: string; unit: string; qtyRequested: string; qtyDispatched: string; qtyReceived: string; qtyShort: string;
 }
+export interface IndentTransferEvent {
+  id: string; status: string; qtyDispatched: string; qtyReceived: string | null;
+  dispatchedAt: string | Date; receivedAt: string | Date | null; dispatchedBy: string; receivedBy: string | null;
+}
+export interface IndentDetailLine {
+  lineType: "RAW" | "PREPARED"; material: string; unit: string;
+  qtyRequested: string; qtyDispatched: string; qtyReceived: string; qtyInTransit: string; qtyShort: string;
+  events: IndentTransferEvent[];
+}
+export interface IndentDetail {
+  id: string; indentNumber: string; branchName: string; status: string; createdAt: string | Date; lineCount: number;
+  lines: IndentDetailLine[] | null; // null = DRAFT/PENDING/REJECTED — never dispatched anything yet
+}
 
 export async function indentStatusReport(tx: Executor, actor: Identity, input: { branchId: string | null; range: DateRange | null }) {
   assertModule(actor, "PURCHASE_INDENT");
@@ -42,7 +57,9 @@ export async function indentStatusReport(tx: Executor, actor: Identity, input: {
     .select({ id: indents.id, indentNumber: indents.indentNumber, branchId: indents.branchId, branchName: branches.name, status: indents.status, createdAt: indents.createdAt })
     .from(indents)
     .innerJoin(branches, eq(branches.id, indents.branchId))
-    .where(and(scope ? eq(indents.branchId, scope) : undefined, input.range ? gte(indents.createdAt, input.range.start) : undefined, input.range ? lt(indents.createdAt, input.range.end) : undefined));
+    .where(and(scope ? eq(indents.branchId, scope) : undefined, input.range ? gte(indents.createdAt, input.range.start) : undefined, input.range ? lt(indents.createdAt, input.range.end) : undefined))
+    .orderBy(desc(indents.createdAt))
+    .limit(300);
 
   const byBranch = new Map<string, IndentStatusBranchRow>();
   for (const row of rows) {
@@ -56,12 +73,20 @@ export async function indentStatusReport(tx: Executor, actor: Identity, input: {
     byBranch.set(row.branchId, existing);
   }
 
-  // Shortfall/in-transit detail: only APPROVED/PO_RAISED/FULFILLED indents can
-  // have a real dispatch/receive history — same restriction the live indents
-  // list route applies, for the same reason (DRAFT/PENDING/REJECTED never
-  // dispatch anything).
+  // Dec 2026 (Owner-requested): "Indent pr click karte hi uski puri
+  // transaction history bhi dikhni chahiye" — per-indent detail with the
+  // FULL dispatch/receive event history (who, when, exact qty), not just an
+  // aggregate short/in-transit count. Same derivation (and same restriction:
+  // only APPROVED/PO_RAISED/FULFILLED indents can have a real dispatch
+  // history) as GET /api/purchase/indents's own fulfillment timeline.
+  const lineCounts = rows.length
+    ? await tx.select({ indentId: indentLines.indentId, count: sql<number>`count(*)::int` }).from(indentLines).where(inArray(indentLines.indentId, rows.map((r) => r.id))).groupBy(indentLines.indentId)
+    : [];
+  const lineCountMap = new Map(lineCounts.map((l) => [l.indentId, l.count]));
+
   const fulfillableIds = rows.filter((r) => r.status === "APPROVED" || r.status === "PO_RAISED" || r.status === "FULFILLED").map((r) => r.id);
   const shortageLines: IndentShortageLine[] = [];
+  const linesByIndentId = new Map<string, IndentDetailLine[]>();
   if (fulfillableIds.length) {
     const lineRows = await tx
       .select({ indentId: indentLines.indentId, lineId: indentLines.id, lineType: indentLines.lineType, rawMaterialId: indentLines.rawMaterialId, menuItemId: indentLines.menuItemId, qty: indentLines.qty, rawName: rawMaterials.name, rawUnit: rawMaterials.unit, menuName: menuItems.name, menuUnit: menuItems.outputUnit })
@@ -71,46 +96,62 @@ export async function indentStatusReport(tx: Executor, actor: Identity, input: {
       .where(inArray(indentLines.indentId, fulfillableIds));
     const rawLineIds = lineRows.filter((l) => l.lineType === "RAW").map((l) => l.lineId);
     const preparedLineIds = lineRows.filter((l) => l.lineType === "PREPARED").map((l) => l.lineId);
-    const transferSums = rawLineIds.length
-      ? await tx.select({ indentLineId: stockTransfers.indentLineId, dispatched: stockTransfers.qtyDispatched, received: stockTransfers.qtyReceived, status: stockTransfers.status }).from(stockTransfers).where(inArray(stockTransfers.indentLineId, rawLineIds))
+    const dispatcher = alias(users, "dispatcher");
+    const receiver = alias(users, "receiver");
+    const rawEvents = rawLineIds.length
+      ? await tx.select({ indentLineId: stockTransfers.indentLineId, id: stockTransfers.id, status: stockTransfers.status, qtyDispatched: stockTransfers.qtyDispatched, qtyReceived: stockTransfers.qtyReceived, dispatchedAt: stockTransfers.dispatchedAt, receivedAt: stockTransfers.receivedAt, dispatchedBy: dispatcher.name, receivedBy: receiver.name })
+          .from(stockTransfers).innerJoin(dispatcher, eq(dispatcher.id, stockTransfers.dispatchedById)).leftJoin(receiver, eq(receiver.id, stockTransfers.receivedById))
+          .where(inArray(stockTransfers.indentLineId, rawLineIds)).orderBy(desc(stockTransfers.dispatchedAt))
       : [];
-    const semiFgSums = preparedLineIds.length
-      ? await tx.select({ indentLineId: semiFgTransfers.indentLineId, dispatched: semiFgTransfers.qtyDispatched, received: semiFgTransfers.qtyReceived, status: semiFgTransfers.status }).from(semiFgTransfers).where(inArray(semiFgTransfers.indentLineId, preparedLineIds))
+    const preparedEvents = preparedLineIds.length
+      ? await tx.select({ indentLineId: semiFgTransfers.indentLineId, id: semiFgTransfers.id, status: semiFgTransfers.status, qtyDispatched: semiFgTransfers.qtyDispatched, qtyReceived: semiFgTransfers.qtyReceived, dispatchedAt: semiFgTransfers.dispatchedAt, receivedAt: semiFgTransfers.receivedAt, dispatchedBy: dispatcher.name, receivedBy: receiver.name })
+          .from(semiFgTransfers).innerJoin(dispatcher, eq(dispatcher.id, semiFgTransfers.dispatchedById)).leftJoin(receiver, eq(receiver.id, semiFgTransfers.receivedById))
+          .where(inArray(semiFgTransfers.indentLineId, preparedLineIds)).orderBy(desc(semiFgTransfers.dispatchedAt))
       : [];
-    const transfersByLineId = new Map<string, { dispatched: string; received: string | null; status: string }[]>();
-    for (const t of [...transferSums, ...semiFgSums]) {
-      if (!t.indentLineId) continue;
-      const list = transfersByLineId.get(t.indentLineId) ?? [];
-      list.push({ dispatched: t.dispatched, received: t.received, status: t.status });
-      transfersByLineId.set(t.indentLineId, list);
+    const eventsByLineId = new Map<string, (typeof rawEvents)[number][]>();
+    for (const e of [...rawEvents, ...preparedEvents]) {
+      if (!e.indentLineId) continue;
+      const list = eventsByLineId.get(e.indentLineId) ?? [];
+      list.push(e);
+      eventsByLineId.set(e.indentLineId, list);
     }
     const indentById = new Map(rows.map((r) => [r.id, r]));
     const branchIndentHasShort = new Set<string>();
     const branchIndentHasInTransit = new Set<string>();
     for (const line of lineRows) {
-      const transfers = transfersByLineId.get(line.lineId) ?? [];
-      if (!transfers.length) continue;
+      const events = eventsByLineId.get(line.lineId) ?? [];
       let dispatched = 0, received = 0, inTransit = 0, short = 0;
-      for (const t of transfers) {
-        dispatched += Number(t.dispatched);
-        if (t.status === "RECEIVED") { received += Number(t.received ?? 0); short += Number(t.dispatched) - Number(t.received ?? 0); }
-        else if (t.status === "DISPATCHED") inTransit += Number(t.dispatched);
+      for (const e of events) {
+        dispatched += Number(e.qtyDispatched);
+        if (e.status === "RECEIVED") { received += Number(e.qtyReceived ?? 0); short += Number(e.qtyDispatched) - Number(e.qtyReceived ?? 0); }
+        else if (e.status === "DISPATCHED") inTransit += Number(e.qtyDispatched);
       }
       const indent = indentById.get(line.indentId);
       if (!indent) continue;
+      const material = line.lineType === "PREPARED" ? (line.menuName ?? line.menuItemId ?? "") : (line.rawName ?? line.rawMaterialId ?? "");
+      const unit = line.lineType === "PREPARED" ? (line.menuUnit ?? "") : (line.rawUnit ?? "");
+      const detailLine: IndentDetailLine = {
+        lineType: line.lineType, material, unit, qtyRequested: line.qty,
+        qtyDispatched: dispatched.toFixed(3), qtyReceived: received.toFixed(3), qtyInTransit: inTransit.toFixed(3), qtyShort: short.toFixed(3),
+        events: events.map((e) => ({ id: e.id, status: e.status, qtyDispatched: e.qtyDispatched, qtyReceived: e.qtyReceived, dispatchedAt: e.dispatchedAt, receivedAt: e.receivedAt, dispatchedBy: e.dispatchedBy, receivedBy: e.receivedBy })),
+      };
+      const list = linesByIndentId.get(line.indentId) ?? [];
+      list.push(detailLine);
+      linesByIndentId.set(line.indentId, list);
       if (short > 0.0005) {
         branchIndentHasShort.add(line.indentId);
-        shortageLines.push({
-          indentId: line.indentId, indentNumber: indent.indentNumber, branchName: indent.branchName, status: indent.status,
-          material: line.lineType === "PREPARED" ? (line.menuName ?? line.menuItemId ?? "") : (line.rawName ?? line.rawMaterialId ?? ""),
-          unit: line.lineType === "PREPARED" ? (line.menuUnit ?? "") : (line.rawUnit ?? ""),
-          qtyRequested: line.qty, qtyDispatched: dispatched.toFixed(3), qtyReceived: received.toFixed(3), qtyShort: short.toFixed(3),
-        });
+        shortageLines.push({ indentId: line.indentId, indentNumber: indent.indentNumber, branchName: indent.branchName, status: indent.status, material, unit, qtyRequested: line.qty, qtyDispatched: dispatched.toFixed(3), qtyReceived: received.toFixed(3), qtyShort: short.toFixed(3) });
       } else if (inTransit > 0.0005) branchIndentHasInTransit.add(line.indentId);
     }
     for (const indentId of branchIndentHasShort) { const row = indentById.get(indentId); if (row) { const b = byBranch.get(row.branchId); if (b) b.shortCount += 1; } }
     for (const indentId of branchIndentHasInTransit) { if (branchIndentHasShort.has(indentId)) continue; const row = indentById.get(indentId); if (row) { const b = byBranch.get(row.branchId); if (b) b.inTransitCount += 1; } }
   }
+
+  const indentDetails: IndentDetail[] = rows.map((r) => ({
+    id: r.id, indentNumber: r.indentNumber, branchName: r.branchName, status: r.status, createdAt: r.createdAt,
+    lineCount: lineCountMap.get(r.id) ?? 0,
+    lines: fulfillableIds.includes(r.id) ? (linesByIndentId.get(r.id) ?? []) : null,
+  }));
 
   const branchRows = [...byBranch.values()].sort((a, b) => a.branchName.localeCompare(b.branchName));
   const totals = branchRows.reduce((acc, b) => ({
@@ -119,7 +160,7 @@ export async function indentStatusReport(tx: Executor, actor: Identity, input: {
     shortCount: acc.shortCount + b.shortCount, inTransitCount: acc.inTransitCount + b.inTransitCount,
   }), { total: 0, draft: 0, pendingApproval: 0, approved: 0, rejected: 0, fulfilled: 0, shortCount: 0, inTransitCount: 0 });
 
-  return { branches: branchRows, totals, shortageLines: shortageLines.sort((a, b) => Number(b.qtyShort) - Number(a.qtyShort)) };
+  return { branches: branchRows, totals, shortageLines: shortageLines.sort((a, b) => Number(b.qtyShort) - Number(a.qtyShort)), indents: indentDetails };
 }
 
 // ---------------------------------------------------------------------------

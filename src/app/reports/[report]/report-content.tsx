@@ -75,7 +75,7 @@ function ReportView({ slug, branch }: { slug: ReportSlug; branch: string }) {
         : <><label className={labelClass}>{t("From (EAT)")}<input className={fieldClass} aria-label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label><label className={labelClass}>{t("To (EAT, inclusive)")}<input className={fieldClass} aria-label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label></>}
       </CardContent>
     </Card>
-    {slug === "eod-stock" ? <EodStockReportBlock key={`${branch}:${from}`} branch={branch} reportDate={from} /> : <LoadedReport key={period} {...{ slug, branch, month, days, from, to }} />}
+    {slug === "eod-stock" ? <EodStockReportBlock key={`${branch}:${from}`} branch={branch} reportDate={from} /> : slug === "indent-status" ? <IndentStatusReportBlock key={`${branch}:${from}:${to}`} branch={branch} from={from} to={to} /> : <LoadedReport key={period} {...{ slug, branch, month, days, from, to }} />}
   </AppShell>;
 }
 function LoadedReport({ slug, branch, month, days, from, to }: { slug: ReportSlug; branch: string; month: string; days: string; from: string; to: string }) {
@@ -121,12 +121,6 @@ function LoadedReport({ slug, branch, month, days, from, to }: { slug: ReportSlu
         next = data.orders.map((r) => ({ Branch: r.branchName, Date: r.orderDate, Channel: r.channel, OrderValueTSh: r.orderValue, CommissionTSh: r.commissionAmount, AdsTSh: r.adsAmount, RefundPenaltyTSh: r.refundPenalty, NetPayoutTSh: r.netPayout }));
         summaries = data.orders.length ? [{ OrderValueTSh: data.totals.orderValue, CommissionTSh: data.totals.commissionAmount, AdsTSh: data.totals.adsAmount, RefundPenaltyTSh: data.totals.refundPenalty, NetPayoutTSh: data.totals.netPayout }] : [];
         messages = ["Totals row below sums every order shown for this month/scope — the net payout you should expect from the aggregator."];
-      } else if (slug === "indent-status") {
-        params.set("from", from); params.set("to", to);
-        const data = await get<{ branches: { branchId: string; branchName: string; total: number; draft: number; pendingApproval: number; approved: number; rejected: number; fulfilled: number; shortCount: number; inTransitCount: number }[]; totals: { total: number; draft: number; pendingApproval: number; approved: number; rejected: number; fulfilled: number; shortCount: number; inTransitCount: number }; shortageLines: { indentId: string; indentNumber: string; branchName: string; status: string; material: string; unit: string; qtyRequested: string; qtyDispatched: string; qtyReceived: string; qtyShort: string }[] }>("/api/reports/indent-status");
-        summaries = [{ Branch: "ALL (compiled)", TotalRaised: data.totals.total, Draft: data.totals.draft, PendingApproval: data.totals.pendingApproval, Approved: data.totals.approved, Rejected: data.totals.rejected, Fulfilled: data.totals.fulfilled, Short: data.totals.shortCount, InTransit: data.totals.inTransitCount }, ...data.branches.map((b) => ({ Branch: b.branchName, TotalRaised: b.total, Draft: b.draft, PendingApproval: b.pendingApproval, Approved: b.approved, Rejected: b.rejected, Fulfilled: b.fulfilled, Short: b.shortCount, InTransit: b.inTransitCount }))];
-        next = data.shortageLines.map((l) => ({ Indent: `#${l.indentNumber}`, Branch: l.branchName, Status: l.status, Material: l.material, Requested: l.qtyRequested, Dispatched: l.qtyDispatched, Received: l.qtyReceived, Short: `${l.qtyShort} ${l.unit}` }));
-        messages = ["\"Short\" = at least one line was RECEIVED for real but less than what was dispatched (a confirmed, permanent deficit) — different from \"In transit\" (dispatched, branch has not yet confirmed receipt).", "Table below lists every exact shortage line still open for the selected scope/period — use it to cross-check a mismatch (e.g. 100 dispatched, 50 actually received)."];
       } else if (slug === "warehouse-purchase-status") {
         params.set("from", from); params.set("to", to);
         const data = await get<{ warehouses: { warehouseId: string; warehouseName: string; warehouseType: string; purchasedCount: number; purchasedValueTsh: string; receivedCount: number; pendingCount: number; shortReceivedCount: number; shortReceivedQty: string }[]; totals: { purchasedCount: number; purchasedValueTsh: string; receivedCount: number; pendingCount: number; shortReceivedCount: number; shortReceivedQty: string }; shortageLines: { poNumber: string; warehouseName: string; material: string; qtyOrdered: string; qtyReceived: string; qtyShort: string; qualityResult: string }[] }>("/api/reports/warehouse-purchase-status");
@@ -166,6 +160,116 @@ function RowsTable({ rows }: { rows: Row[] }) {
   const t = useUiCopy();
   const columns = Object.keys(rows[0] ?? {});
   return <Table><TableHeader><TableRow>{columns.map((key) => <TableHead key={key}>{t(key.replace(/([a-z])([A-Z])/g, "$1 $2"))}</TableHead>)}</TableRow></TableHeader><TableBody>{rows.map((row, i) => <TableRow key={i}>{columns.map((key) => <TableCell key={key}>{row[key] === null || row[key] === undefined ? "—" : String(row[key])}</TableCell>)}</TableRow>)}</TableBody></Table>;
+}
+
+interface IndentEvent { id: string; status: string; qtyDispatched: string; qtyReceived: string | null; dispatchedAt: string; receivedAt: string | null; dispatchedBy: string; receivedBy: string | null; }
+interface IndentLineDetail { lineType: "RAW" | "PREPARED"; material: string; unit: string; qtyRequested: string; qtyDispatched: string; qtyReceived: string; qtyInTransit: string; qtyShort: string; events: IndentEvent[]; }
+interface IndentDetailRow { id: string; indentNumber: string; branchName: string; status: string; createdAt: string; lineCount: number; lines: IndentLineDetail[] | null; }
+interface IndentBranchSummary { branchId: string; branchName: string; total: number; draft: number; pendingApproval: number; approved: number; rejected: number; fulfilled: number; shortCount: number; inTransitCount: number }
+interface IndentStatusData {
+  branches: IndentBranchSummary[];
+  totals: { total: number; draft: number; pendingApproval: number; approved: number; rejected: number; fulfilled: number; shortCount: number; inTransitCount: number };
+  shortageLines: { indentId: string; indentNumber: string; branchName: string; status: string; material: string; unit: string; qtyRequested: string; qtyDispatched: string; qtyReceived: string; qtyShort: string }[];
+  indents: IndentDetailRow[];
+}
+const eatDateTime = (value: string) => new Date(value).toLocaleString("en-TZ", { timeZone: "Africa/Dar_es_Salaam", dateStyle: "short", timeStyle: "short" });
+
+// Dec 2026 (Owner-requested): "Indent pr click karte hi uski puri
+// transaction history bhi dikhni chahiye" — a dedicated block (not the
+// generic LoadedReport flat-table path) so each indent row can expand in
+// place to the full per-material dispatch/receive timeline, reusing the
+// exact same visual pattern as the Purchase & GRN page's own fulfillment
+// timeline (purchase/page-content.tsx) — same progress bar, same event
+// list shape — just surfaced as a dedicated compiled report here.
+function IndentStatusReportBlock({ branch, from, to }: { branch: string; from: string; to: string }) {
+  const t = useUiCopy();
+  const [data, setData] = React.useState<IndentStatusData | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState("");
+  const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
+
+  React.useEffect(() => {
+    if (branch === "__no_branch__") return;
+    const controller = new AbortController();
+    let active = true;
+    setLoading(true); setError("");
+    const params = new URLSearchParams({ ...(branch !== "all" ? { branchId: branch } : {}), from, to });
+    requestJson<IndentStatusData>(`/api/reports/indent-status?${params}`, { signal: controller.signal })
+      .then((d) => { if (active) { setData(d); setLoading(false); } })
+      .catch((e: unknown) => { if (active) { setError(e instanceof Error ? e.message : "Report unavailable"); setLoading(false); } });
+    return () => { active = false; controller.abort(); };
+  }, [branch, from, to]);
+
+  const summaryRows: Row[] = data ? [
+    { Branch: "ALL (compiled)", TotalRaised: data.totals.total, Draft: data.totals.draft, PendingApproval: data.totals.pendingApproval, Approved: data.totals.approved, Rejected: data.totals.rejected, Fulfilled: data.totals.fulfilled, Short: data.totals.shortCount, InTransit: data.totals.inTransitCount },
+    ...data.branches.map((b) => ({ Branch: b.branchName, TotalRaised: b.total, Draft: b.draft, PendingApproval: b.pendingApproval, Approved: b.approved, Rejected: b.rejected, Fulfilled: b.fulfilled, Short: b.shortCount, InTransit: b.inTransitCount })),
+  ] : [];
+  const shortageRows: Row[] = data ? data.shortageLines.map((l) => ({ Indent: `#${l.indentNumber}`, Branch: l.branchName, Status: l.status, Material: l.material, Requested: l.qtyRequested, Dispatched: l.qtyDispatched, Received: l.qtyReceived, Short: `${l.qtyShort} ${l.unit}` })) : [];
+
+  return <>
+    <div className="mb-4 flex flex-wrap gap-3">
+      {summaryRows.length > 0 && <ExportButton filename="indent-status-summary" rows={summaryRows} />}
+      {shortageRows.length > 0 && <ExportButton filename="indent-status-shortages" rows={shortageRows} />}
+    </div>
+    {loading && <Card><CardContent className="pt-5"><p role="status" className="mb-3 flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />{t("Loading real records…")}</p><TableSkeleton rows={5} cols={4} /></CardContent></Card>}
+    {error && <p role="alert" className="mb-4 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{error}</p>}
+    {!error && !loading && data && <>
+      <div className="mb-4 space-y-1.5 rounded-lg border border-info/20 bg-info/5 px-4 py-3">
+        <p className="flex items-start gap-2 text-xs text-muted-foreground"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-info" aria-hidden="true" />{t("\"Short\" = at least one line was RECEIVED for real but less than what was dispatched (a confirmed, permanent deficit) — different from \"In transit\" (dispatched, branch has not yet confirmed receipt).", "\"Short\" = kam se kam ek line RECEIVED hui par dispatch se kam (pakka deficit) — \"In transit\" se alag (dispatch hua, branch ne abhi receive confirm nahi kiya).")}</p>
+        <p className="flex items-start gap-2 text-xs text-muted-foreground"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-info" aria-hidden="true" />{t("Click any indent row below to open its full dispatch/receive transaction history — exact quantity, who, and when.", "Neeche kisi bhi indent row par click karke uski puri dispatch/receive transaction history kholein — exact quantity, kaun, aur kab.")}</p>
+      </div>
+      <Card className="mb-4"><CardHeader><CardTitle>{t("Per-branch indent summary")}</CardTitle></CardHeader><CardContent><RowsTable rows={summaryRows} /></CardContent></Card>
+      {shortageRows.length > 0 && <Card className="mb-4"><CardHeader><CardTitle className="text-destructive">{t("Open shortage lines — needs cross-check", "Open shortage lines — cross-check zaroori")}</CardTitle></CardHeader><CardContent><RowsTable rows={shortageRows} /></CardContent></Card>}
+      <Card><CardHeader><CardTitle>{t("Indents — click to see full transaction history", "Indents — poori transaction history ke liye click karein")}</CardTitle></CardHeader><CardContent>
+        {data.indents.length ? <Table><TableHeader><TableRow><TableHead>{t("Indent")}</TableHead><TableHead>{t("Branch")}</TableHead><TableHead>{t("Status")}</TableHead><TableHead>{t("Lines")}</TableHead><TableHead>{t("Raised")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
+          {data.indents.map((ind) => {
+            const isOpen = expanded.has(ind.id);
+            return <React.Fragment key={ind.id}>
+              <TableRow className="cursor-pointer hover:bg-muted/40" onClick={() => setExpanded((prev) => { const next = new Set(prev); if (next.has(ind.id)) next.delete(ind.id); else next.add(ind.id); return next; })}>
+                <TableCell className="font-medium">#{ind.indentNumber}</TableCell>
+                <TableCell>{ind.branchName}</TableCell>
+                <TableCell><Badge variant={ind.status === "REJECTED" ? "destructive" : ind.status === "FULFILLED" ? "success" : ind.status === "PENDING_APPROVAL" ? "warning" : "outline"}>{ind.status.replace(/_/g, " ")}</Badge></TableCell>
+                <TableCell>{ind.lineCount}</TableCell>
+                <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{eatDateTime(ind.createdAt)}</TableCell>
+                <TableCell className="text-xs text-primary">{isOpen ? "▲" : "▼"}</TableCell>
+              </TableRow>
+              {isOpen && <TableRow><TableCell colSpan={6} className="bg-muted/30">
+                {!ind.lines
+                  ? <p className="py-2 text-xs text-muted-foreground">{t("No dispatch recorded yet — this indent is still Draft/Pending Approval/Rejected, nothing has been dispatched against it.", "Abhi tak koi dispatch nahi hua — yeh indent abhi Draft/Pending Approval/Rejected hai.")}</p>
+                  : !ind.lines.length
+                  ? <p className="py-2 text-xs text-muted-foreground">{t("No dispatch recorded yet — Central Warehouse / Base Kitchen has not sent any stock transfer against this indent.", "Abhi tak koi dispatch nahi hua — Central Warehouse / Base Kitchen ne is indent ke liye koi stock transfer nahi bheja.")}</p>
+                  : <div className="space-y-3 py-2">
+                    {ind.lines.map((line, idx) => {
+                      const requested = Number(line.qtyRequested), received = Number(line.qtyReceived), inTransit = Number(line.qtyInTransit), short = Number(line.qtyShort);
+                      const pct = requested > 0 ? Math.min(100, Math.round((received / requested) * 100)) : 0;
+                      return <div key={idx} className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-3 text-xs">
+                          <span className="w-40 shrink-0 font-medium">{line.material}</span>
+                          <div className="h-2 flex-1 max-w-48 rounded bg-muted"><div className={`h-2 rounded ${short > 0 ? "bg-destructive" : "bg-primary"}`} style={{ width: `${pct}%` }} /></div>
+                          <span className="text-muted-foreground">{t(`${line.qtyReceived} / ${line.qtyRequested} ${line.unit} received`, `${line.qtyReceived} / ${line.qtyRequested} ${line.unit} mila`)}{inTransit > 0 && ` (${t(`${inTransit.toFixed(3)} ${line.unit} in transit`, `${inTransit.toFixed(3)} ${line.unit} raste me hai`)})`}</span>
+                          {short > 0 && <Badge variant="destructive">{short.toFixed(3)} {line.unit} {t("short", "kam")}</Badge>}
+                        </div>
+                        {line.events.length > 0 && <ul className="ml-0 sm:ml-40 space-y-1.5 border-l pl-3 text-[11px] text-muted-foreground">
+                          {line.events.map((ev) => <li key={ev.id} className="flex flex-wrap items-center gap-x-1 gap-y-1">
+                            <span>{t(`Dispatched by ${ev.dispatchedBy} on ${eatDateTime(ev.dispatchedAt)} — ${ev.qtyDispatched} ${line.unit}`, `${ev.dispatchedBy} ne ${eatDateTime(ev.dispatchedAt)} ko ${ev.qtyDispatched} ${line.unit} dispatch kiya`)}</span>
+                            {ev.status === "RECEIVED" ? <span className="flex flex-wrap items-center gap-1">
+                              <span>{"→ "}{t(`Received by ${ev.receivedBy} on ${eatDateTime(ev.receivedAt!)} — ${ev.qtyReceived} ${line.unit}`, `${ev.receivedBy} ne ${eatDateTime(ev.receivedAt!)} ko ${ev.qtyReceived} ${line.unit} receive kiya`)}</span>
+                              {Number(ev.qtyReceived) < Number(ev.qtyDispatched) && <Badge variant="destructive">{t("Shortage", "Kam mila")}</Badge>}
+                            </span>
+                            : ev.status === "CANCELLED" ? <span>{"→ "}{t("Cancelled", "Cancel ho gaya")}</span>
+                            : <span>{"→ "}{t("In transit — not yet received at branch", "Raste mein — branch par abhi receive nahi hua")}</span>}
+                          </li>)}
+                        </ul>}
+                      </div>;
+                    })}
+                  </div>}
+              </TableCell></TableRow>}
+            </React.Fragment>;
+          })}
+        </TableBody></Table> : <EmptyState icon={FileSearch} title={t("No indents in this scope/period.", "Is scope/period mein koi indent nahi hai.")} />}
+      </CardContent></Card>
+    </>}
+  </>;
 }
 
 interface EodRawRow { rawMaterialId: string; name: string; unit: string; openingQty: string | null; receiptsQty: string; issuedQty: string; wastageQty: string; adjustQty: string; closingQty: string | null; currentQtyOnHand: string; reconciled: boolean; balanceUnavailableReason: string | null; minStockLevel: string; maxStockLevel: string; stockStatus: string; approvedRequisitionOutstandingQty: string; transferInTransitQty: string; externalPoOutstandingQty: string; qualityPendingQty: string; totalInboundQty: string; reorderStatus: string; }
