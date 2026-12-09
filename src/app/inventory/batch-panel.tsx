@@ -102,7 +102,7 @@ export function BatchPanel({ branchId, warehouseId, refreshToken = 0 }: { branch
             <Badge variant={batch.held ? "warning" : batch.expired ? "destructive" : batch.nearExpiry ? "warning" : "success"}>{uiText(batch.held ? "HELD" : batch.expired ? "EXPIRED" : batch.nearExpiry ? "NEAR EXPIRY" : "Eligible")}</Badge>
           </p>
         </div>
-        {owner && batch.expiryStatus === "UNKNOWN" && <Button size="sm" onClick={() => { setVerify(batch); setReconcile(null); setExpiryDate(""); setNonExpiring(false); setEvidence(""); setFormError(""); }}>{uiText("Verify lot")}</Button>}
+        {owner && <Button size="sm" onClick={() => { setVerify(batch); setReconcile(null); setExpiryDate(batch.expiryStatus === "DATED" ? batch.expiryDate?.slice(0, 10) ?? "" : ""); setNonExpiring(batch.expiryStatus === "NON_EXPIRING"); setEvidence(""); setFormError(""); }}>{uiText(batch.expiryStatus === "UNKNOWN" ? "Verify lot" : "Correct expiry")}</Button>}
       </CardContent></Card>)}
       {!visible.batches.length && <p>{uiText("No batches in this scope.")}</p>}
       {visible.reconciliation.map(row => <Card key={`${row.warehouseId ?? row.branchId}:${row.rawMaterialId}`} className="hover:-translate-y-0 hover:shadow-sm"><CardContent className="flex flex-wrap items-center justify-between gap-3 pt-5">
@@ -111,17 +111,18 @@ export function BatchPanel({ branchId, warehouseId, refreshToken = 0 }: { branch
       </CardContent></Card>)}
     </>}
     {visible && owner && (verify || reconcile) && <form onSubmit={submit}><fieldset disabled={busy} className="space-y-3 rounded-xl border bg-card p-4 sm:p-5">
-      <h3>{uiText(verify ? "Verify unknown batch" : "Reconcile unbatched stock — balance is not changed")}</h3>
-      {verify ? <><label className="block">{uiText("Verified expiry date")}<Input type="date" aria-label="Verified expiry date" disabled={nonExpiring} value={expiryDate} onChange={e => setExpiryDate(e.target.value)} /></label><label><input type="checkbox" checked={nonExpiring} onChange={e => setNonExpiring(e.target.checked)} /> {uiText("Owner verified non-expiring (requires evidence)")}</label></> : <>
+      <h3>{uiText(verify ? (verify.expiryStatus === "UNKNOWN" ? "Verify unknown batch" : "Correct this batch's expiry") : "Reconcile unbatched stock — balance is not changed")}</h3>
+      {verify ? <><label className="block">{uiText(verify.expiryStatus === "UNKNOWN" ? "Verified expiry date" : "Corrected expiry date")}<Input type="date" aria-label="Verified expiry date" disabled={nonExpiring} value={expiryDate} onChange={e => setExpiryDate(e.target.value)} /></label><label><input type="checkbox" checked={nonExpiring} onChange={e => setNonExpiring(e.target.checked)} /> {uiText("Owner verified non-expiring (requires evidence)")}</label></> : <>
         <p>{uiText("Lot sum must exactly equal")}: {reconcile?.unbatchedQty}. {uiText("A lot without an expiry stays HELD.")}</p>
         {lots.map((lot, i) => <div key={i} className="space-y-2 rounded-lg border bg-muted/30 p-3">{([['batchNo', 'Batch reference'], ['qty', 'Lot quantity'], ['expiryDate', 'Lot expiry date']] as const).map(([field, label]) => <label className="block" key={field}>{uiText(label)}<Input required={field !== 'expiryDate'} type={field === 'expiryDate' ? 'date' : field === 'qty' ? 'number' : 'text'} min={field === 'qty' ? '0.001' : undefined} step={field === 'qty' ? '0.001' : undefined} disabled={field === 'expiryDate' && lot.nonExpiring} aria-label={`${label} ${i + 1}`} value={lot[field]} onChange={e => setLots(prev => prev.map((v, n) => n === i ? { ...v, [field]: e.target.value } : v))} /></label>)}<label><input type="checkbox" checked={lot.nonExpiring} onChange={e => setLots(prev => prev.map((v, n) => n === i ? { ...v, nonExpiring: e.target.checked } : v))} /> {uiText("Owner verified non-expiring")}</label><Button type="button" variant="outline" size="sm" disabled={lots.length === 1} onClick={() => setLots(prev => prev.filter((_, n) => n !== i))}>{uiText("Remove lot")}</Button></div>)}
         <Button type="button" onClick={() => setLots(prev => [...prev, blankLot()])}>{uiText("Add lot")}</Button>
       </>}
       <label className="block">{uiText("Verification evidence")}<textarea required maxLength={1000} aria-label="Verification evidence" className={inputClass} value={evidence} onChange={e => setEvidence(e.target.value)} /></label>
       <p className="text-xs text-muted-foreground">{uiText(`Minimum ${MIN_EVIDENCE_LENGTH} characters — a one/two-word note like "ok" will be rejected.`)}</p>
+      {verify && verify.expiryStatus !== "UNKNOWN" && <p className="text-xs text-muted-foreground">{uiText("This correction is permanently logged with your name, the time, and the old expiry — it never changes the batch's quantity, only its expiry date/disposition.")}</p>}
       {formError && <p role="alert" className="text-sm text-destructive">{formError}</p>}
       <div className="flex gap-2">
-        <Button type="submit" disabled={busy}>{uiText(verify ? "Save verification" : "Save exact reconciliation")}</Button><Button type="button" variant="outline" onClick={() => { setVerify(null); setReconcile(null); setFormError(""); }}>{uiText("Cancel")}</Button>
+        <Button type="submit" disabled={busy}>{uiText(verify ? (verify.expiryStatus === "UNKNOWN" ? "Save verification" : "Save corrected expiry") : "Save exact reconciliation")}</Button><Button type="button" variant="outline" onClick={() => { setVerify(null); setReconcile(null); setFormError(""); }}>{uiText("Cancel")}</Button>
       </div>
     </fieldset></form>}
   </section>;

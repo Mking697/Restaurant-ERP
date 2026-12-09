@@ -9,13 +9,18 @@ import { calendarDate, fields, text } from "@/lib/server/batch-policy";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// POST /api/inventory/batches/[id]/verify — Owner-only. Resolves an
-// UNKNOWN-expiry batch to either a real known expiryDate OR an explicitly
-// verified NON_EXPIRING disposition, with mandatory auditable evidence.
-// Never silently changes an ALREADY-dated batch's expiry (that would let
-// someone rewrite history) — this is a one-shot release of a batch that
-// started life UNKNOWN (held), not a correction mechanism for a mistaken
-// real date.
+// POST /api/inventory/batches/[id]/verify — Owner-only. Two real uses:
+// 1) Resolves an UNKNOWN-expiry batch to either a real known expiryDate OR
+//    an explicitly verified NON_EXPIRING disposition (original behavior).
+// 2) Dec 2026 (Owner-requested: "Owner usko edit kr ske, expire date change
+//    kr ske") — CORRECTS an already-DATED/NON_EXPIRING batch's expiry (e.g.
+//    a genuine data-entry mistake that wrongly shows "Expired stock"). This
+//    is never silent: mandatory evidence is required either way, and the
+//    OLD expiryDate/expiryStatus is always captured in the audit metadata
+//    alongside the new one, so the correction itself — who, when, why, and
+//    exactly what changed — is permanently auditable. Nothing here ever
+//    rewrites qtyRemaining or any already-consumed movement; only the
+//    expiry disposition changes.
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   return api(async () => {
     const { id } = await params;
@@ -32,11 +37,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
       const [batch] = await tx.select().from(stockBatches).where(eq(stockBatches.id, id)).limit(1).for("update");
       if (!batch) throw new HttpError(404, "Batch not found");
-      if (batch.expiryStatus !== "UNKNOWN") throw new HttpError(409, "Batch already has a known disposition; verification only releases UNKNOWN batches");
 
+      const wasUnknown = batch.expiryStatus === "UNKNOWN";
       const expiryStatus = expiryDate ? "DATED" : "NON_EXPIRING";
-      await tx.update(stockBatches).set({ expiryDate, expiryStatus }).where(and(eq(stockBatches.id, id), eq(stockBatches.expiryStatus, "UNKNOWN")));
-      await batchMovement(tx, id, 0n, { actorId: actor.id, sourceType: "BATCH_VERIFY", sourceId: id, evidence }, { expiryDate, expiryStatus });
+      if (!wasUnknown && batch.expiryDate === expiryDate && batch.expiryStatus === expiryStatus) throw new HttpError(409, "No change — that is already this batch's saved expiry");
+
+      await tx.update(stockBatches).set({ expiryDate, expiryStatus }).where(and(eq(stockBatches.id, id), eq(stockBatches.expiryStatus, batch.expiryStatus)));
+      await batchMovement(tx, id, 0n, { actorId: actor.id, sourceType: wasUnknown ? "BATCH_VERIFY" : "BATCH_EXPIRY_CORRECTION", sourceId: id, evidence }, { expiryDate, expiryStatus, previousExpiryDate: batch.expiryDate, previousExpiryStatus: batch.expiryStatus });
       const [updated] = await tx.select().from(stockBatches).where(eq(stockBatches.id, id));
       return updated;
     });
