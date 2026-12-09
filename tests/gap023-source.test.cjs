@@ -84,5 +84,5 @@ test('POS unknown outcomes keep the exact intent locked and settlement receipt s
   assert.match(pos, /if \(!v && orderAttempt\.current\) return/);
   assert.match(pos, /if \(!value && !busy && !openOrderAttempt\.current\)/);
   assert.match(pos, /reloadOrders\(settlementResult\)/);
-  assert.match(pos, /Replay exact request/);
+  assert.match(pos, /Connection lost — tap to confirm/);
 });

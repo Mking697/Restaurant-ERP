@@ -22,9 +22,10 @@ import {
 import { useToast } from "@/components/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { Input } from "@/components/ui/input";
-import { Plus, Check, X, Trash2, ClipboardList, Clock, CheckCircle2, PackageCheck } from "lucide-react";
+import { Plus, Check, X, Trash2, ClipboardList, Clock, CheckCircle2, PackageCheck, ArrowRight } from "lucide-react";
 import { requestJson, RequestJsonError, useCurrentUser } from "@/lib/current-user";
 import { useBranches } from "@/lib/current-branch";
+import Link from "next/link";
 
 // Owner decision (Dec 2026): "Puri purchasing bhi Central Warehouse karega
 // ya Base Kitchen" + "General Request sirf ek maang ban kar rahegi — Branch
@@ -424,6 +425,13 @@ export default function PurchasePage() {
         <StatCard label={uiText("Fulfilled")} value={String(indentStats.fulfilled)} icon={PackageCheck} accent="chart-1" />
       </div>
 
+      {indentStats.approved > 0 && (
+        <div className="flex items-center justify-between rounded-lg border border-chart-2/30 bg-chart-2/5 px-4 py-2 text-sm">
+          <span>{uiText(`${indentStats.approved} approved indent(s) are waiting to be dispatched.`, `${indentStats.approved} approved indent(s) dispatch hone ka wait kar rahe hain.`)}</span>
+          <Link href="/warehouse" className="flex items-center gap-1 font-medium text-chart-2 hover:underline">{uiText("Go to Warehouse & Transfers", "Warehouse & Transfers par jao")} <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /></Link>
+        </div>
+      )}
+
       <DataCard title={uiText("Indents")}>
           <Table>
             <TableHeader>
@@ -462,7 +470,9 @@ export default function PurchasePage() {
                   </TableCell>
                   <TableCell>
                     {i.status === "FULFILLED" ? (
-                      <Badge variant="success">{uiText("Fully received", "Pura mil gaya")}</Badge>
+                      <button type="button" className="text-xs underline text-success hover:text-foreground" onClick={() => setExpandedIndentIds((prev) => { const next = new Set(prev); if (next.has(i.id)) next.delete(i.id); else next.add(i.id); return next; })}>
+                        {uiText("Fully received", "Pura mil gaya")} {expanded ? "▲" : "▼"}
+                      </button>
                     ) : i.status === "APPROVED" ? (
                       <button type="button" className="text-xs underline text-muted-foreground hover:text-foreground" onClick={() => setExpandedIndentIds((prev) => { const next = new Set(prev); if (next.has(i.id)) next.delete(i.id); else next.add(i.id); return next; })}>
                         {uiText(`${linesReceivedCount}/${fulfillmentLines.length} lines received`, `${linesReceivedCount}/${fulfillmentLines.length} lines mil gayi`)} {expanded ? "▲" : "▼"}
@@ -485,11 +495,14 @@ export default function PurchasePage() {
                       </>
                     )}
                     {i.status === "PENDING_APPROVAL" && actor.role !== "SUPER_ADMIN" && (
-                      <span className="text-xs text-muted-foreground">{uiText("Awaiting Owner review (GAP-016 mandatory HO approval)", "Owner review ka wait hai")}</span>
+                      <span className="text-xs text-muted-foreground">{uiText("Awaiting Owner review (mandatory HO approval)", "Owner review ka wait hai")}</span>
+                    )}
+                    {i.status === "PO_RAISED" && (
+                      <span className="text-xs text-muted-foreground">{uiText("Legacy status from before vendor POs were retired — contact Owner.", "Purana status hai (vendor PO flow ab retired hai) — Owner se baat karein.")}</span>
                     )}
                   </TableCell>
                 </TableRow>
-                {expanded && i.status === "APPROVED" && (
+                {expanded && (i.status === "APPROVED" || i.status === "FULFILLED") && (
                   <TableRow>
                     <TableCell colSpan={8} className="bg-muted/30">
                       <div className="space-y-1 py-2">

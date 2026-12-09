@@ -138,9 +138,9 @@ function DashboardContent() {
           label={uiText("Avg. Food Cost %")}
           value={avgFoodCost === null ? "—" : formatPercent(avgFoodCost)}
           icon={TrendingDown}
-          accent="chart-4"
+          accent={avgFoodCost !== null && avgFoodCost > 35 ? "destructive" : "chart-4"}
           loading={!kpis}
-          hint={avgFoodCost === null ? uiText("No positive sales / complete recipe+rate chain yet") : `${foodCostValues.length}/${branches.length} branches measured; arithmetic mean of branch estimates`}
+          hint={avgFoodCost === null ? uiText("No positive sales / complete recipe+rate chain yet") : uiText(`${foodCostValues.length}/${branches.length} branches measured; target ≤35%`, `${foodCostValues.length}/${branches.length} branches measured; target ≤35%`)}
         />
         <StatCard
           label={uiText("Overdue Tasks")}
@@ -210,6 +210,7 @@ function DashboardContent() {
             {branches.length > 0 && branches.every((b) => b.pilferageFlags === 0) && (
               <EmptyState icon={ShieldCheck} title={uiText("No pilferage flags recorded in the trailing 30 days.")} />
             )}
+            <a href="/reports/inventory-variance" className="mt-1 inline-flex items-center gap-1 text-xs text-primary hover:underline">{uiText("Open full report", "Pura report kholein")} <ArrowRight className="size-3" /></a>
           </CardContent>
         </Card>
       </div>

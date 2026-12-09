@@ -17,7 +17,7 @@ export const NAV_ITEMS = [
   { href: "/accounts", label: "Accounts", icon: "Landmark", module: "PETTY_CASH" },
   { href: "/admin/settings/shifts", label: "Shifts", icon: "Clock", module: "SHIFT_MANAGEMENT" },
   { href: "/admin/users", label: "Users & Access", icon: "Users", module: "USER_ADMIN" },
-  { href: "/admin/branches", label: "Branches", icon: "Building2", module: "BRANCH_ADMIN" },
+  { href: "/admin/branches", label: "Branch Setup", icon: "Building2", module: "BRANCH_ADMIN" },
   { href: "/admin/settings/whatsapp", label: "WhatsApp Settings", icon: "MessageCircle", module: "WHATSAPP_LOGS" },
   { href: "/admin/settings/business-policy", label: "Business Policy Settings", icon: "SlidersHorizontal", module: "USER_ADMIN" },
   { href: "/admin/settings/restaurant", label: "Restaurant Settings", icon: "Building2", module: "USER_ADMIN" },

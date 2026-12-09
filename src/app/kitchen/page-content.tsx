@@ -70,7 +70,7 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
     try {
       const data = await requestJson<Queue>(`/api/pos/kitchen?${query}`);
       if (!mounted.current || request !== version.current) return false;
-      if (!Array.isArray(data.tickets) || !Number.isInteger(data.limit) || data.limit < 1 || typeof data.truncated !== "boolean" || typeof data.capabilities?.canPrepare !== "boolean" || typeof data.capabilities?.canCashier !== "boolean") throw new Error("Could not verify kitchen queue bounds and capabilities.");
+      if (!Array.isArray(data.tickets) || !Number.isInteger(data.limit) || data.limit < 1 || typeof data.truncated !== "boolean" || typeof data.capabilities?.canPrepare !== "boolean" || typeof data.capabilities?.canCashier !== "boolean") throw new Error("Kitchen queue didn't load correctly. Tap Refresh — if this keeps happening, tell your manager.");
       setQueue(data); return true;
     } catch (err) {
       if (mounted.current && request === version.current) setError(err instanceof Error ? err.message : "Could not load kitchen queue.");
@@ -143,7 +143,7 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
         </div>
         {requestedSelection !== selected && <p role="alert">Pending action remains in branch scope {selected}. Resolve the exact request before switching to {requestedSelection}.</p>}
         {message && <p role="status">{message}</p>}
-        {pending && <div className="space-y-2 rounded-lg border border-warning/30 bg-warning/5 p-4"><p className="flex items-center gap-2 font-medium"><AlertTriangle className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />Pending {pending.action} · {pending.ticketNumber} · Branch {pending.branchId} · Revision {pending.expectedRevision}</p><p className="break-all text-sm text-muted-foreground">Request key: {pending.requestKey}</p><button type="button" disabled={busy} onClick={() => perform()} className={actionButtonClass}>Replay exact request</button></div>}
+        {pending && <div className="space-y-2 rounded-lg border border-warning/30 bg-warning/5 p-4"><p className="flex items-center gap-2 font-medium"><AlertTriangle className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />Pending {pending.action} · {pending.ticketNumber} · Branch {pending.branchId} · Revision {pending.expectedRevision}</p><p className="break-all text-sm text-muted-foreground">Request key: {pending.requestKey}</p><button type="button" disabled={busy} onClick={() => perform()} className={actionButtonClass}>Connection lost — tap to confirm (safe)</button></div>}
         {loading && <p role="status" className="flex items-center gap-2 text-base text-muted-foreground"><RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />Loading preparation queue…</p>}
         {error && <p role="alert" className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive"><AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />{error} Use Refresh to retry loading.</p>}
         {queue && <>
@@ -162,7 +162,7 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
             <div className="flex flex-wrap gap-2">{(["START", "READY", "SERVE"] as TicketAction[]).filter(action => canAct(ticket, action)).map(action => <button type="button" key={action} disabled={locked} onClick={() => perform(ticket, action)} className={actionButtonClass}>{actionLabel[action]}</button>)}
               <button type="button" disabled={locked} onClick={() => { if (!intent.current && !inFlight.current) setPreviewId(ticket.id); }} className={ghostButtonClass}><Receipt className="h-4 w-4" aria-hidden="true" />Snapshot / history / print</button>
             </div>
-            <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Technical details</summary>Revision {ticket.revision}; branch {ticket.branchId}; created {ticket.createdAt}.</details>
+            {actor.role === "SUPER_ADMIN" && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Technical details</summary>Revision {ticket.revision}; branch {ticket.branchId}; created {ticket.createdAt}.</details>}
           </article>; })}</div>
         </>}
         <PosTicketPreview ticketId={previewId} onClose={() => setPreviewId(null)} />

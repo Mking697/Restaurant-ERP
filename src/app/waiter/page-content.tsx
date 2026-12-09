@@ -160,7 +160,7 @@ function WaiterScreen() {
         {!menuOptions.length && !menuLoading && <EmptyState icon={ClipboardList} title={uiText("No sellable menu items in this branch.", "Is branch mein koi sellable menu item nahi hai.")} />}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-4">
           <p className="text-sm text-foreground">{uiText("Running total (tell the customer):", "Running total (customer ko batao):")} <strong className="font-mono text-lg text-foreground">{formatInr(runningTotal)}</strong></p>
-          <Button size="lg" disabled={!canSend} onClick={send} className="min-w-[180px] gap-2 text-base"><Send className="h-4 w-4" aria-hidden="true" />{busy ? uiText("Sending…", "Bheja ja raha hai…") : uiText(attempt.current ? "Replay exact request" : "Send to Kitchen", attempt.current ? "Replay exact request" : "Kitchen ko bhejo")}</Button>
+          <Button size="lg" disabled={!canSend} onClick={send} className="min-w-[180px] gap-2 text-base"><Send className="h-4 w-4" aria-hidden="true" />{busy ? uiText("Sending…", "Bheja ja raha hai…") : uiText(attempt.current ? "Connection lost — tap to confirm (safe)" : "Send to Kitchen", attempt.current ? "Connection issue — tap karo confirm karne ke liye (safe hai)" : "Kitchen ko bhejo")}</Button>
         </div>
       </CardContent></Card>
 

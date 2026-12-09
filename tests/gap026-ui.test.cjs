@@ -58,7 +58,7 @@ function startLegacy(h,kind){if(kind==='create'){const d=nodes(h.render(),n=>n.t
   // Dec 2026 fix: FAST_FOOD New Order now has a 2-step confirm -- "Confirm
   // Order" only shows a client-side bill preview (no network yet); only
   // "Payment Received" actually submits.
-  lastButton(h.render(),'Confirm Order').props.onClick();
+  lastButton(h.render(),'Review Bill').props.onClick();
   return lastButton(h.render(),'Payment Received').props.onClick;}if(kind==='visibility'){lastButton(h.render(),'Make Owner-only').props.onClick();const d=nodes(h.render(),n=>n.type==='Dialog'&&nodes(n,x=>x.type==='DialogTitle'&&x.props.children==='Make Owner-only').length)[0];nodes(d,n=>n.type==='textarea')[0].props.onChange({target:{value:'Manager request'}});return lastButton(h.render(),'Confirm Owner-only').props.onClick;}const label=kind==='add'?'Add items':'Settle order';lastButton(h.render(),label).props.onClick();if(kind==='add'){
   // Dec 2026 fix: the Add-items dialog no longer pre-populates one line;
   // click "Add Item Line" once to populate it, matching the real required click.

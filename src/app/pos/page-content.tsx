@@ -224,7 +224,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
       const money = (v: unknown) => typeof v === "string" && /^\d+(?:\.\d{1,2})?$/.test(v) && Number.isFinite(Number(v));
       if (!Array.isArray(data.orders) || data.visibilityScope !== (isOwner ? "actual" : "access-filtered") ||
           !money(data.salesSummary?.visibleTotal) || (isOwner && (!money(data.salesSummary?.actualTotal) || !money(data.salesSummary?.privateTotal) || data.orders.some(o => typeof o.ownerOnly !== "boolean")))) {
-        throw new Error("Could not verify order list and sales summary. Reload orders.");
+        throw new Error("Something didn't load correctly — tap Reload orders. If this keeps happening, tell your manager.");
       }
       setOrders(data.orders); // Access filtering is exclusively the server's responsibility.
       if (receipt && data.orders.some(o => o.orderNumber === receipt.order.orderNumber)) setResult(receipt);
@@ -286,6 +286,23 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
   function removeLine(index: number) { setLines((prev) => prev.filter((_, i) => i !== index)); }
 
   const canOrder = documentIntentReady && allowed && !!orderBranchId && !loading && !ordersError && !visibilityUnknown && !visibilityBusy && !menuLoading && !menuError && !shiftStatus.loading && !shiftStatus.error && !shiftStatus.pendingHandover;
+  // Dec 2026 (Owner-requested usability audit): canOrder above is an AND of
+  // 9 conditions — when New Order is greyed out, staff had no way to tell
+  // WHY. This names the single blocking reason in plain language.
+  const orderBlockReason = !documentIntentReady ? ""
+    : !allowed ? uiText("POS access is required.", "POS access chahiye.")
+    : !orderBranchId ? uiText("Select a branch first.", "Pehle branch select karo.")
+    : loading ? uiText("Loading today's orders…", "Aaj ke orders load ho rahe hain…")
+    : ordersError ? uiText("Orders failed to load — reload the page.", "Orders load nahi hue — page reload karo.")
+    : visibilityUnknown ? uiText("Confirm the last visibility change before ordering.", "Order se pehle last visibility change confirm karo.")
+    : visibilityBusy ? uiText("Saving a visibility change…", "Visibility change save ho raha hai…")
+    : menuLoading ? uiText("Loading the menu…", "Menu load ho raha hai…")
+    : menuError ? uiText("Menu failed to load — see the message above.", "Menu load nahi hua — upar ka message dekho.")
+    : shiftStatus.loading ? uiText("Checking shift status…", "Shift status check ho raha hai…")
+    : shiftStatus.error ? uiText("Shift status error — see the message below.", "Shift status error — neeche ka message dekho.")
+    : shiftStatus.pendingHandover ? uiText("Accept the pending shift handover first.", "Pehle pending shift handover accept karo.")
+    : mutationLocked ? uiText("Another action is in progress — wait a moment.", "Dusra action chal raha hai — thoda ruko.")
+    : "";
   React.useEffect(() => { if (!orderAttempt.current && (!allowed || !orderBranchId || ordersError || menuError || shiftStatus.loading || shiftStatus.error || shiftStatus.pendingHandover)) setOpen(false); }, [allowed, orderBranchId, ordersError, menuError, shiftStatus.loading, shiftStatus.error, shiftStatus.pendingHandover]);
   const orderInFlight = React.useRef(false);
   function beginOpenOrder(target: OrderRow, mode: "ADD" | "SETTLE") {
@@ -426,7 +443,10 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
           </DialogContent>
         </Dialog>}
         {allowed && <Dialog open={open && (canOrder || !!orderAttempt.current)} onOpenChange={(v) => { if (!v && orderAttempt.current) return; if (v && (!canOrder || orderInFlight.current || orderAttempt.current || openOrderAttempt.current)) return; setOpen(v); if (v) { setResult(null); setError(""); setLines([]); setBillPreview(false); } }}>
-          <DialogTrigger asChild><Button size="sm" disabled={!canOrder || mutationLocked}><Plus /> {uiText("New Order")}</Button></DialogTrigger>
+          <div className="flex flex-col items-start gap-1">
+            <DialogTrigger asChild><Button size="sm" disabled={!canOrder || mutationLocked}><Plus /> {uiText("New Order")}</Button></DialogTrigger>
+            {!canOrder && orderBlockReason && <p className="text-[11px] text-muted-foreground">{orderBlockReason}</p>}
+          </div>
           <DialogContent>
             <DialogHeader><DialogTitle>{uiText("New Order")}</DialogTitle><DialogDescription>{uiText(isFastFood && billPreview ? "Review the bill with the customer, then confirm payment received." : operatingConcept === "CONVENTIONAL" && channel === "DINE_IN" ? "This validates and posts stock, opens the table, and dispatches KOT/BOT tickets. Payment and receipt happen at settlement." : "Confirm records payment, deducts real branch inventory, and creates tickets plus receipt atomically.")}</DialogDescription></DialogHeader>
             {pendingScopeMessage && <p role="alert">{uiText(pendingScopeMessage)}</p>}
@@ -450,8 +470,8 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
                 <label className="block space-y-1 text-xs font-medium"><span>{uiText("Table no.")}</span><Input value={tableNo} onChange={(e) => setTableNo(e.target.value)} placeholder="T-12" /></label>
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <label className="block space-y-1 text-xs font-medium"><span>{uiText("Counter")}</span><Select value={counterNo} onChange={(e) => setCounterNo(e.target.value)}><option value="COUNTER_1">{uiText("Counter 1")}</option><option value="COUNTER_2">{uiText("Counter 2")}</option></Select></label>
-                <label className="block space-y-1 text-xs font-medium"><span>{uiText("Tender")}</span><Select value={tenderType} onChange={(e) => setTenderType(e.target.value)}><option value="CASH">{uiText("Cash")}</option><option value="UPI">{uiText("Mobile Money")}</option><option value="CREDIT_CARD">{uiText("Credit Card")}</option><option value="DEBIT_CARD">{uiText("Debit Card")}</option></Select></label>
+                {channel === "TAKEAWAY" && <label className="block space-y-1 text-xs font-medium"><span>{uiText("Counter")}</span><Select value={counterNo} onChange={(e) => setCounterNo(e.target.value)}><option value="COUNTER_1">{uiText("Counter 1")}</option><option value="COUNTER_2">{uiText("Counter 2")}</option></Select></label>}
+                <label className="block space-y-1 text-xs font-medium"><span>{uiText("Payment method", "Payment method")}</span><Select value={tenderType} onChange={(e) => setTenderType(e.target.value)}><option value="CASH">{uiText("Cash")}</option><option value="UPI">{uiText("Mobile Money")}</option><option value="CREDIT_CARD">{uiText("Credit Card")}</option><option value="DEBIT_CARD">{uiText("Debit Card")}</option></Select></label>
               </div>
               <label className="block space-y-1 text-xs font-medium"><span>{uiText("Payment currency")}</span><Select value={tenderCurrencyCode} onChange={(e) => setTenderCurrencyCode(e.target.value)}><option value="INR">{uiText("TZS (TSh)")}</option>{currencyRates.map((r) => <option key={r.id} value={r.currencyCode}>{r.currencyCode} (1 = TSh {r.rateToInr})</option>)}</Select></label>
               <div className="grid grid-cols-2 gap-3">
@@ -474,10 +494,10 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
             <DialogFooter>
               {isFastFood && billPreview ? <>
                 <Button variant="outline" disabled={busy || !!orderAttempt.current} onClick={() => setBillPreview(false)}>{uiText("Back")}</Button>
-                <Button disabled={busy || !canOrder || !lines.length} onClick={submitOrder}>{busy ? uiText("Confirming…") : uiText(orderAttempt.current ? "Replay exact request" : "Payment Received")}</Button>
+                <Button disabled={busy || !canOrder || !lines.length} onClick={submitOrder}>{busy ? uiText("Confirming…") : uiText(orderAttempt.current ? "Connection lost — tap to confirm (safe, no double charge)" : "Payment Received", orderAttempt.current ? "Connection issue — tap karo confirm karne ke liye (safe hai)" : "Payment Received")}</Button>
               </> : <>
                 <Button variant="outline" disabled={busy || !!orderAttempt.current} onClick={() => setOpen(false)}>{uiText("Cancel")}</Button>
-                <Button disabled={busy || !canOrder || !lines.length} onClick={isFastFood ? () => setBillPreview(true) : submitOrder}>{busy ? uiText("Placing…") : uiText(orderAttempt.current ? "Replay exact request" : "Confirm Order")}</Button>
+                <Button disabled={busy || !canOrder || !lines.length} onClick={isFastFood ? () => setBillPreview(true) : submitOrder}>{busy ? uiText("Placing…") : uiText(orderAttempt.current ? "Connection lost — tap to confirm (safe, no double charge)" : isFastFood ? "Review Bill" : "Send to Kitchen", orderAttempt.current ? "Connection issue — tap karo confirm karne ke liye (safe hai)" : isFastFood ? "Bill Review Karo" : "Kitchen ko Bhejo")}</Button>
               </>}
             </DialogFooter>
 
@@ -532,7 +552,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
               {openOrderLines.map((line, index) => <div key={index} className="flex gap-2"><Select value={line.menuItemId} onChange={event => setOpenOrderLines(current => current.map((row, i) => i === index ? { ...row, menuItemId: event.target.value } : row))}>{menuOptions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select><Input className="w-20" type="number" min={1} max={500} value={line.qty} onChange={event => setOpenOrderLines(current => current.map((row, i) => i === index ? { ...row, qty: Math.max(1, Number(event.target.value) || 1) } : row))} /><Button variant="outline" onClick={() => setOpenOrderLines(current => current.filter((_, i) => i !== index))}>{uiText("Remove")}</Button></div>)}
               <Button variant="outline" disabled={!menuOptions.length} onClick={() => setOpenOrderLines(current => [...current, { menuItemId: menuOptions[0]?.id ?? "", qty: 1 }])}>{uiText("Add Item Line")}</Button>
             </div> : <div className="space-y-3">
-              {!splitOn && <div className="grid grid-cols-2 gap-3"><label className="space-y-1 text-xs"><span>{uiText("Tender")}</span><Select value={tenderType} onChange={event => setTenderType(event.target.value)}><option value="CASH">{uiText("Cash")}</option><option value="UPI">{uiText("Mobile Money")}</option><option value="CREDIT_CARD">{uiText("Credit Card")}</option><option value="DEBIT_CARD">{uiText("Debit Card")}</option></Select></label><label className="space-y-1 text-xs"><span>{uiText("Payment currency")}</span><Select value={tenderCurrencyCode} onChange={event => setTenderCurrencyCode(event.target.value)}><option value="INR">{uiText("TZS (TSh)")}</option>{currencyRates.map(rate => <option key={rate.id} value={rate.currencyCode}>{rate.currencyCode}</option>)}</Select></label></div>}
+              {!splitOn && <div className="grid grid-cols-2 gap-3"><label className="space-y-1 text-xs"><span>{uiText("Payment method", "Payment method")}</span><Select value={tenderType} onChange={event => setTenderType(event.target.value)}><option value="CASH">{uiText("Cash")}</option><option value="UPI">{uiText("Mobile Money")}</option><option value="CREDIT_CARD">{uiText("Credit Card")}</option><option value="DEBIT_CARD">{uiText("Debit Card")}</option></Select></label><label className="space-y-1 text-xs"><span>{uiText("Payment currency")}</span><Select value={tenderCurrencyCode} onChange={event => setTenderCurrencyCode(event.target.value)}><option value="INR">{uiText("TZS (TSh)")}</option>{currencyRates.map(rate => <option key={rate.id} value={rate.currencyCode}>{rate.currencyCode}</option>)}</Select></label></div>}
               <div className="rounded-md border p-2 space-y-2">
                 <label className="space-y-1 text-xs"><span>{uiText("Discount (optional — staff meal, birthday, complaint comp)", "Discount (optional — staff meal, birthday, complaint comp)")}</span><Select value={discountMode} onChange={event => { setDiscountMode(event.target.value as "NONE" | "PERCENT" | "AMOUNT"); setDiscountValue(""); }}><option value="NONE">{uiText("No discount", "Koi discount nahi")}</option><option value="PERCENT">{uiText("Percent off", "Percent off")}</option><option value="AMOUNT">{uiText("Flat TSh off", "Flat TSh off")}</option></Select></label>
                 {discountMode !== "NONE" && <div className="grid grid-cols-2 gap-2">
@@ -561,12 +581,12 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
                       setSplitPortions(current => current.map((row, i) => ({ ...row, amount: ((base + (i === 0 ? remainder : 0)) / 100).toFixed(2) })));
                     }}>{uiText(`Split evenly (${splitPortions.length} ways)`, `Barabar split karo (${splitPortions.length} logo me)`)}</Button>
                   </div>
-                  <p className="text-xs">{uiText(`Portions total TSh ${splitSum.toFixed(2)} of TSh ${splitTargetTotal.toFixed(2)} due.`, `Portions ka total TSh ${splitSum.toFixed(2)} hai, bill TSh ${splitTargetTotal.toFixed(2)} ka hai.`)} {!splitValid && <span className="text-destructive">{uiText(" Must add up exactly before settling.", " Settle karne se pehle exact match hona chahiye.")}</span>}</p>
+                  <p className="text-xs">{uiText(`Portions total TSh ${splitSum.toFixed(2)} of TSh ${splitTargetTotal.toFixed(2)} due.`, `Portions ka total TSh ${splitSum.toFixed(2)} hai, bill TSh ${splitTargetTotal.toFixed(2)} ka hai.`)} <span className={Math.abs(splitSum - splitTargetTotal) < 0.005 ? "font-semibold text-success" : "font-semibold text-destructive"}>{uiText(`Remaining: TSh ${(splitTargetTotal - splitSum).toFixed(2)}`, `Bacha hua: TSh ${(splitTargetTotal - splitSum).toFixed(2)}`)}</span></p>
                 </div>}
               </div>
             </div>}
             </fieldset>
-            <DialogFooter><Button variant="outline" disabled={busy || !!openOrderAttempt.current} onClick={() => { if (!orderInFlight.current && !openOrderAttempt.current) setOpenOrderTarget(null); }}>{uiText("Cancel")}</Button><Button disabled={busy || !canOrder || openOrderTarget?.branchId !== orderBranchId || (openOrderMode === "ADD" && !openOrderLines.length) || (openOrderMode === "SETTLE" && discountMode !== "NONE" && (!discountValue || !discountReason.trim())) || (openOrderMode === "SETTLE" && splitOn && !splitValid)} onClick={mutateOpenOrder}>{busy ? uiText("Saving…") : uiText(openOrderAttempt.current ? "Replay exact request" : openOrderMode === "ADD" ? "Add items" : "Settle order")}</Button></DialogFooter>
+            <DialogFooter><Button variant="outline" disabled={busy || !!openOrderAttempt.current} onClick={() => { if (!orderInFlight.current && !openOrderAttempt.current) setOpenOrderTarget(null); }}>{uiText("Cancel")}</Button><Button disabled={busy || !canOrder || openOrderTarget?.branchId !== orderBranchId || (openOrderMode === "ADD" && !openOrderLines.length) || (openOrderMode === "SETTLE" && discountMode !== "NONE" && (!discountValue || !discountReason.trim())) || (openOrderMode === "SETTLE" && splitOn && !splitValid)} onClick={mutateOpenOrder}>{busy ? uiText("Saving…") : uiText(openOrderAttempt.current ? "Connection lost — tap to confirm (safe, no double charge)" : openOrderMode === "ADD" ? "Add items" : "Settle order", openOrderAttempt.current ? "Connection issue — tap karo confirm karne ke liye (safe hai)" : openOrderMode === "ADD" ? "Add items" : "Settle order")}</Button></DialogFooter>
           </DialogContent>
         </Dialog>
         {/* Dec 2026 (Owner-requested: "page ko lamba scroll down nahi karna
