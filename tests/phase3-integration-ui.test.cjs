@@ -27,7 +27,7 @@ test('REPORTS-only picker explains prerequisite grants instead of linking to for
     '@/components/dashboard/enhanced-cards': {ACCENT_STYLES: new Proxy({}, {get: () => ({stripe:'',badge:'',text:''})})},
     '@/lib/utils': {cn: (...args) => args.filter(Boolean).join(' ')},
     '@/lib/reports':reports,
-    'lucide-react':Object.fromEntries(['ArrowRight','TrendingUp','Trophy','UtensilsCrossed','AlertTriangle','Wallet','Truck','Boxes','Lock'].map(k=>[k,stubIcon])),
+    'lucide-react':Object.fromEntries(['ArrowRight','TrendingUp','Trophy','UtensilsCrossed','AlertTriangle','Wallet','Truck','Boxes','Lock','ClipboardList','PackageCheck'].map(k=>[k,stubIcon])),
     '@/lib/current-user':{useCurrentUser:()=>actor,hasCurrentModule:(a,key)=>a.role==='SUPER_ADMIN'||a.moduleAccess.includes(key)},
   });
   let html=renderToStaticMarkup(React.createElement(mod.default));

@@ -17,6 +17,8 @@ import {
   Truck,
   Boxes,
   Lock,
+  ClipboardList,
+  PackageCheck,
   type LucideIcon,
 } from "lucide-react";
 
@@ -28,6 +30,8 @@ const REPORT_VISUALS: Record<ReportSlug, { icon: LucideIcon; accent: StatAccent 
   "cash-reconciliation": { icon: Wallet, accent: "primary" },
   "aggregator-recon": { icon: Truck, accent: "chart-1" },
   "eod-stock": { icon: Boxes, accent: "chart-3" },
+  "indent-status": { icon: ClipboardList, accent: "chart-2" },
+  "warehouse-purchase-status": { icon: PackageCheck, accent: "chart-4" },
 };
 
 export default function ReportsPage() {

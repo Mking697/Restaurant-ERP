@@ -32,6 +32,10 @@ interface KpisResponse { branches: BranchKpi[]; channelSplit: { channel: string;
 interface TrendResponse { trend: { date: string; label: string; revenueInr: string; orderCount: number }[] }
 interface ActivityEvent { type: string; at: string; actorName: string; branchName: string; summary: string }
 interface ActivityResponse { events: ActivityEvent[] }
+interface IndentStatusTotals { total: number; draft: number; pendingApproval: number; approved: number; rejected: number; fulfilled: number; shortCount: number; inTransitCount: number }
+interface IndentStatusResponse { totals: IndentStatusTotals }
+interface WarehousePurchaseTotals { purchasedCount: number; purchasedValueTsh: string; receivedCount: number; pendingCount: number; shortReceivedCount: number; shortReceivedQty: string }
+interface WarehousePurchaseResponse { totals: WarehousePurchaseTotals }
 
 function errMsg(err: unknown, fallback: string) {
   return err instanceof RequestJsonError ? err.message : err instanceof Error ? err.message : fallback;
@@ -46,11 +50,15 @@ function DashboardContent() {
   const uiText = useUiCopy();
   const actor = useCurrentUser();
   const canReadTrend = hasCurrentModule(actor, "REPORTS");
+  const canReadIndents = hasCurrentModule(actor, "PURCHASE_INDENT");
+  const canReadWarehousePurchase = actor.role === "SUPER_ADMIN" && hasCurrentModule(actor, "PURCHASE_ORDER");
   const selectedBranchId = useSelectedBranchId();
   const isSingleBranch = selectedBranchId !== "all" && selectedBranchId !== "__no_branch__";
   const [kpis, setKpis] = React.useState<KpisResponse | null>(null);
   const [trend, setTrend] = React.useState<TrendResponse["trend"]>([]);
   const [activity, setActivity] = React.useState<ActivityEvent[]>([]);
+  const [indentStatus, setIndentStatus] = React.useState<IndentStatusTotals | null>(null);
+  const [warehousePurchase, setWarehousePurchase] = React.useState<WarehousePurchaseTotals | null>(null);
   const [loadError, setLoadError] = React.useState("");
 
   React.useEffect(() => {
@@ -62,8 +70,10 @@ function DashboardContent() {
     requestJson<KpisResponse>(`/api/dashboard/kpis${branchQuery}`, { signal: controller.signal }).then((data) => { if (active) setKpis(data); }).catch((err) => { if (active) setLoadError(errMsg(err, "Could not load dashboard KPIs")); });
     if (canReadTrend) requestJson<TrendResponse>(`/api/reports/sales-trend${branchQuery}${branchQuery ? "&" : "?"}days=14`, { signal: controller.signal }).then((data) => { if (active) setTrend(data.trend); }).catch((err) => { if (active) setLoadError(errMsg(err, "Revenue trend unavailable")); });
     requestJson<ActivityResponse>(`/api/dashboard/activity${branchQuery}`, { signal: controller.signal }).then((data) => { if (active) setActivity(data.events); }).catch(() => { if (active) setActivity([]); });
+    if (canReadIndents) requestJson<IndentStatusResponse>(`/api/reports/indent-status${branchQuery}`, { signal: controller.signal }).then((data) => { if (active) setIndentStatus(data.totals); }).catch(() => { if (active) setIndentStatus(null); });
+    if (canReadWarehousePurchase) requestJson<WarehousePurchaseResponse>(`/api/reports/warehouse-purchase-status`, { signal: controller.signal }).then((data) => { if (active) setWarehousePurchase(data.totals); }).catch(() => { if (active) setWarehousePurchase(null); });
     return () => { active = false; controller.abort(); };
-  }, [selectedBranchId, isSingleBranch, canReadTrend]);
+  }, [selectedBranchId, isSingleBranch, canReadTrend, canReadIndents, canReadWarehousePurchase]);
 
   const branches = kpis?.branches ?? [];
   const activeBranch = isSingleBranch ? branches[0] : undefined;
@@ -258,6 +268,39 @@ function DashboardContent() {
           </Table>
         </CardContent>
       </Card>
+
+      {(canReadIndents || canReadWarehousePurchase) && <div className="mt-6 grid gap-4 lg:grid-cols-2">
+        {canReadIndents && <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><ListTree className="size-4 text-primary" />{uiText("Indent Status Overview", "Indent Status Overview")}</CardTitle>
+            <CardDescription>{uiText("Total raised vs fulfilled/short/pending — real-time, no date filter. Full breakdown + exact shortage lines: Reports \u2192 Indent Status & Fulfillment.", "Total raised vs fulfilled/short/pending — abhi ka real data. Poora breakdown: Reports \u2192 Indent Status & Fulfillment.")}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {!indentStatus ? <p className="text-sm text-muted-foreground">{uiText("Loading…")}</p> : <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">{uiText("Total Raised")}</div><div className="text-xl font-semibold">{indentStatus.total}</div></div>
+              <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">{uiText("Fulfilled")}</div><div className="text-xl font-semibold text-success">{indentStatus.fulfilled}</div></div>
+              <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">{uiText("Short", "Kam mila")}</div><div className="text-xl font-semibold text-destructive">{indentStatus.shortCount}</div></div>
+              <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">{uiText("Pending", "Pending")}</div><div className="text-xl font-semibold text-warning">{indentStatus.draft + indentStatus.pendingApproval}</div></div>
+            </div>}
+            <a href="/reports/indent-status" className="mt-3 inline-flex items-center gap-1 text-xs text-primary hover:underline">{uiText("Open full report", "Pura report kholein")} <ArrowRight className="size-3" /></a>
+          </CardContent>
+        </Card>}
+        {canReadWarehousePurchase && <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><Boxes className="size-4 text-primary" />{uiText("Warehouse / Base Kitchen Purchase Overview", "Warehouse / Base Kitchen Purchase Overview")}</CardTitle>
+            <CardDescription>{uiText("What was purchased, received, still pending, and received short at quality check — compiled across Central Warehouse + Base Kitchen.", "Kya purchase hua, receive hua, abhi bhi pending hai, aur quality check mein short aaya — Central Warehouse + Base Kitchen dono compiled.")}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {!warehousePurchase ? <p className="text-sm text-muted-foreground">{uiText("Loading…")}</p> : <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">{uiText("Purchased")}</div><div className="text-xl font-semibold">{warehousePurchase.purchasedCount}</div></div>
+              <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">{uiText("Received")}</div><div className="text-xl font-semibold text-success">{warehousePurchase.receivedCount}</div></div>
+              <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">{uiText("Pending", "Pending")}</div><div className="text-xl font-semibold text-warning">{warehousePurchase.pendingCount}</div></div>
+              <div className="rounded-lg border p-3"><div className="text-xs text-muted-foreground">{uiText("Short received", "Kam mila")}</div><div className="text-xl font-semibold text-destructive">{warehousePurchase.shortReceivedCount}</div></div>
+            </div>}
+            <a href="/reports/warehouse-purchase-status" className="mt-3 inline-flex items-center gap-1 text-xs text-primary hover:underline">{uiText("Open full report", "Pura report kholein")} <ArrowRight className="size-3" /></a>
+          </CardContent>
+        </Card>}
+      </div>}
 
       <Card className="mt-6">
         <CardHeader>
