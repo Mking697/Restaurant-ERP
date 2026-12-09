@@ -405,14 +405,14 @@ export default function WarehousePage() {
         {type === "BASE_KITCHEN" && <TabsTrigger value="production">{uiText("Catalog & Production", "Catalog aur production")}</TabsTrigger>}
         {type === "BASE_KITCHEN" && <TabsTrigger value="prepared-dispatch">{uiText("Prepared Dispatch", "Taiyar stock dispatch")}</TabsTrigger>}
         {type === "BASE_KITCHEN" && <TabsTrigger value="prepared-lots">{uiText("Prepared Lots & Expiry", "Taiyar lots aur expiry")}</TabsTrigger>}
-        <TabsTrigger value="material-requests">{uiText("Kitchen RAW Requests", "Kitchen RAW requests")}</TabsTrigger>
+        <TabsTrigger value="material-requests">{type === "BASE_KITCHEN" ? uiText("Request RAW from Central", "Central se RAW maangein") : uiText("Base Kitchen's RAW Requests", "Base Kitchen ke RAW requests")}</TabsTrigger>
       </TabsList>
       {type === "BASE_KITCHEN" && <TabsContent value="production"><BaseKitchenProductionPanel onPurchase={() => setBaseKitchenTab("purchase")} /></TabsContent>}
       {type === "BASE_KITCHEN" && <TabsContent value="prepared-dispatch"><BaseKitchenDispatchPanel /></TabsContent>}
       {type === "BASE_KITCHEN" && <TabsContent value="prepared-lots">{typeWarehouses.map(w => <PreparedBatchPanel key={w.id} location={{ warehouseId: w.id }} />)}</TabsContent>}
       <TabsContent value="material-requests"><BaseKitchenMaterialRequestsPanel mode={type} /></TabsContent>
       <TabsContent value="inventory">
-        <CentralStockPanel key={scopeKey + "-" + type} warehouses={typeWarehouses} materials={materials} label={uiText(`${label} stock-in and balances`)} onMaterialCreated={loadAll} onMaterialDeleted={loadAll} />
+        <CentralStockPanel key={scopeKey + "-" + type} warehouses={typeWarehouses} materials={materials} label={uiText(`${label} stock-in and balances`)} onMaterialCreated={loadAll} onMaterialDeleted={loadAll} onGoToItemMaster={() => { setOuterTab("central-warehouse"); setCentralTab("item-master"); }} />
       </TabsContent>
       <TabsContent value="item-master">
         {type === "BASE_KITCHEN" ? <BaseKitchenItemMasterPanel /> : <RawMaterialItemMasterPanel materials={materials} warehouses={typeWarehouses} onChanged={loadAll} />}

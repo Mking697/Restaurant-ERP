@@ -2,6 +2,7 @@
 import { useUiCopy } from "@/lib/ui-copy";
 import { rawExpiryKey, summarizeRawExpiry, type RawExpiryBatch, type RawExpirySummary } from "@/lib/raw-expiry-summary";
 import * as React from "react";
+import Link from "next/link";
 import { BatchPanel } from "./batch-panel";
 import { StockCountPanel } from "./stock-count-panel";
 import { ReorderSuggestionsPanel } from "./reorder-suggestions-panel";
@@ -151,6 +152,7 @@ export default function InventoryPage() {
         <form onSubmit={save}><fieldset disabled={busy} className="space-y-3">
           {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
           <Field label={uiText("Item name")}><Input required value={item.name} onChange={event => setItem({ ...item, name: event.target.value })} /></Field>
+          <p className="text-xs text-muted-foreground">{uiText("Type the exact existing name to reuse that item's catalog entry, or a new name to create one. For a one-time clean add (no opening stock needed yet), use", "Existing item reuse karne ke liye uska exact naam type karein, ya naya naam likh ke naya item bana lein. Bina opening stock ke sirf naya item add karna ho to use karein:")} <Link href="/warehouse" className="underline">{uiText("Warehouse > Item Master", "Warehouse > Item Master")}</Link>.</p>
           <Field label={uiText("Branch")}><Select required disabled={actor.role !== "SUPER_ADMIN"} value={actor.role === "SUPER_ADMIN" ? item.branchId : actor.branchId ?? ""} onChange={event => setItem({ ...item, branchId: event.target.value })}><option value="">{uiText("Select branch (required)")}</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.code} — {branch.name}</option>)}</Select></Field>
           <Field label={uiText("Unit")}><Select value={item.unit} onChange={event => setItem({ ...item, unit: event.target.value })}>{UNITS.map(unit => <option key={unit}>{unit}</option>)}</Select></Field>
           {([ ["qtyOnHand", "Opening quantity"], ["minStockLevel", "Minimum stock"], ["maxStockLevel", "Maximum stock (0 = no upper alert)"] ] as const).map(([key, label]) => <Field key={key} label={uiText(label)}><Input required type="number" min="0" step="0.001" value={item[key]} onChange={event => setItem({ ...item, [key]: event.target.value })} /></Field>)}

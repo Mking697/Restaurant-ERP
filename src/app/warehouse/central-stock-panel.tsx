@@ -11,7 +11,6 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PackageSearch } from "lucide-react";
-const UNITS = ["kg", "g", "ltr", "ml", "pcs", "box", "pack"];
 interface Balance { rawMaterialId: string; qtyOnHand: string; minStockLevel: string; maxStockLevel: string; }
 type BatchRow = RawExpiryBatch;
 // Nov 2026 real-use follow-up (Owner-requested "Add Item"): lets this
@@ -32,14 +31,11 @@ type BatchRow = RawExpiryBatch;
 // here too, backed by the new minStockLevel/maxStockLevel columns on
 // warehouse_stock and the same /api/inventory/batches?warehouseId= data
 // BatchPanel below already loads.
-export function CentralStockPanel({ warehouses, materials, label, onMaterialCreated, onMaterialDeleted }: { warehouses: { id: string; name: string }[]; materials: { id: string; name: string; unit: string }[]; label?: string; onMaterialCreated?: () => void; onMaterialDeleted?: () => void }) {
+export function CentralStockPanel({ warehouses, materials, label, onMaterialCreated, onMaterialDeleted, onGoToItemMaster }: { warehouses: { id: string; name: string }[]; materials: { id: string; name: string; unit: string }[]; label?: string; onMaterialCreated?: () => void; onMaterialDeleted?: () => void; onGoToItemMaster?: () => void }) {
   const uiText = useUiCopy(), actor = useCurrentUser();
   const allowed = hasCurrentModule(actor, "WAREHOUSE_TRANSFER");
   const [warehouseId, setWarehouseId] = React.useState("");
-  const [newItemMode, setNewItemMode] = React.useState(false);
   const [rawMaterialId, setRawMaterialId] = React.useState("");
-  const [newItemName, setNewItemName] = React.useState("");
-  const [newItemUnit, setNewItemUnit] = React.useState("kg");
   const [qty, setQty] = React.useState("");
   const [batchNo, setBatchNo] = React.useState("");
   const [expiryDate, setExpiryDate] = React.useState("");
@@ -81,14 +77,13 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
   }, [allowed, warehouseId, scope, refresh]);
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (!current() || busyRef.current || !warehouseId || !qty || (nonExpiring && !evidence.trim())) return;
-    if (newItemMode ? !newItemName.trim() : !rawMaterialId) return;
+    if (!current() || busyRef.current || !warehouseId || !qty || !rawMaterialId || (nonExpiring && !evidence.trim())) return;
     busyRef.current = true; setBusy(true); setError("");
     try {
-      await requestJson(url, { method: "POST", body: JSON.stringify({ ...(newItemMode ? { name: newItemName.trim(), unit: newItemUnit } : { rawMaterialId }), qty, note, ...(batchNo.trim() ? { batchNo: batchNo.trim() } : {}), ...(nonExpiring ? { nonExpiring: true, evidence: evidence.trim() } : expiryDate ? { expiryDate } : {}) }) });
+      await requestJson(url, { method: "POST", body: JSON.stringify({ rawMaterialId, qty, note, ...(batchNo.trim() ? { batchNo: batchNo.trim() } : {}), ...(nonExpiring ? { nonExpiring: true, evidence: evidence.trim() } : expiryDate ? { expiryDate } : {}) }) });
       if (!current()) return;
       const data = await requestJson<{ warehouseStock: Balance[] }>(url);
-      if (current()) { setBalances(data.warehouseStock); setLoaded(scope); setQty(""); setBatchNo(""); setExpiryDate(""); setNonExpiring(false); setEvidence(""); setNote(""); setRefresh(n => n + 1); if (newItemMode) { setNewItemMode(false); setNewItemName(""); setNewItemUnit("kg"); onMaterialCreated?.(); } }
+      if (current()) { setBalances(data.warehouseStock); setLoaded(scope); setQty(""); setBatchNo(""); setExpiryDate(""); setNonExpiring(false); setEvidence(""); setNote(""); setRefresh(n => n + 1); }
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Stock-in unconfirmed; reload and check stock before retrying."); }
     finally { if (current()) { busyRef.current = false; setBusy(false); } }
   }
@@ -130,21 +125,20 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
       {loaded === scope && !balances.length && <EmptyState icon={PackageSearch} title={uiText("No stock yet in this warehouse.")} />}
       <form onSubmit={save}><fieldset disabled={busy} className="max-w-md space-y-3 rounded-lg border p-4">
         <h3 className="text-sm font-semibold">{uiText("Receive stock (manual item receive)", "Stock receive karein (manual item receive)")}</h3>
-        {newItemMode ? <>
-          <label className="block space-y-1 text-xs font-medium"><span>{uiText("New item name")}</span><Input required aria-label="New item name" value={newItemName} onChange={e => setNewItemName(e.target.value)} /></label>
-          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Unit")}</span><Select aria-label="New item unit" value={newItemUnit} onChange={e => setNewItemUnit(e.target.value)}>{UNITS.map(u => <option key={u} value={u}>{u}</option>)}</Select></label>
-          <Button type="button" variant="outline" size="sm" onClick={() => { setNewItemMode(false); setNewItemName(""); }}>{uiText("Cancel — pick existing item instead")}</Button>
-        </> : <>
-          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Raw material")}</span><Select required aria-label="Central stock material" value={rawMaterialId} onChange={e => setRawMaterialId(e.target.value)}><option value="">{uiText("Select material")}</option>{materials.map(m => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select></label>
-          <Button type="button" variant="outline" size="sm" onClick={() => { setNewItemMode(true); setRawMaterialId(""); }}>{uiText("+ Add Item (new material)", "+ Add Item (naya material)")}</Button>
-        </>}
+        <label className="block space-y-1 text-xs font-medium"><span>{uiText("Raw material")}</span><Select required aria-label="Central stock material" value={rawMaterialId} onChange={e => setRawMaterialId(e.target.value)}><option value="">{uiText("Select material")}</option>{materials.map(m => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select></label>
+        {/* Dec 2026 (Owner-requested UI-simplification audit): raw material
+            creation used to be possible from 3 different screens (here,
+            branch Inventory's own Add-Item dialog, and Item Master). Item
+            Master is now the single place to add a brand-new material — this
+            form only lets you receive stock against an EXISTING one. */}
+        <p className="text-xs text-muted-foreground">{uiText("Item not in the list? Add it once in Item Master, then it shows up here.", "Item list mein nahi hai? Ek baar Item Master mein add karein, phir yahan bhi dikhega.")} {onGoToItemMaster && <button type="button" className="underline" onClick={onGoToItemMaster}>{uiText("Go to Item Master", "Item Master mein jayein")}</button>}</p>
         <label className="block space-y-1 text-xs font-medium"><span>{uiText("Quantity")}</span><Input required aria-label="Central stock quantity" type="number" min="0.001" step="0.001" value={qty} onChange={e => setQty(e.target.value)} /></label>
         <label className="block space-y-1 text-xs font-medium"><span>{uiText("Batch reference")}</span><Input aria-label="Central batch reference" value={batchNo} onChange={e => setBatchNo(e.target.value)} /></label>
         <label className="block space-y-1 text-xs font-medium"><span>{uiText("Expiry date")}</span><Input aria-label="Central expiry date" type="date" disabled={nonExpiring} value={expiryDate} onChange={e => setExpiryDate(e.target.value)} /></label>
         <p className="text-xs text-muted-foreground">{uiText("Unknown expiry remains HELD. Consumption / FEFO dispatch is blocked until Owner verification.")}</p>
         {actor.role === "SUPER_ADMIN" && <><label className="flex items-center gap-2 text-xs font-medium"><input type="checkbox" checked={nonExpiring} onChange={e => setNonExpiring(e.target.checked)} /> {uiText("Owner verified non-expiring")}</label><label className="block space-y-1 text-xs font-medium"><span>{uiText("Verification evidence")}</span><Input required={nonExpiring} aria-label="Central verification evidence" value={evidence} onChange={e => setEvidence(e.target.value)} /></label></>}
         <label className="block space-y-1 text-xs font-medium"><span>{uiText("Stock-in note")}</span><Input maxLength={500} value={note} onChange={e => setNote(e.target.value)} /></label>
-        <Button type="submit" disabled={busy}>{newItemMode ? uiText("Add Item & record stock-in") : uiText("Record central stock-in")}</Button>
+        <Button type="submit" disabled={busy}>{uiText("Record central stock-in")}</Button>
       </fieldset></form>
       <Dialog open={!!editTarget} onOpenChange={value => { if (!editBusy && !value) setEditTarget(null); }}><DialogContent><DialogHeader><DialogTitle>{uiText("Edit Min/Max")}</DialogTitle><DialogDescription>{uiText(`${materials.find(m => m.id === editTarget?.rawMaterialId)?.name ?? ""} — qty on hand is not editable here; that only changes via a real stock movement.`)}</DialogDescription></DialogHeader>
         <form onSubmit={saveMinMax}><fieldset disabled={editBusy} className="space-y-3">
