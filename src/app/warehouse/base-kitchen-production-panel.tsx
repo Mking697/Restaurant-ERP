@@ -177,6 +177,14 @@ export function BaseKitchenItemMasterPanel() {
   const t = useUiCopy();
   const { actor, allowed, scope } = useKitchenAccess();
   const catalog = useKitchenRead<{ items: KitchenItem[] }>("/api/base-kitchen/menu-items", scope, allowed);
+  // Dec 2026 (Owner-requested: "isme Min max or Qty in hand bhi dikho") —
+  // reuses the same stock read the Catalog & Production tab already makes
+  // (GET /api/base-kitchen/production). Only Qty on hand exists for Base
+  // Kitchen Semi-FG items today — warehouse_semi_fg_stock has no Min/Max
+  // columns (unlike raw-material warehouse_stock), so there is no Min/Max
+  // to show here yet.
+  const stock = useKitchenRead<ProductionData>("/api/base-kitchen/production", scope, allowed);
+  const stockByItem = React.useMemo(() => { const map: Record<string, string> = {}; for (const row of stock.data?.stock ?? []) map[row.baseKitchenMenuItemId] = row.qtyOnHand; return map; }, [stock.data]);
   const [deleteBusyId, setDeleteBusyId] = React.useState("");
   const [deleteError, setDeleteError] = React.useState("");
   async function deleteCatalogItem(id: string, label: string) {
@@ -236,7 +244,7 @@ export function BaseKitchenItemMasterPanel() {
     <div className="space-y-2">{catalog.data?.items.map(i => <div key={i.id} className="flex items-center justify-between gap-2 rounded border p-2 text-sm">
       {renameTargetId === i.id
         ? <Input autoFocus aria-label={t("New name", "Naya naam")} value={renameValue} onChange={e => setRenameValue(e.target.value)} onKeyDown={e => { if (e.key === "Enter") void saveRename(i.id); if (e.key === "Escape") setRenameTargetId(""); }} />
-        : <span>{i.name} ({i.outputUnit})</span>}
+        : <span>{i.name} ({i.outputUnit}) · {t("Qty on hand", "Qty on hand")}: {stockByItem[i.id] ?? "0"} {i.outputUnit}</span>}
       <div className="flex flex-wrap gap-1">
         {renameTargetId === i.id
           ? <>

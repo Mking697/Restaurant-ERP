@@ -415,7 +415,7 @@ export default function WarehousePage() {
         <CentralStockPanel key={scopeKey + "-" + type} warehouses={typeWarehouses} materials={materials} label={uiText(`${label} stock-in and balances`)} onMaterialCreated={loadAll} onMaterialDeleted={loadAll} />
       </TabsContent>
       <TabsContent value="item-master">
-        {type === "BASE_KITCHEN" ? <BaseKitchenItemMasterPanel /> : <RawMaterialItemMasterPanel materials={materials} onChanged={loadAll} />}
+        {type === "BASE_KITCHEN" ? <BaseKitchenItemMasterPanel /> : <RawMaterialItemMasterPanel materials={materials} warehouses={typeWarehouses} onChanged={loadAll} />}
       </TabsContent>
       <TabsContent value="warehouses">
         <Card className="mt-4"><CardContent className="pt-5">

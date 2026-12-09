@@ -166,9 +166,28 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
 // something a Branch Manager would never notice. Same real behavior as
 // before — in-place rename (PATCH /api/raw-materials) and FK-guarded
 // delete (DELETE /api/raw-materials/[id]) — just surfaced differently.
-export function RawMaterialItemMasterPanel({ materials, onChanged }: { materials: { id: string; name: string; unit: string }[]; onChanged?: () => void }) {
+export function RawMaterialItemMasterPanel({ materials, warehouses, onChanged }: { materials: { id: string; name: string; unit: string }[]; warehouses?: { id: string; name: string }[]; onChanged?: () => void }) {
   const uiText = useUiCopy();
   const actor = useCurrentUser();
+  // Dec 2026 (Owner-requested: "isme Min max or Qty in hand bhi dikho") —
+  // this catalog table itself has no per-warehouse quantity (raw_materials
+  // is a global name+unit table); Min/Max/Qty on hand live on warehouse_stock,
+  // the same data the Inventory tab's balances table already reads via
+  // GET /api/warehouses/[id]/stock-in. Reusing that same read here, scoped to
+  // whichever Central Warehouse(s) this tab is opened under (normally one).
+  const stockWarehouses = warehouses ?? [];
+  const [stockWarehouseId, setStockWarehouseId] = React.useState("");
+  React.useEffect(() => { if (!stockWarehouseId && stockWarehouses.length === 1) setStockWarehouseId(stockWarehouses[0].id); }, [stockWarehouseId, stockWarehouses]);
+  const [stockByMaterial, setStockByMaterial] = React.useState<Record<string, { qtyOnHand: string; minStockLevel: string; maxStockLevel: string }>>({});
+  const [stockError, setStockError] = React.useState("");
+  React.useEffect(() => {
+    let active = true; setStockByMaterial({}); setStockError("");
+    if (!stockWarehouseId) return;
+    requestJson<{ warehouseStock: { rawMaterialId: string; qtyOnHand: string; minStockLevel: string; maxStockLevel: string }[] }>(`/api/warehouses/${encodeURIComponent(stockWarehouseId)}/stock-in`)
+      .then(data => { if (!active) return; const map: Record<string, { qtyOnHand: string; minStockLevel: string; maxStockLevel: string }> = {}; for (const row of data.warehouseStock) map[row.rawMaterialId] = row; setStockByMaterial(map); })
+      .catch(err => { if (active) setStockError(err instanceof Error ? err.message : uiText("Could not load Qty/Min/Max for this warehouse.", "Is warehouse ke liye Qty/Min/Max load nahi hui.")); });
+    return () => { active = false; };
+  }, [stockWarehouseId]);
   const [deleteBusyId, setDeleteBusyId] = React.useState("");
   const [deleteError, setDeleteError] = React.useState("");
   async function deleteMaterial(materialId: string, name: string) {
@@ -231,12 +250,16 @@ export function RawMaterialItemMasterPanel({ materials, onChanged }: { materials
     {createError && <p role="alert" className="text-destructive">{uiText(createError)}</p>}
     {deleteError && <p role="alert" className="text-destructive">{uiText(deleteError)}</p>}
     {renameError && <p role="alert" className="text-destructive">{uiText(renameError)}</p>}
-    <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Unit")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
-      {materials.map(m => <TableRow key={m.id}><TableCell>
+    {stockWarehouses.length > 1 && <label className="block space-y-1 text-xs font-medium max-w-xs"><span>{uiText("Show Qty/Min/Max for warehouse")}</span><Select aria-label="Item Master stock warehouse" value={stockWarehouseId} onChange={e => setStockWarehouseId(e.target.value)}><option value="">{uiText("Select warehouse")}</option>{stockWarehouses.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</Select></label>}
+    {stockError && <p role="alert" className="text-destructive">{uiText(stockError)}</p>}
+    <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Unit")}</TableHead><TableHead>{uiText("Qty on hand")}</TableHead><TableHead>{uiText("Min / Max")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
+      {materials.map(m => { const stock = stockByMaterial[m.id]; return <TableRow key={m.id}><TableCell>
           {renameTargetId === m.id
             ? <Input autoFocus aria-label={uiText("New name")} value={renameValue} onChange={e => setRenameValue(e.target.value)} onKeyDown={e => { if (e.key === "Enter") void saveRename(m.id); if (e.key === "Escape") setRenameTargetId(""); }} />
             : m.name}
         </TableCell><TableCell>{m.unit}</TableCell>
+        <TableCell>{!stockWarehouseId ? <span className="text-muted-foreground">{uiText("Select warehouse")}</span> : stock ? `${stock.qtyOnHand} ${m.unit}` : <span className="text-muted-foreground">{uiText("No stock yet")}</span>}</TableCell>
+        <TableCell>{!stockWarehouseId ? "—" : stock ? `${stock.minStockLevel} / ${stock.maxStockLevel} ${m.unit}` : "—"}</TableCell>
         <TableCell className="flex flex-wrap gap-1">
           {renameTargetId === m.id
             ? <>
@@ -248,7 +271,7 @@ export function RawMaterialItemMasterPanel({ materials, onChanged }: { materials
                 <Button size="sm" variant="outline" disabled={deleteBusyId === m.id} onClick={() => deleteMaterial(m.id, m.name)}>{deleteBusyId === m.id ? uiText("Deleting…") : uiText("Delete item")}</Button>
               </>}
         </TableCell>
-      </TableRow>)}
+      </TableRow>; })}
     </TableBody></Table>
     {!materials.length && <EmptyState icon={PackageSearch} title={uiText("No raw materials in the catalog yet.", "Catalog mein abhi koi raw material nahi hai.")} />}
     </>}
