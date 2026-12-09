@@ -17,6 +17,7 @@ import { getGuideExample } from "@/lib/guide-examples";
 import {
   BookOpenCheck,
   ChevronRight,
+  ChevronDown,
   Info,
   Sparkles,
   Lock,
@@ -64,6 +65,27 @@ function buildIconLookup() {
 const { byRoute: ICON_BY_ROUTE, byModule: ICON_BY_MODULE } = buildIconLookup();
 function moduleIcon(m: { route: string; module: string }): LucideIcon {
   return ICON_BY_ROUTE[m.route] ?? ICON_BY_MODULE[m.module] ?? BookOpenCheck;
+}
+
+// Dec 2026 (Owner-requested): "Guide Book me har ek module ka process flow
+// chart bhi add kro" — reuses the module's already-correct, already-bilingual
+// `how` steps (no new content to write/maintain per module) and presents
+// them as a connected top-to-bottom flow chart instead of a plain bullet
+// list, so a non-technical Owner/manager can see the process at a glance.
+function ProcessFlowSteps({ steps }: { steps: string[] }) {
+  return (
+    <div>
+      {steps.map((step, i) => (
+        <React.Fragment key={i}>
+          <div className="flex items-start gap-3 rounded-lg border border-border/60 bg-muted/40 p-3">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-[11px] font-bold text-primary-foreground" aria-hidden="true">{i + 1}</span>
+            <p className="text-muted-foreground">{step}</p>
+          </div>
+          {i < steps.length - 1 && <div className="flex justify-center py-0.5" aria-hidden="true"><ChevronDown className="size-4 text-muted-foreground/60" /></div>}
+        </React.Fragment>
+      ))}
+    </div>
+  );
 }
 
 // Guide Book cards follow the SAME order as the sidebar (src/lib/nav.ts) so
@@ -196,13 +218,9 @@ export default function GuideBookPage() {
                 <p className="text-muted-foreground">{open.what}</p>
               </div>
               <div>
-                <div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-orange-500">
-                  {uiText(" Kaise use hota hai? ")}</div>
-                <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
-                  {open.how.map((h, i) => (
-                    <li key={i}>{h}</li>
-                  ))}
-                </ul>
+                <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-orange-500">
+                  {uiText(" Process Flow — Kaise use hota hai? ")}</div>
+                <ProcessFlowSteps steps={open.how} />
               </div>
               <div>
                 <div className="mb-1 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-orange-500">
