@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Plus, Check, X, Trash2, ClipboardList, Clock, CheckCircle2, PackageCheck, ArrowRight } from "lucide-react";
 import { requestJson, RequestJsonError, useCurrentUser } from "@/lib/current-user";
 import { useBranches } from "@/lib/current-branch";
+import { computeReceivePayload } from "@/lib/receive-transfer";
 import Link from "next/link";
 
 // Owner decision (Dec 2026): "Puri purchasing bhi Central Warehouse karega
@@ -173,17 +174,14 @@ export default function PurchasePage() {
   async function confirmReceive() {
     if (!receiveTarget || receiveBusy) return;
     const { transferId, lineType, allocations, qtyDispatched } = receiveTarget;
-    const lineAllocations = allocations.map((lot) => ({ allocationId: lot.id, qtyReceived: lotCounts[lot.id] ?? lot.qtyDispatched }));
-    const total = lineAllocations.length ? lineAllocations.reduce((sum, a) => sum + Math.round(Number(a.qtyReceived) * 1000), 0) / 1000 : Number(qtyReceivedSingle);
-    const invalid = !Number.isFinite(total) || total < 0 || total > Number(qtyDispatched) ||
-      lineAllocations.some((a) => !/^\d+(?:\.\d{1,3})?$/.test(a.qtyReceived) || Number(a.qtyReceived) > Number(allocations.find((l) => l.id === a.allocationId)!.qtyDispatched));
-    if (invalid) { setReceiveError(uiText("Enter valid received counts within each dispatched lot quantity.", "Har lot ki dispatch ki hui QTY ke andar valid count daalein.")); return; }
+    const result = computeReceivePayload(allocations, lotCounts, qtyReceivedSingle, qtyDispatched);
+    if (!result.ok) { setReceiveError(uiText("Enter valid received counts within each dispatched lot quantity.", "Har lot ki dispatch ki hui QTY ke andar valid count daalein.")); return; }
     setReceiveBusy(true); setReceiveError(""); setReceiveResult(null);
     try {
       const endpoint = lineType === "RAW" ? `/api/stock-transfers/${transferId}/receive` : `/api/semi-fg-transfers/${transferId}/receive`;
       const data = await requestJson<{ variance: string }>(endpoint, {
         method: "POST",
-        body: JSON.stringify({ qtyReceived: lineAllocations.length ? total.toFixed(3) : qtyReceivedSingle, ...(lineAllocations.length ? { allocations: lineAllocations } : {}) }),
+        body: JSON.stringify(result.body),
       });
       setReceiveResult({ variance: data.variance });
       notify(uiText("Received — quantity added to branch inventory.", "Receive ho gaya — QTY branch inventory mein add ho gayi."));

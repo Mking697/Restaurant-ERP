@@ -8,6 +8,7 @@ import { BaseKitchenProductionPanel, BaseKitchenItemMasterPanel } from "./base-k
 import { BaseKitchenDispatchPanel } from "./base-kitchen-dispatch-panel";
 import { BaseKitchenMaterialRequestsPanel } from "./base-kitchen-material-requests-panel";
 import { BatchPanel } from "../inventory/batch-panel";
+import { computeReceivePayload } from "@/lib/receive-transfer";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/page-header";
@@ -271,12 +272,11 @@ export default function WarehousePage() {
     if (!receiveId || !current() || receiveBusy) return;
     const transfer = transfers.find(t => t.id === receiveId);
     if (!transfer) return;
-    const allocations = (transfer.allocations ?? []).map(lot => ({ allocationId: lot.id, qtyReceived: lotCounts[lot.id] ?? lot.qtyDispatched }));
-    const total = allocations.length ? allocations.reduce((sum, a) => sum + Math.round(Number(a.qtyReceived) * 1000), 0) / 1000 : Number(qtyReceived);
-    if (!Number.isFinite(total) || total < 0 || total > Number(transfer.qtyDispatched) || allocations.some(a => !/^\d+(?:\.\d{1,3})?$/.test(a.qtyReceived) || Number(a.qtyReceived) > Number(transfer.allocations.find(l => l.id === a.allocationId)!.qtyDispatched))) { setError("Enter valid received counts within each dispatched lot quantity."); return; }
+    const result = computeReceivePayload(transfer.allocations ?? [], lotCounts, qtyReceived, transfer.qtyDispatched);
+    if (!result.ok) { setError("Enter valid received counts within each dispatched lot quantity."); return; }
     setReceiveBusy(true); setError(""); setReceiveResult(null);
     try {
-      const data = await requestJson<{ stockTransfer: TransferRow; variance: string }>(`/api/stock-transfers/${receiveId}/receive`, { method: "POST", body: JSON.stringify({ qtyReceived: allocations.length ? total.toFixed(3) : qtyReceived, ...(allocations.length ? { allocations: allocations } : {}) }) });
+      const data = await requestJson<{ stockTransfer: TransferRow; variance: string }>(`/api/stock-transfers/${receiveId}/receive`, { method: "POST", body: JSON.stringify(result.body) });
       if (!current()) return;
       setReceiveResult({ variance: data.variance });
       await loadAll();
