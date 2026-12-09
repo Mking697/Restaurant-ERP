@@ -47,6 +47,23 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
     } catch (err) { setDeleteError(err instanceof Error ? err.message : uiText("Could not delete — it is probably in use somewhere.")); }
     finally { setDeleteBusyId(""); }
   }
+  // Dec 2026 (Owner-requested): "item master me naam bhi change ho sake" —
+  // rename an existing raw material in place (same id, no delete+recreate),
+  // reusing PATCH /api/raw-materials's new optional name field.
+  const [renameTargetId, setRenameTargetId] = React.useState("");
+  const [renameValue, setRenameValue] = React.useState("");
+  const [renameBusy, setRenameBusy] = React.useState(false);
+  const [renameError, setRenameError] = React.useState("");
+  async function saveRename(materialId: string) {
+    if (renameBusy || !renameValue.trim()) return;
+    setRenameBusy(true); setRenameError("");
+    try {
+      await requestJson("/api/raw-materials", { method: "PATCH", body: JSON.stringify({ id: materialId, name: renameValue.trim() }) });
+      setRenameTargetId(""); setRenameValue("");
+      onMaterialDeleted?.();
+    } catch (err) { setRenameError(err instanceof Error ? err.message : uiText("Rename failed — the name may already be in use.")); }
+    finally { setRenameBusy(false); }
+  }
   const [warehouseId, setWarehouseId] = React.useState("");
   const [newItemMode, setNewItemMode] = React.useState(false);
   const [rawMaterialId, setRawMaterialId] = React.useState("");
@@ -142,11 +159,26 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
       </TableBody></Table>}
       {loaded === scope && !balances.length && <EmptyState icon={PackageSearch} title={uiText("No stock yet in this warehouse.")} />}
       {actor.role === "SUPER_ADMIN" && <details className="rounded-lg border p-3">
-        <summary className="cursor-pointer text-sm font-medium">{uiText("Raw material catalog (Owner) — delete an unused item", "Raw material catalog (Owner) — bekaar item delete karein")}</summary>
-        <p className="mt-2 text-xs text-muted-foreground">{uiText("Delete only works if this material is not referenced anywhere at all — any stock (even zero), recipe, purchase or transfer history blocks it.", "Delete tabhi hoga jab yeh material kahin bhi reference na ho — koi bhi stock (zero bhi), recipe, purchase ya transfer history isse block kar degi.")}</p>
+        <summary className="cursor-pointer text-sm font-medium">{uiText("Raw material catalog (Owner) — rename or delete an item", "Raw material catalog (Owner) — item rename ya delete karein")}</summary>
+        <p className="mt-2 text-xs text-muted-foreground">{uiText("Rename only changes the display name (same record everywhere). Delete only works if this material is not referenced anywhere at all — any stock (even zero), recipe, purchase or transfer history blocks it.", "Rename sirf naam badalta hai (har jagah wahi record rehta hai). Delete tabhi hoga jab yeh material kahin bhi reference na ho — koi bhi stock (zero bhi), recipe, purchase ya transfer history isse block kar degi.")}</p>
+        {renameError && <p role="alert" className="text-destructive">{uiText(renameError)}</p>}
         <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Unit")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
-          {materials.map(m => <TableRow key={m.id}><TableCell>{m.name}</TableCell><TableCell>{m.unit}</TableCell>
-            <TableCell><Button size="sm" variant="outline" disabled={deleteBusyId === m.id} onClick={() => deleteMaterial(m.id, m.name)}>{deleteBusyId === m.id ? uiText("Deleting…") : uiText("Delete item")}</Button></TableCell>
+          {materials.map(m => <TableRow key={m.id}><TableCell>
+              {renameTargetId === m.id
+                ? <Input autoFocus aria-label={uiText("New name")} value={renameValue} onChange={e => setRenameValue(e.target.value)} onKeyDown={e => { if (e.key === "Enter") void saveRename(m.id); if (e.key === "Escape") setRenameTargetId(""); }} />
+                : m.name}
+            </TableCell><TableCell>{m.unit}</TableCell>
+            <TableCell className="flex flex-wrap gap-1">
+              {renameTargetId === m.id
+                ? <>
+                    <Button size="sm" disabled={renameBusy || !renameValue.trim()} onClick={() => saveRename(m.id)}>{renameBusy ? uiText("Saving…") : uiText("Save")}</Button>
+                    <Button size="sm" variant="outline" disabled={renameBusy} onClick={() => { setRenameTargetId(""); setRenameValue(""); }}>{uiText("Cancel")}</Button>
+                  </>
+                : <>
+                    <Button size="sm" variant="outline" onClick={() => { setRenameTargetId(m.id); setRenameValue(m.name); setRenameError(""); }}>{uiText("Rename")}</Button>
+                    <Button size="sm" variant="outline" disabled={deleteBusyId === m.id} onClick={() => deleteMaterial(m.id, m.name)}>{deleteBusyId === m.id ? uiText("Deleting…") : uiText("Delete item")}</Button>
+                  </>}
+            </TableCell>
           </TableRow>)}
         </TableBody></Table>
       </details>}

@@ -21,22 +21,36 @@ export async function GET(request: Request) {
 }
 
 // PATCH /api/raw-materials — Owner-only: (re)tag a material's supply point
-// (CENTRAL Warehouse vs Base Kitchen). Owner's 8-point real-use-audit spec,
-// point #1 (Nov 2026). This is a structural/routing decision, same
-// authority level as creating a warehouse itself (assertOwner), not a
-// routine INVENTORY-module action — it changes which warehouse type future
-// indent dispatches/stock-transfers for this material must come from.
+// (CENTRAL Warehouse vs Base Kitchen), and/or rename it. Owner's 8-point
+// real-use-audit spec, point #1 (Nov 2026) covers the source-type tag; the
+// rename half (Dec 2026, Owner-requested: "item master me naam bhi change
+// ho sake") is a plain in-place catalog edit — it does NOT touch the row's
+// id, so every existing reference (recipes, stock, purchases, ledger rows,
+// historical GRNs/invoices) keeps pointing at the exact same record and
+// instantly shows the corrected name everywhere, with no data migration.
+// At least one of sourceWarehouseType/name must be supplied. The table's
+// own name UNIQUE constraint still applies — a clashing rename surfaces as
+// the existing 23505 -> 409 "Record already exists" mapping in http.ts's
+// api() wrapper, never a silent overwrite.
 export async function PATCH(request: Request) {
   return api(async () => {
     const updated = await mutate(request, async (tx, actor) => {
       assertOwner(actor);
       const input = await body(request);
       const id = string(input.id, "id");
-      const sourceWarehouseType = string(input.sourceWarehouseType, "sourceWarehouseType");
-      if (sourceWarehouseType !== "CENTRAL" && sourceWarehouseType !== "BASE_KITCHEN") throw new HttpError(400, "sourceWarehouseType must be CENTRAL or BASE_KITCHEN");
+      const hasSourceType = input.sourceWarehouseType !== undefined;
+      const hasName = input.name !== undefined;
+      if (!hasSourceType && !hasName) throw new HttpError(400, "sourceWarehouseType or name is required");
+      const patch: { sourceWarehouseType?: "CENTRAL" | "BASE_KITCHEN"; name?: string } = {};
+      if (hasSourceType) {
+        const sourceWarehouseType = string(input.sourceWarehouseType, "sourceWarehouseType");
+        if (sourceWarehouseType !== "CENTRAL" && sourceWarehouseType !== "BASE_KITCHEN") throw new HttpError(400, "sourceWarehouseType must be CENTRAL or BASE_KITCHEN");
+        patch.sourceWarehouseType = sourceWarehouseType;
+      }
+      if (hasName) patch.name = string(input.name, "name");
       const [existing] = await tx.select({ id: rawMaterials.id }).from(rawMaterials).where(eq(rawMaterials.id, id)).limit(1);
       if (!existing) throw new HttpError(404, "Raw material not found");
-      await tx.update(rawMaterials).set({ sourceWarehouseType: sourceWarehouseType as "CENTRAL" | "BASE_KITCHEN" }).where(eq(rawMaterials.id, id));
+      await tx.update(rawMaterials).set(patch).where(eq(rawMaterials.id, id));
       const [row] = await tx.select({ id: rawMaterials.id, name: rawMaterials.name, unit: rawMaterials.unit, category: rawMaterials.category, sourceWarehouseType: rawMaterials.sourceWarehouseType }).from(rawMaterials).where(eq(rawMaterials.id, id));
       return row;
     });
