@@ -178,16 +178,36 @@ export function RawMaterialItemMasterPanel({ materials, warehouses, onChanged }:
   const stockWarehouses = warehouses ?? [];
   const [stockWarehouseId, setStockWarehouseId] = React.useState("");
   React.useEffect(() => { if (!stockWarehouseId && stockWarehouses.length === 1) setStockWarehouseId(stockWarehouses[0].id); }, [stockWarehouseId, stockWarehouses]);
-  const [stockByMaterial, setStockByMaterial] = React.useState<Record<string, { qtyOnHand: string; minStockLevel: string; maxStockLevel: string }>>({});
+  const [stockByMaterial, setStockByMaterial] = React.useState<Record<string, { rawMaterialId: string; qtyOnHand: string; minStockLevel: string; maxStockLevel: string }>>({});
   const [stockError, setStockError] = React.useState("");
+  const [stockRefresh, setStockRefresh] = React.useState(0);
   React.useEffect(() => {
     let active = true; setStockByMaterial({}); setStockError("");
     if (!stockWarehouseId) return;
     requestJson<{ warehouseStock: { rawMaterialId: string; qtyOnHand: string; minStockLevel: string; maxStockLevel: string }[] }>(`/api/warehouses/${encodeURIComponent(stockWarehouseId)}/stock-in`)
-      .then(data => { if (!active) return; const map: Record<string, { qtyOnHand: string; minStockLevel: string; maxStockLevel: string }> = {}; for (const row of data.warehouseStock) map[row.rawMaterialId] = row; setStockByMaterial(map); })
+      .then(data => { if (!active) return; const map: Record<string, { rawMaterialId: string; qtyOnHand: string; minStockLevel: string; maxStockLevel: string }> = {}; for (const row of data.warehouseStock) map[row.rawMaterialId] = row; setStockByMaterial(map); })
       .catch(err => { if (active) setStockError(err instanceof Error ? err.message : uiText("Could not load Qty/Min/Max for this warehouse.", "Is warehouse ke liye Qty/Min/Max load nahi hui.")); });
     return () => { active = false; };
-  }, [stockWarehouseId]);
+  }, [stockWarehouseId, stockRefresh]);
+  // Dec 2026 (Owner-requested: "Item Master me hi Min/Max edit ka option
+  // rahna chahiye" — don't make them switch to the Inventory tab). Same
+  // PATCH /api/warehouses/[id]/stock-in the Inventory tab's own "Edit
+  // Min/Max" dialog already calls; only enabled once a stock warehouse is
+  // selected above (Min/Max is per-warehouse, this catalog row is not).
+  const [editTarget, setEditTarget] = React.useState<{ rawMaterialId: string; minStockLevel: string; maxStockLevel: string } | null>(null);
+  const [editMin, setEditMin] = React.useState("0");
+  const [editMax, setEditMax] = React.useState("0");
+  const [editBusy, setEditBusy] = React.useState(false);
+  const [editError, setEditError] = React.useState("");
+  async function saveMinMax(e: React.FormEvent) {
+    e.preventDefault(); if (editBusy || !editTarget || !stockWarehouseId) return;
+    setEditBusy(true); setEditError("");
+    try {
+      await requestJson(`/api/warehouses/${encodeURIComponent(stockWarehouseId)}/stock-in`, { method: "PATCH", body: JSON.stringify({ rawMaterialId: editTarget.rawMaterialId, minStockLevel: editMin, maxStockLevel: editMax }) });
+      setEditTarget(null); setStockRefresh(n => n + 1);
+    } catch (err) { setEditError(err instanceof Error ? err.message : uiText("Save failed")); }
+    finally { setEditBusy(false); }
+  }
   const [deleteBusyId, setDeleteBusyId] = React.useState("");
   const [deleteError, setDeleteError] = React.useState("");
   async function deleteMaterial(materialId: string, name: string) {
@@ -261,6 +281,7 @@ export function RawMaterialItemMasterPanel({ materials, warehouses, onChanged }:
         <TableCell>{!stockWarehouseId ? <span className="text-muted-foreground">{uiText("Select warehouse")}</span> : stock ? `${stock.qtyOnHand} ${m.unit}` : <span className="text-muted-foreground">{uiText("No stock yet")}</span>}</TableCell>
         <TableCell>{!stockWarehouseId ? "—" : stock ? `${stock.minStockLevel} / ${stock.maxStockLevel} ${m.unit}` : "—"}</TableCell>
         <TableCell className="flex flex-wrap gap-1">
+          {stockWarehouseId && <Button size="sm" variant="outline" onClick={() => { setEditTarget({ rawMaterialId: m.id, minStockLevel: stock?.minStockLevel ?? "0", maxStockLevel: stock?.maxStockLevel ?? "0" }); setEditMin(stock?.minStockLevel ?? "0"); setEditMax(stock?.maxStockLevel ?? "0"); setEditError(""); }}>{uiText("Edit Min/Max")}</Button>}
           {renameTargetId === m.id
             ? <>
                 <Button size="sm" disabled={renameBusy || !renameValue.trim()} onClick={() => saveRename(m.id)}>{renameBusy ? uiText("Saving…") : uiText("Save")}</Button>
@@ -274,6 +295,14 @@ export function RawMaterialItemMasterPanel({ materials, warehouses, onChanged }:
       </TableRow>; })}
     </TableBody></Table>
     {!materials.length && <EmptyState icon={PackageSearch} title={uiText("No raw materials in the catalog yet.", "Catalog mein abhi koi raw material nahi hai.")} />}
+    <Dialog open={!!editTarget} onOpenChange={value => { if (!editBusy && !value) setEditTarget(null); }}><DialogContent><DialogHeader><DialogTitle>{uiText("Edit Min/Max")}</DialogTitle><DialogDescription>{uiText(`${materials.find(x => x.id === editTarget?.rawMaterialId)?.name ?? ""} — qty on hand is not editable here; that only changes via a real stock movement.`)}</DialogDescription></DialogHeader>
+      <form onSubmit={saveMinMax}><fieldset disabled={editBusy} className="space-y-3">
+        {editError && <p role="alert" className="text-destructive">{uiText(editError)}</p>}
+        <label className="block space-y-1 text-xs font-medium"><span>{uiText("Minimum stock")}</span><Input required type="number" min="0" step="0.001" value={editMin} onChange={e => setEditMin(e.target.value)} /></label>
+        <label className="block space-y-1 text-xs font-medium"><span>{uiText("Maximum stock (0 = no upper alert)")}</span><Input required type="number" min="0" step="0.001" value={editMax} onChange={e => setEditMax(e.target.value)} /></label>
+        <DialogFooter><Button type="button" variant="outline" onClick={() => setEditTarget(null)}>{uiText("Cancel")}</Button><Button type="submit">{editBusy ? uiText("Saving…") : uiText("Save")}</Button></DialogFooter>
+      </fieldset></form>
+    </DialogContent></Dialog>
     </>}
   </section>;
 }
