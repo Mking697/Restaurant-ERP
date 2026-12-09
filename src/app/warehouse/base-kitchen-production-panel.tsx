@@ -125,7 +125,6 @@ export function BaseKitchenProductionPanel({ onPurchase }: { onPurchase: () => v
 }
 function KitchenProductionWorkspace({ scope, onPurchase }: { scope: string; onPurchase: () => void }) {
   const t = useUiCopy();
-  const actor = useCurrentUser();
   const catalog = useKitchenRead<{ items: KitchenItem[] }>("/api/base-kitchen/menu-items", scope);
   const materials = useKitchenRead<{ rawMaterials: KitchenMaterial[] }>("/api/raw-materials", scope);
   const history = useKitchenRead<ProductionData>("/api/base-kitchen/production", scope);
@@ -142,37 +141,6 @@ function KitchenProductionWorkspace({ scope, onPurchase }: { scope: string; onPu
   const produce = useKitchenMutation(scope, "production", "/api/base-kitchen/production", true);
   const request = useKitchenMutation(scope, "shortage-request", "/api/base-kitchen/material-requests", false);
   const [validation, setValidation] = React.useState("");
-  // Dec 2026 (Owner-requested): "isme se kuchh delete karna ho to uska bhi
-  // option hona chahiye" -- same shape as the raw material catalog's own
-  // Owner-only delete section (central-stock-panel.tsx): relies on the
-  // database's own FK constraints (no cascade) to fail closed with a clean
-  // 409 if the item is still referenced by a recipe, prepared stock or
-  // production history, rather than risking a silent orphaned reference.
-  const [deleteBusyId, setDeleteBusyId] = React.useState("");
-  const [deleteError, setDeleteError] = React.useState("");
-  async function deleteCatalogItem(id: string, label: string) {
-    if (deleteBusyId) return;
-    if (!window.confirm(t(`Delete "${label}" from the Base Kitchen catalog? This only works if it is not used anywhere (recipes, prepared stock, production history...).`, `"${label}" ko Base Kitchen catalog se delete karein? Yeh tabhi hoga jab woh kahin use na ho raha ho (recipe, prepared stock, production history...).`))) return;
-    setDeleteBusyId(id); setDeleteError("");
-    try { await requestJson(`/api/base-kitchen/menu-items/${encodeURIComponent(id)}`, { method: "DELETE" }); if (itemId === id) setItemId(""); await catalog.reload(); }
-    catch (err) { setDeleteError(err instanceof Error ? err.message : t("Could not delete — it is probably in use somewhere.")); }
-    finally { setDeleteBusyId(""); }
-  }
-  // Dec 2026 (Owner-requested): "item master me naam bhi change ho sake",
-  // same ask extended to the Base Kitchen Semi-FG catalog. In-place rename
-  // via the new PATCH /api/base-kitchen/menu-items/[id] — id unchanged, so
-  // recipes/prepared-stock/history keep pointing at the same record.
-  const [renameTargetId, setRenameTargetId] = React.useState("");
-  const [renameValue, setRenameValue] = React.useState("");
-  const [renameBusy, setRenameBusy] = React.useState(false);
-  const [renameError, setRenameError] = React.useState("");
-  async function saveRename(id: string) {
-    if (renameBusy || !renameValue.trim()) return;
-    setRenameBusy(true); setRenameError("");
-    try { await requestJson(`/api/base-kitchen/menu-items/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ name: renameValue.trim() }) }); setRenameTargetId(""); setRenameValue(""); await catalog.reload(); }
-    catch (err) { setRenameError(err instanceof Error ? err.message : t("Rename failed — the name may already be in use.")); }
-    finally { setRenameBusy(false); }
-  }
   React.useEffect(() => { if (recipe.data) { setLines(recipe.data.recipe.map(row => ({ rawMaterialId: row.rawMaterialId, qtyPerUnit: row.qtyPerUnit }))); setRecipeScope(itemId); } }, [recipe.data, itemId]);
   const item = catalog.data?.items.find(row => row.id === itemId);
   const previewCurrent = preview.data && preview.data.baseKitchenMenuItemId === itemId && Number(preview.data.quantity) === Number(quantity) ? preview.data : null;
@@ -187,33 +155,73 @@ function KitchenProductionWorkspace({ scope, onPurchase }: { scope: string; onPu
     <p className="text-sm text-muted-foreground">{t("Independent RAW-only BOM. Only this kitchen's verified, unexpired lots are usable. Preview reserves nothing; manufacture revalidates stock.", "Apni RAW-only BOM. Sirf is kitchen ke verified, unexpired lots usable hain. Preview reservation nahi karta; production stock dobara check karti hai.")}</p>
     {[catalog.error, materials.error, history.error, recipe.error, preview.error, validation].filter(Boolean).map((err, i) => <p key={i} role="alert" className="text-destructive">{err}</p>)}
     <form onSubmit={async e => { e.preventDefault(); await create.run({ name, outputUnit: unit }, catalog.reload); }}><fieldset disabled={create.blocked} className="flex flex-wrap items-end gap-2"><label>{t("New item name", "Naye item ka naam")}<Input required maxLength={200} value={name} onChange={e => setName(e.target.value)} /></label><label>{t("Output unit", "Output unit")}<Select value={unit} onChange={e => setUnit(e.target.value)}>{["kg", "g", "ltr", "ml", "pcs", "box", "pack"].map(u => <option key={u}>{u}</option>)}</Select></label><Button>{t("Create catalog item", "Catalog item banayein")}</Button></fieldset></form><KitchenWriteStatus action={create} />
-    {actor.role === "SUPER_ADMIN" && <details className="rounded-lg border p-3">
-      <summary className="cursor-pointer text-sm font-medium">{t("Base Kitchen catalog (Owner) — rename or delete an item", "Base Kitchen catalog (Owner) — item rename ya delete karein")}</summary>
-      <p className="mt-2 text-xs text-muted-foreground">{t("Rename only changes the display name (same record everywhere). Delete only works if this item is not referenced anywhere at all — any recipe, prepared stock (even zero) or production history blocks it.", "Rename sirf naam badalta hai (har jagah wahi record rehta hai). Delete tabhi hoga jab yeh item kahin bhi reference na ho — koi bhi recipe, prepared stock (zero bhi) ya production history isse block kar degi.")}</p>
-      {deleteError && <p role="alert" className="text-destructive">{deleteError}</p>}
-      {renameError && <p role="alert" className="text-destructive">{renameError}</p>}
-      <div className="mt-2 space-y-2">{catalog.data?.items.map(i => <div key={i.id} className="flex items-center justify-between gap-2 rounded border p-2 text-sm">
-        {renameTargetId === i.id
-          ? <Input autoFocus aria-label={t("New name", "Naya naam")} value={renameValue} onChange={e => setRenameValue(e.target.value)} onKeyDown={e => { if (e.key === "Enter") void saveRename(i.id); if (e.key === "Escape") setRenameTargetId(""); }} />
-          : <span>{i.name} ({i.outputUnit})</span>}
-        <div className="flex flex-wrap gap-1">
-          {renameTargetId === i.id
-            ? <>
-                <Button size="sm" disabled={renameBusy || !renameValue.trim()} onClick={() => saveRename(i.id)}>{renameBusy ? t("Saving…", "Save ho raha hai…") : t("Save", "Save")}</Button>
-                <Button size="sm" variant="outline" disabled={renameBusy} onClick={() => { setRenameTargetId(""); setRenameValue(""); }}>{t("Cancel", "Cancel")}</Button>
-              </>
-            : <>
-                <Button size="sm" variant="outline" onClick={() => { setRenameTargetId(i.id); setRenameValue(i.name); setRenameError(""); }}>{t("Rename", "Rename")}</Button>
-                <Button size="sm" variant="outline" disabled={deleteBusyId === i.id} onClick={() => deleteCatalogItem(i.id, i.name)}>{deleteBusyId === i.id ? t("Deleting…") : t("Delete item")}</Button>
-              </>}
-        </div>
-      </div>)}</div>
-    </details>}
     <label className="block">{t("Base Kitchen item", "Base Kitchen item chunein")}<Select value={itemId} disabled={editLocked} onChange={e => { setItemId(e.target.value); setRecipeScope(""); setLines([]); setPreviewQuery(""); }}><option value="">{t("Select", "Chunein")}</option>{catalog.data?.items.map(i => <option key={i.id} value={i.id}>{i.name} ({i.outputUnit})</option>)}</Select></label>
     {itemId && <form onSubmit={async e => { e.preventDefault(); if (!lines.length || lines.some(l => !l.rawMaterialId || !kitchenQuantity(l.qtyPerUnit)) || new Set(lines.map(l => l.rawMaterialId)).size !== lines.length) { setValidation(t("Use unique RAW ingredients with positive quantities.", "Alag RAW ingredients aur positive quantities daalein.")); return; } await saveRecipe.run({ baseKitchenMenuItemId: itemId, lines }, async () => { setPreviewQuery(""); return recipe.reload(); }); }}><fieldset disabled={saveRecipe.blocked || editLocked || recipeScope !== itemId} className="space-y-2"><h4>{t("RAW ingredients per 1 output unit", "Har 1 output unit ke RAW ingredients")}</h4>{lines.map((line, index) => <div key={index} className="flex flex-wrap gap-2"><Select aria-label={t("RAW ingredient", "RAW ingredient")} required value={line.rawMaterialId} onChange={e => setLines(rows => rows.map((r, i) => i === index ? { ...r, rawMaterialId: e.target.value } : r))}><option value="">{t("Select RAW", "RAW chunein")}</option>{materials.data?.rawMaterials.map(m => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select><Input aria-label={t("Quantity per output unit", "Har output unit ki quantity")} type="number" min="0.001" step="0.001" required value={line.qtyPerUnit} onChange={e => setLines(rows => rows.map((r, i) => i === index ? { ...r, qtyPerUnit: e.target.value } : r))} /><Button type="button" variant="outline" onClick={() => setLines(rows => rows.filter((_, i) => i !== index))}>{t("Remove", "Hataayein")}</Button></div>)}<div className="flex gap-2"><Button type="button" variant="outline" disabled={lines.length >= 50} onClick={() => setLines(rows => [...rows, { rawMaterialId: "", qtyPerUnit: "1" }])}>{t("Add RAW ingredient", "RAW ingredient jodein")}</Button><Button disabled={!lines.length}>{t("Save RAW recipe", "RAW recipe save karein")}</Button></div></fieldset></form>}<KitchenWriteStatus action={saveRecipe} />
     <form onSubmit={submitProduction} className="space-y-3"><fieldset disabled={editLocked} className="flex flex-wrap items-end gap-2"><label>{t("Output quantity", "Taiyar quantity")}<Input required type="number" min="0.001" max="999999.999" step="0.001" value={quantity} onChange={e => { setQuantity(e.target.value); setPreviewQuery(""); }} /></label><label>{t("Actual batch reference", "Asli batch reference")}<Input required maxLength={100} value={batchNo} onChange={e => setBatchNo(e.target.value)} /></label><label>{t("Actual expiry date", "Asli expiry date")}<Input type="date" required value={expiryDate} onChange={e => setExpiryDate(e.target.value)} /></label><Button type="button" variant="outline" disabled={!itemId || !kitchenQuantity(quantity)} onClick={() => { const q = `/api/base-kitchen/production/preview?${new URLSearchParams({ baseKitchenMenuItemId: itemId, quantity })}`; if (q === previewQuery) void preview.reload(); else setPreviewQuery(q); }}>{t("Preview usable RAW & shortages", "Usable RAW aur kami dekhein")}</Button></fieldset><Button disabled={produce.busy || !produce.ready || (!produce.pending && !previewCurrent?.canProduce)}>{produce.pending ? t("Retry exact production", "Wahi production retry karein") : t("Record production", "Production record karein")}</Button></form><KitchenWriteStatus action={produce} />
     {previewCurrent && <div className="space-y-2"><h4>{t("Own RAW availability", "Apna RAW stock")}</h4>{previewCurrent.materials.map(m => <div key={m.rawMaterialId} className="rounded border p-3 text-sm"><p>{m.name} ({m.unit}) · {m.sourceWarehouseType}</p><p>{t("Required / on hand / usable / shortage", "Zaroori / maujood / usable / kami")}: {m.requiredQty} / {m.onHandQty} / {m.usableQty} / {m.shortageQty}</p>{Number(m.shortageQty) > 0 && m.recommendation === "CENTRAL_REQUEST" && m.sourceWarehouseType === "CENTRAL" && <Button type="button" disabled={request.blocked} onClick={() => request.run({ rawMaterialId: m.rawMaterialId, qty: m.shortageQty, reasonNote: `Base Kitchen production shortage: ${item?.name ?? itemId}` })}>{t("Request this shortage from Central", "Yeh kami Central se maangein")}</Button>}{Number(m.shortageQty) > 0 && m.recommendation === "PURCHASE" && m.sourceWarehouseType === "BASE_KITCHEN" && <Button type="button" variant="outline" onClick={onPurchase}>{t("Open Base Kitchen Purchase (choose vendor & rate)", "Base Kitchen Purchase kholein (vendor aur rate chunein)")}</Button>}{Number(m.shortageQty) > 0 && !["CENTRAL_REQUEST", "PURCHASE"].includes(m.recommendation ?? "") && <p>{t("Unknown source: Owner must resolve this; no automatic procurement.", "Source unknown hai: Owner resolve karein; automatic procurement nahi hogi.")}</p>}</div>)}</div>}<KitchenWriteStatus action={request} />
     <Button type="button" variant="outline" disabled={produce.busy} onClick={history.reload}>{t("Reload prepared stock & history", "Taiyar stock aur history reload karein")}</Button>
     <div className="grid gap-4 lg:grid-cols-2"><div><h4 className="font-medium">{t("Stored prepared stock", "Saved taiyar stock")}</h4>{history.data?.stock.map(s => <p key={s.baseKitchenMenuItemId}>{s.name}: {s.qtyOnHand} {s.unit}</p>)}<p className="text-xs text-muted-foreground">{t("Aggregate balances may include unusable legacy stock. Unbatched stock needs Owner evidence-based reconciliation; no invented lot or expiry.", "Aggregate mein unusable purana stock ho sakta hai. Unbatched stock ko Owner evidence se reconcile karein; lot ya expiry invent na karein.")}</p></div><div><h4 className="font-medium">{t("Saved production history", "Saved production history")}</h4><div className="max-h-72 space-y-2 overflow-auto">{history.data?.productions.map(p => <p key={p.id} className="rounded border p-2 text-xs">{p.snapshot?.name ?? catalog.data?.items.find(i => i.id === p.baseKitchenMenuItemId)?.name ?? p.baseKitchenMenuItemId}: {p.quantity} {p.snapshot?.unit} · {p.snapshot?.request?.batchNo ?? p.batchNo ?? t("Legacy: no batch evidence", "Purana: batch evidence nahi")} · {p.snapshot?.request?.expiryDate ?? p.expiryDate ?? "—"} · {p.createdAt}</p>)}</div></div></div>
+  </section>;
+}
+
+// Dec 2026 (Owner-requested): "isko item Master ke naam se alag tab pr
+// dikhao Inventory me hi ... same Base kitchen me bhi kr dena" — the
+// Owner-only rename/delete section for the Base Kitchen Semi-FG catalog
+// used to be a collapsed <details> buried inside "Catalog & Production";
+// moved out into its own standalone "Item Master" tab (wired in
+// warehouse/page-content.tsx), mirroring RawMaterialItemMasterPanel in
+// central-stock-panel.tsx. Same real behavior — in-place rename (PATCH
+// /api/base-kitchen/menu-items/[id]) and FK-guarded delete (DELETE on the
+// same route) — just a first-class destination instead of a hidden detail.
+export function BaseKitchenItemMasterPanel() {
+  const t = useUiCopy();
+  const { actor, allowed, scope } = useKitchenAccess();
+  const catalog = useKitchenRead<{ items: KitchenItem[] }>("/api/base-kitchen/menu-items", scope, allowed);
+  const [deleteBusyId, setDeleteBusyId] = React.useState("");
+  const [deleteError, setDeleteError] = React.useState("");
+  async function deleteCatalogItem(id: string, label: string) {
+    if (deleteBusyId) return;
+    if (!window.confirm(t(`Delete "${label}" from the Base Kitchen catalog? This only works if it is not used anywhere (recipes, prepared stock, production history...).`, `"${label}" ko Base Kitchen catalog se delete karein? Yeh tabhi hoga jab woh kahin use na ho raha ho (recipe, prepared stock, production history...).`))) return;
+    setDeleteBusyId(id); setDeleteError("");
+    try { await requestJson(`/api/base-kitchen/menu-items/${encodeURIComponent(id)}`, { method: "DELETE" }); await catalog.reload(); }
+    catch (err) { setDeleteError(err instanceof Error ? err.message : t("Could not delete — it is probably in use somewhere.")); }
+    finally { setDeleteBusyId(""); }
+  }
+  const [renameTargetId, setRenameTargetId] = React.useState("");
+  const [renameValue, setRenameValue] = React.useState("");
+  const [renameBusy, setRenameBusy] = React.useState(false);
+  const [renameError, setRenameError] = React.useState("");
+  async function saveRename(id: string) {
+    if (renameBusy || !renameValue.trim()) return;
+    setRenameBusy(true); setRenameError("");
+    try { await requestJson(`/api/base-kitchen/menu-items/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ name: renameValue.trim() }) }); setRenameTargetId(""); setRenameValue(""); await catalog.reload(); }
+    catch (err) { setRenameError(err instanceof Error ? err.message : t("Rename failed — the name may already be in use.")); }
+    finally { setRenameBusy(false); }
+  }
+  if (!allowed) return null;
+  if (actor.role !== "SUPER_ADMIN") return <p role="alert">{t("Owner access required.", "Owner access chahiye.")}</p>;
+  return <section className="space-y-3 rounded-xl border bg-card p-4">
+    <h3 className="font-semibold">{t("Item Master — Base Kitchen catalog (Owner)", "Item Master — Base Kitchen catalog (Owner)")}</h3>
+    <p className="text-xs text-muted-foreground">{t("Rename only changes the display name (same record everywhere). Delete only works if this item is not referenced anywhere at all — any recipe, prepared stock (even zero) or production history blocks it.", "Rename sirf naam badalta hai (har jagah wahi record rehta hai). Delete tabhi hoga jab yeh item kahin bhi reference na ho — koi bhi recipe, prepared stock (zero bhi) ya production history isse block kar degi.")}</p>
+    {catalog.error && <p role="alert" className="text-destructive">{catalog.error}</p>}
+    {deleteError && <p role="alert" className="text-destructive">{deleteError}</p>}
+    {renameError && <p role="alert" className="text-destructive">{renameError}</p>}
+    <div className="space-y-2">{catalog.data?.items.map(i => <div key={i.id} className="flex items-center justify-between gap-2 rounded border p-2 text-sm">
+      {renameTargetId === i.id
+        ? <Input autoFocus aria-label={t("New name", "Naya naam")} value={renameValue} onChange={e => setRenameValue(e.target.value)} onKeyDown={e => { if (e.key === "Enter") void saveRename(i.id); if (e.key === "Escape") setRenameTargetId(""); }} />
+        : <span>{i.name} ({i.outputUnit})</span>}
+      <div className="flex flex-wrap gap-1">
+        {renameTargetId === i.id
+          ? <>
+              <Button size="sm" disabled={renameBusy || !renameValue.trim()} onClick={() => saveRename(i.id)}>{renameBusy ? t("Saving…", "Save ho raha hai…") : t("Save", "Save")}</Button>
+              <Button size="sm" variant="outline" disabled={renameBusy} onClick={() => { setRenameTargetId(""); setRenameValue(""); }}>{t("Cancel", "Cancel")}</Button>
+            </>
+          : <>
+              <Button size="sm" variant="outline" onClick={() => { setRenameTargetId(i.id); setRenameValue(i.name); setRenameError(""); }}>{t("Rename", "Rename")}</Button>
+              <Button size="sm" variant="outline" disabled={deleteBusyId === i.id} onClick={() => deleteCatalogItem(i.id, i.name)}>{deleteBusyId === i.id ? t("Deleting…") : t("Delete item")}</Button>
+            </>}
+      </div>
+    </div>)}</div>
+    {!catalog.data?.items.length && !catalog.loading && <p className="text-sm text-muted-foreground">{t("No Base Kitchen catalog items yet.", "Abhi tak koi Base Kitchen catalog item nahi hai.")}</p>}
   </section>;
 }

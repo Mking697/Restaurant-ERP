@@ -1,10 +1,10 @@
 "use client";
 import { useUiCopy } from "@/lib/ui-copy";
 import * as React from "react";
-import { CentralStockPanel } from "./central-stock-panel";
+import { CentralStockPanel, RawMaterialItemMasterPanel } from "./central-stock-panel";
 import { CentralPurchasePanel } from "./central-purchase-panel";
 import { PreparedBatchPanel } from "./prepared-batch-panel";
-import { BaseKitchenProductionPanel } from "./base-kitchen-production-panel";
+import { BaseKitchenProductionPanel, BaseKitchenItemMasterPanel } from "./base-kitchen-production-panel";
 import { BaseKitchenDispatchPanel } from "./base-kitchen-dispatch-panel";
 import { BaseKitchenMaterialRequestsPanel } from "./base-kitchen-material-requests-panel";
 import { BatchPanel } from "../inventory/batch-panel";
@@ -396,6 +396,7 @@ export default function WarehousePage() {
     return <Tabs defaultValue="inventory" value={type === "BASE_KITCHEN" ? baseKitchenTab : centralTab} onValueChange={type === "BASE_KITCHEN" ? setBaseKitchenTab : setCentralTab}>
       <TabsList className="h-auto flex-wrap">
         <TabsTrigger value="inventory">{uiText("Inventory")}</TabsTrigger>
+        <TabsTrigger value="item-master">{uiText("Item Master")}</TabsTrigger>
         <TabsTrigger value="warehouses">{uiText("Warehouses")}</TabsTrigger>
         <TabsTrigger value="expiry">{uiText("Expiry & Batches", "Expiry aur Batches")}</TabsTrigger>
         <TabsTrigger value="transfer">{uiText("Stock Transfer")}</TabsTrigger>
@@ -412,6 +413,9 @@ export default function WarehousePage() {
       <TabsContent value="material-requests"><BaseKitchenMaterialRequestsPanel mode={type} /></TabsContent>
       <TabsContent value="inventory">
         <CentralStockPanel key={scopeKey + "-" + type} warehouses={typeWarehouses} materials={materials} label={uiText(`${label} stock-in and balances`)} onMaterialCreated={loadAll} onMaterialDeleted={loadAll} />
+      </TabsContent>
+      <TabsContent value="item-master">
+        {type === "BASE_KITCHEN" ? <BaseKitchenItemMasterPanel /> : <RawMaterialItemMasterPanel materials={materials} onChanged={loadAll} />}
       </TabsContent>
       <TabsContent value="warehouses">
         <Card className="mt-4"><CardContent className="pt-5">
