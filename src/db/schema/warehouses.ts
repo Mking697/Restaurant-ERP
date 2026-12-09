@@ -38,6 +38,13 @@ export const warehouses = pgTable(
     // is not owned by any single branch).
     branchId: text("branch_id").references(() => branches.id),
     name: text("name").notNull(),
+    // Dec 2026 (Owner-requested purchase-flow spec: "In the PO, should
+    // reflect the detailed address of the specified location for the
+    // vendor to understand"). Only meaningful for CENTRAL/BASE_KITCHEN rows
+    // (a BRANCH warehouse already has a real address on its own `branches`
+    // row — see platform.ts — so this stays blank there by convention,
+    // never a second source of truth for a branch's address).
+    address: text("address").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("warehouses_branch_id_idx").on(table.branchId)]

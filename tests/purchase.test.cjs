@@ -116,7 +116,7 @@ test('bill URL is optional text/URL only, never a fabricated upload path', () =>
   assert.throws(() => p.billUrl(123), e => e.status === 400);
 });
 
-test('generated PO numbers are a single global sequential series ("PO-0001", "PO-0002"...)', async () => {
+test('generated PO numbers are a never-resetting global sequence with a YYMMDD date prefix', async () => {
   const p = require('../src/lib/server/purchase.ts');
   // Minimal fake tx mirroring the real atomic INSERT...ON CONFLICT...RETURNING
   // counter (see display-sequences.ts) well enough to prove sequencing.
@@ -124,8 +124,9 @@ test('generated PO numbers are a single global sequential series ("PO-0001", "PO
   const tx = { execute: async () => { const next = (counters.get('GLOBAL:PO') ?? 0) + 1; counters.set('GLOBAL:PO', next); return { rows: [{ last_value: next }] }; } };
   const a = await p.generatePoNumber(tx), b = await p.generatePoNumber(tx);
   assert.notEqual(a, b);
-  assert.equal(a, 'PO-0001');
-  assert.equal(b, 'PO-0002');
+  assert.match(a, /^\d{6}-0001$/);
+  assert.match(b, /^\d{6}-0002$/);
+  assert.equal(a.slice(0, 6), b.slice(0, 6)); // same business day -> same date prefix, counter keeps climbing
 });
 
 test('status filters reject values outside the real enum', () => {

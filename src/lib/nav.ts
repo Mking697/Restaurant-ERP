@@ -8,7 +8,7 @@ export const NAV_ITEMS = [
   { href: "/inventory", label: "Inventory", icon: "Boxes", module: "INVENTORY" },
   { href: "/warehouse", label: "Warehouse & Transfers", icon: "WarehouseIcon", module: "WAREHOUSE_TRANSFER" },
   { href: "/item-master", label: "All Items (Item Master)", icon: "Boxes", module: "WAREHOUSE_TRANSFER" },
-  { href: "/purchase", label: "Purchase & GRN", icon: "ShoppingCart", module: "PURCHASE_ORDER" },
+  { href: "/purchase", label: "Indent", icon: "ShoppingCart", module: "PURCHASE_ORDER" },
   { href: "/pos", label: "POS / Cashier", icon: "CreditCard", module: "POS_CASHIER" },
   { href: "/customers", label: "Customers & Rewards", icon: "Gift", module: "POS_CASHIER" },
   { href: "/kitchen", label: "Kitchen / Bar Queue", icon: "ChefHat", module: "POS_KITCHEN" },

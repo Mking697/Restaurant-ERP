@@ -87,7 +87,23 @@ export const centralPurchaseOrderLines = pgTable(
     poId: text("po_id").notNull().references(() => centralPurchaseOrders.id),
     rawMaterialId: text("raw_material_id").notNull().references(() => rawMaterials.id),
     qty: numeric("qty", { precision: 12, scale: 3 }).notNull(),
-    rate: numeric("rate", { precision: 10, scale: 2 }).notNull(), // locked vendor rate at PO time
+    rate: numeric("rate", { precision: 10, scale: 2 }).notNull(), // locked vendor rate at PO time, EXCLUDING VAT
+    // Dec 2026 (Owner-requested purchase-flow spec addition): VAT is a
+    // PER-LINE percentage (Tanzania TRA is flat 18%, but the spec explicitly
+    // asks for an Owner-editable 18%/0% choice per line, e.g. a
+    // zero-rated/exempt item) — defaults to 18 so every existing caller/test
+    // that only ever sent rawMaterialId/qty/rate keeps working unchanged.
+    // Purely a PO-document display/reference figure: the real amount paid is
+    // still whatever the vendor's actual invoice says (see
+    // centralVendorInvoices.amount) — this never feeds the 3-way match math.
+    vatPercent: numeric("vat_percent", { precision: 5, scale: 2 }).notNull().default("18"),
+    // Optional PO-stage placeholder (spec: "Auto date in yymmdd format,
+    // editable ... Option to leave it blank") — the real, binding batch
+    // number is still only captured at GRN time (centralGrnLines has no
+    // batch column itself; see creditLocatedBatch in central-purchase.ts).
+    // This is purely informational, shown on the PO document so the vendor
+    // knows what batch label to expect, never read by any stock logic.
+    batchNoHint: text("batch_no_hint").notNull().default(""),
   },
   (table) => [index("central_purchase_order_lines_po_id_idx").on(table.poId)]
 );

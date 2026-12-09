@@ -8,6 +8,7 @@ import { HttpError } from "./permissions";
 import type { Executor } from "./auth";
 import { decimal, quantity } from "./production-quantity";
 import { nextDisplayNumber } from "./display-sequences";
+import { businessDateString } from "./business-calendar";
 
 // Pure, side-effect-free validation/shaping helpers for the Indent + PO
 // workflow — kept out of the route handlers so they can be unit tested
@@ -190,7 +191,18 @@ export async function generatePoNumber(tx: Executor): Promise<string> {
   // per-warehouse — because poNumber must stay globally unique across both
   // the CENTRAL and BASE_KITCHEN warehouses (there is no branch to scope
   // this by; a PO belongs to a warehouse, and there are only two of those).
-  return `PO-${await nextDisplayNumber(tx, "GLOBAL", "PO")}`;
+  // The counter itself NEVER resets (Owner's own earlier instruction:
+  // "Indent No./Order No. simple/sequential ho, 0001 se start, kabhi reset
+  // na ho") — Dec 2026 purchase-flow spec separately asked for a
+  // YYMMDD-prefixed number "for eg. today's date is 261209"; the Owner's
+  // resolution when the two conflicted was to keep both: prefix today's
+  // business date (YYMMDD, Tanzania EAT) onto the SAME never-resetting
+  // counter, e.g. "261209-0001", "261209-0002", ... "261210-0005" — the
+  // counter itself never restarts, only the visible date prefix changes
+  // day to day.
+  const seq = await nextDisplayNumber(tx, "GLOBAL", "PO");
+  const yymmdd = businessDateString().replace(/-/g, "").slice(2);
+  return `${yymmdd}-${seq}`;
 }
 
 export function assertIndentDraft(status: string) {

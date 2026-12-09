@@ -52,3 +52,25 @@ export async function POST(request: Request) {
     return json({ warehouse }, 201);
   });
 }
+
+// PATCH /api/warehouses — Owner-only: edit a warehouse's address (Dec 2026,
+// Owner-requested purchase-flow spec: PO should show the destination's
+// detailed address for the vendor). Only address is editable here — type/
+// branchId/name stay structural, same convention as raw-materials' own
+// narrow PATCH surface.
+export async function PATCH(request: Request) {
+  return api(async () => {
+    const warehouse = await mutate(request, async (tx, actor) => {
+      assertOwner(actor);
+      const input = await body(request);
+      const id = string(input.id, "id");
+      const address = input.address === undefined || input.address === null ? "" : string(input.address, "address", 500);
+      const [existing] = await tx.select({ id: warehouses.id }).from(warehouses).where(eq(warehouses.id, id)).limit(1);
+      if (!existing) throw new HttpError(404, "Warehouse not found");
+      await tx.update(warehouses).set({ address }).where(eq(warehouses.id, id));
+      const [row] = await tx.select().from(warehouses).where(eq(warehouses.id, id));
+      return row;
+    });
+    return json({ warehouse });
+  });
+}

@@ -17,7 +17,7 @@ import { useToast } from "@/components/toast";
 import { Users, FileText, PackagePlus, PackageCheck, ShieldCheck } from "lucide-react";
 
 const PIPELINE_STEPS = [
-  { label: "Request" }, { label: "Approval" }, { label: "PO" }, { label: "Bill" },
+  { label: "Indent" }, { label: "Approval" }, { label: "PO" }, { label: "Bill" },
   { label: "Receive" }, { label: "Quality" }, { label: "Invoice" }, { label: "Payment" },
 ];
 
@@ -25,7 +25,7 @@ interface Vendor { id: string; name: string; phoneE164: string; status: "DRAFT" 
 interface Material { id: string; name: string; unit: string }
 interface LineInput { rawMaterialId: string; qty: string; rate: string }
 interface RequestRow { id: string; warehouseId: string; requestedBy: string; vendor: string; vendorId: string; linesJson: LineInput[]; valueTsh: string; status: string; createdAt: string }
-interface PoRow { id: string; poNumber: string; vendorId: string; vendor: string; status: string; billUploadedAt: string | null; materialReceivedAt: string | null; lines: { rawMaterialId: string; qty: string; rate: string }[] }
+interface PoRow { id: string; poNumber: string; vendorId: string; vendor: string; status: string; billUploadedAt: string | null; materialReceivedAt: string | null; warehouseAddress?: string; lines: { rawMaterialId: string; qty: string; rate: string; vatPercent?: string; batchNoHint?: string }[] }
 interface GrnLine { id: string; rawMaterialId: string; name: string; unit: string; qtyOrdered: string; qtyReceived: string; qtyFailed: string }
 interface GrnRow { id: string; poId: string; qualityResult: string; receivedBy: string; lines: GrnLine[] }
 
@@ -34,7 +34,7 @@ interface GrnRow { id: string; poId: string; qualityResult: string; receivedBy: 
 // an Owner value-threshold request gate, invoice + 3-way match and payment —
 // see src/lib/server/central-purchase.ts for the full design note and its
 // deliberate v1 simplifications vs the branch pipeline.
-export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel }: { warehouses: { id: string; name: string }[]; materials: Material[]; warehouseTypeLabel?: string }) {
+export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel }: { warehouses: { id: string; name: string; address?: string }[]; materials: Material[]; warehouseTypeLabel?: string }) {
   const uiText = useUiCopy();
   const actor = useCurrentUser();
   const allowed = hasCurrentModule(actor, "PURCHASE_ORDER");
@@ -55,6 +55,54 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
 
   const [vendorId, setVendorId] = React.useState("");
   const [lines, setLines] = React.useState<LineInput[]>([{ rawMaterialId: "", qty: "", rate: "" }]);
+  // Dec 2026 (Owner-requested purchase-flow spec: "Before we input quantity
+  // here, the system should display the current quantity for all
+  // locations"). Fetched on demand per selected material, cached by
+  // rawMaterialId so re-selecting the same item doesn't re-fetch.
+  const [locationsCache, setLocationsCache] = React.useState<Record<string, { warehouses: { warehouseName: string; qtyOnHand: string }[]; branches: { branchCode: string; qtyOnHand: string }[] } | "loading" | "error">>({});
+  async function loadLocations(rawMaterialId: string) {
+    if (!rawMaterialId || locationsCache[rawMaterialId]) return;
+    setLocationsCache((prev) => ({ ...prev, [rawMaterialId]: "loading" }));
+    try {
+      const data = await requestJson<{ warehouses: { warehouseName: string; qtyOnHand: string }[]; branches: { branchCode: string; qtyOnHand: string }[] }>(`/api/raw-materials/${rawMaterialId}/locations`);
+      setLocationsCache((prev) => ({ ...prev, [rawMaterialId]: data }));
+    } catch { setLocationsCache((prev) => ({ ...prev, [rawMaterialId]: "error" })); }
+  }
+  function locationsSummary(rawMaterialId: string, uiText: (en: string, hi?: string) => string): string {
+    const entry = locationsCache[rawMaterialId];
+    if (!rawMaterialId) return "";
+    if (!entry) return "";
+    if (entry === "loading") return uiText("Loading current stock…", "Current stock load ho raha hai…");
+    if (entry === "error") return uiText("Could not load current stock across locations.", "Current stock load nahi hua.");
+    const parts = [...entry.warehouses.map((w) => `${w.warehouseName}: ${w.qtyOnHand}`), ...entry.branches.map((b) => `${b.branchCode}: ${b.qtyOnHand}`)];
+    return parts.length ? uiText(`Current stock — ${parts.join(", ")}`, `Abhi current stock — ${parts.join(", ")}`) : uiText("No current stock recorded anywhere for this item.", "Is item ka abhi kahin bhi stock record nahi hai.");
+  }
+  // Dec 2026 (Owner-requested purchase-flow spec): VAT% + an optional batch
+  // placeholder, captured in a small dialog right before a PO is actually
+  // created from an approved Indent — these are NEW fields the Indent's own
+  // locked lines never carried, so they stay a separate step rather than
+  // changing the Indent form itself.
+  const [poExtrasFor, setPoExtrasFor] = React.useState<RequestRow | null>(null);
+  const [poExtras, setPoExtras] = React.useState<{ vatPercent: string; batchNoHint: string }[]>([]);
+  const [poExtrasBusy, setPoExtrasBusy] = React.useState(false);
+  const [expandedPoId, setExpandedPoId] = React.useState("");
+  // Dec 2026 (Owner-requested purchase-flow spec: "In the PO, should
+  // reflect the detailed address of the specified location for the vendor
+  // to understand"). Owner-only edit of this warehouse's own address.
+  const [editAddressOpen, setEditAddressOpen] = React.useState(false);
+  const [editAddressValue, setEditAddressValue] = React.useState("");
+  const [editAddressBusy, setEditAddressBusy] = React.useState(false);
+  async function saveWarehouseAddress(e: React.FormEvent) {
+    e.preventDefault(); if (editAddressBusy || !warehouseId) return;
+    setEditAddressBusy(true); setError("");
+    try {
+      await requestJson("/api/warehouses", { method: "PATCH", body: JSON.stringify({ id: warehouseId, address: editAddressValue.trim() }) });
+      notify(uiText("Address saved.", "Address save ho gaya."));
+      setEditAddressOpen(false);
+      window.location.reload();
+    } catch (err) { const msg = err instanceof Error ? err.message : "Could not save address"; setError(msg); notifyError(msg); }
+    finally { setEditAddressBusy(false); }
+  }
 
   // Dec 2026 UI-audit follow-up: vendor onboarding had NO frontend at all
   // after the Branch's old vendor-management UI was retired — the backend
@@ -173,11 +221,18 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     finally { setBusy(false); }
   }
 
-  async function createOrderFromRequest(req: RequestRow) {
+  function openPoExtrasDialog(req: RequestRow) {
+    setPoExtrasFor(req);
+    setPoExtras(req.linesJson.map(() => ({ vatPercent: "18", batchNoHint: "" })));
+  }
+
+  async function createOrderFromRequest(req: RequestRow, extras: { vatPercent: string; batchNoHint: string }[]) {
     if (busy) return; setBusy(true); setError("");
     try {
-      await requestJson("/api/central-purchase/orders", { method: "POST", body: JSON.stringify({ warehouseId: req.warehouseId, vendorId: req.vendorId, requestId: req.id, lines: req.linesJson }) });
+      const lineExtras = req.linesJson.map((l, i) => ({ rawMaterialId: l.rawMaterialId, vatPercent: extras[i]?.vatPercent || "18", batchNoHint: extras[i]?.batchNoHint || "" }));
+      await requestJson("/api/central-purchase/orders", { method: "POST", body: JSON.stringify({ warehouseId: req.warehouseId, vendorId: req.vendorId, requestId: req.id, lines: req.linesJson, lineExtras }) });
       notify(uiText("Purchase Order created."));
+      setPoExtrasFor(null);
       await load();
     } catch (err) { const msg = err instanceof Error ? err.message : "Create PO failed"; setError(msg); notifyError(msg); }
     finally { setBusy(false); }
@@ -233,6 +288,16 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     <label className="block max-w-sm space-y-1 text-xs font-medium"><span>{warehouseTypeLabel ?? uiText("Central warehouse")}</span>
       <Select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</Select>
     </label>
+    <p className="text-xs text-muted-foreground">
+      {uiText("Delivery address for the vendor", "Vendor ke liye delivery address")}: {warehouses.find((w) => w.id === warehouseId)?.address || uiText("not set", "set nahi hai")}
+      {isOwner && <Button type="button" size="sm" variant="outline" className="ml-2" onClick={() => { setEditAddressValue(warehouses.find((w) => w.id === warehouseId)?.address ?? ""); setEditAddressOpen(true); }}>{uiText("Edit address")}</Button>}
+    </p>
+    <Dialog open={editAddressOpen} onOpenChange={(v) => { if (!editAddressBusy && !v) setEditAddressOpen(false); }}><DialogContent><DialogHeader><DialogTitle>{uiText("Edit delivery address")}</DialogTitle><DialogDescription>{uiText("Shown on every Purchase Order for this warehouse so the vendor knows exactly where to deliver.", "Is warehouse ke har Purchase Order par dikhega, taaki vendor ko pata ho kahan deliver karna hai.")}</DialogDescription></DialogHeader>
+      <form onSubmit={saveWarehouseAddress}><fieldset disabled={editAddressBusy} className="space-y-3">
+        <Input autoFocus value={editAddressValue} onChange={(e) => setEditAddressValue(e.target.value)} />
+        <DialogFooter><Button type="button" variant="outline" onClick={() => setEditAddressOpen(false)}>{uiText("Cancel")}</Button><Button type="submit">{editAddressBusy ? uiText("Saving…") : uiText("Save")}</Button></DialogFooter>
+      </fieldset></form>
+    </DialogContent></Dialog>
     {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
 
     <Card>
@@ -278,27 +343,30 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     </DialogContent></Dialog>
 
     <Card>
-      <CardHeader><CardTitle className="flex items-center gap-2"><FileText className="size-4 text-muted-foreground" />{uiText(`1. Raise a ${warehouseTypeLabel ?? "Central"} Purchase Request`)}</CardTitle></CardHeader>
+      <CardHeader><CardTitle className="flex items-center gap-2"><FileText className="size-4 text-muted-foreground" />{uiText(`1. Raise a ${warehouseTypeLabel ?? "Central"} Indent`)}</CardTitle></CardHeader>
       <CardContent>
         <p className="mb-3 text-sm text-muted-foreground">{uiText("Above the Owner's indent value threshold, this needs Owner approval before a Purchase Order can be created. Below threshold, it auto-approves.")}</p>
         <form onSubmit={submitRequest}><fieldset disabled={busy} className="space-y-3">
           <label className="block max-w-sm space-y-1 text-xs font-medium"><span>{uiText("Vendor")}</span>
             <Select required value={vendorId} onChange={(e) => setVendorId(e.target.value)}><option value="">{uiText("Select vendor")}</option>{vendors.filter((v) => v.status === "APPROVED").map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</Select>
           </label>
-          {lines.map((line, i) => <div key={i} className="grid grid-cols-[2fr_1fr_1fr_auto] gap-2">
-            <Select required value={line.rawMaterialId} onChange={(e) => updateLine(i, { rawMaterialId: e.target.value })}><option value="">{uiText("Material")}</option>{materials.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select>
-            <Input required type="number" min="0.001" step="0.001" placeholder={uiText("Qty")} value={line.qty} onChange={(e) => updateLine(i, { qty: e.target.value })} />
-            <Input required type="number" min="0.01" step="0.01" placeholder={uiText("Rate (TSh)")} value={line.rate} onChange={(e) => updateLine(i, { rate: e.target.value })} />
-            <Button type="button" variant="outline" size="sm" onClick={() => removeLine(i)} disabled={lines.length === 1}>{uiText("✕")}</Button>
+          {lines.map((line, i) => <div key={i} className="space-y-1">
+            <div className="grid grid-cols-[2fr_1fr_1fr_auto] gap-2">
+              <Select required value={line.rawMaterialId} onChange={(e) => { updateLine(i, { rawMaterialId: e.target.value }); void loadLocations(e.target.value); }}><option value="">{uiText("Material")}</option>{materials.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select>
+              <Input required type="number" min="0.001" step="0.001" placeholder={uiText("Qty")} value={line.qty} onChange={(e) => updateLine(i, { qty: e.target.value })} />
+              <Input required type="number" min="0.01" step="0.01" placeholder={uiText("Rate (TSh)")} value={line.rate} onChange={(e) => updateLine(i, { rate: e.target.value })} />
+              <Button type="button" variant="outline" size="sm" onClick={() => removeLine(i)} disabled={lines.length === 1}>{uiText("✕")}</Button>
+            </div>
+            {line.rawMaterialId && <p className="text-xs text-muted-foreground">{locationsSummary(line.rawMaterialId, uiText)}</p>}
           </div>)}
           <Button type="button" variant="outline" size="sm" onClick={addLine}>{uiText("+ Add line")}</Button>
-          <div><Button type="submit" disabled={busy}>{busy ? uiText("Submitting…") : uiText("Submit Request")}</Button></div>
+          <div><Button type="submit" disabled={busy}>{busy ? uiText("Submitting…") : uiText("Submit Indent")}</Button></div>
         </fieldset></form>
       </CardContent>
     </Card>
 
     {isOwner && pendingApproval.length > 0 && <Card>
-      <CardHeader><CardTitle>{uiText("Owner: requests pending approval")}</CardTitle></CardHeader>
+      <CardHeader><CardTitle>{uiText("Owner: Indents pending approval")}</CardTitle></CardHeader>
       <CardContent><Table><TableHeader><TableRow><TableHead>{uiText("Vendor")}</TableHead><TableHead>{uiText("Requested by")}</TableHead><TableHead>{uiText("Value (TSh)")}</TableHead><TableHead>{uiText("Lines")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
         {pendingApproval.map((r) => <TableRow key={r.id}>
           <TableCell>{r.vendor}</TableCell><TableCell>{r.requestedBy}</TableCell><TableCell>{r.valueTsh}</TableCell>
@@ -309,30 +377,50 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     </Card>}
 
     <Card>
-      <CardHeader><CardTitle className="flex items-center gap-2"><PackagePlus className="size-4 text-muted-foreground" />{uiText("2. Approved requests — create Purchase Order")}</CardTitle></CardHeader>
+      <CardHeader><CardTitle className="flex items-center gap-2"><PackagePlus className="size-4 text-muted-foreground" />{uiText("2. Approved Indents — create Purchase Order")}</CardTitle></CardHeader>
       <CardContent>
         {!approvedUnconsumed.length ? <EmptyState icon={PackagePlus} title={uiText("No approved, unconsumed requests.")} /> :
           <Table><TableHeader><TableRow><TableHead>{uiText("Vendor")}</TableHead><TableHead>{uiText("Value (TSh)")}</TableHead><TableHead>{uiText("Lines")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
             {approvedUnconsumed.map((r) => <TableRow key={r.id}>
               <TableCell>{r.vendor}</TableCell><TableCell>{r.valueTsh}</TableCell>
               <TableCell>{r.linesJson.map((l) => materialLabel(l.rawMaterialId)).join(", ")}</TableCell>
-              <TableCell><Button size="sm" disabled={busy} onClick={() => createOrderFromRequest(r)}>{uiText("Create PO")}</Button></TableCell>
+              <TableCell><Button size="sm" disabled={busy} onClick={() => openPoExtrasDialog(r)}>{uiText("Create PO")}</Button></TableCell>
             </TableRow>)}
           </TableBody></Table>}
       </CardContent>
     </Card>
 
+    <Dialog open={!!poExtrasFor} onOpenChange={(v) => { if (!poExtrasBusy && !v) setPoExtrasFor(null); }}><DialogContent><DialogHeader><DialogTitle>{uiText("Create Purchase Order — VAT & batch")}</DialogTitle><DialogDescription>{uiText("VAT defaults to 18% (Tanzania standard) — change to 0 for a zero-rated/exempt item. Batch number here is only a placeholder for the vendor; the real, binding batch number is still entered at GRN (Receive Material).", "VAT default 18% hai (Tanzania ka standard rate) — zero-rated/exempt item ke liye 0 kar dein. Yahan batch number sirf vendor ke liye ek placeholder hai; asli batch number GRN (Receive Material) pe hi daalna hoga.")}</DialogDescription></DialogHeader>
+      {poExtrasFor && <div className="space-y-3">
+        <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Qty")}</TableHead><TableHead>{uiText("Rate (excl. VAT)")}</TableHead><TableHead>{uiText("VAT %")}</TableHead><TableHead>{uiText("Batch placeholder")}</TableHead></TableRow></TableHeader><TableBody>
+          {poExtrasFor.linesJson.map((l, i) => <TableRow key={l.rawMaterialId}>
+            <TableCell>{materialLabel(l.rawMaterialId)}</TableCell><TableCell>{l.qty}</TableCell><TableCell>{l.rate}</TableCell>
+            <TableCell><Select aria-label={uiText("VAT percent")} value={poExtras[i]?.vatPercent ?? "18"} onChange={(e) => setPoExtras((prev) => prev.map((x, idx) => (idx === i ? { ...x, vatPercent: e.target.value } : x)))}><option value="18">18%</option><option value="0">0%</option></Select></TableCell>
+            <TableCell><Input aria-label={uiText("Batch placeholder")} placeholder={uiText("Optional")} value={poExtras[i]?.batchNoHint ?? ""} onChange={(e) => setPoExtras((prev) => prev.map((x, idx) => (idx === i ? { ...x, batchNoHint: e.target.value } : x)))} /></TableCell>
+          </TableRow>)}
+        </TableBody></Table>
+        <DialogFooter><Button type="button" variant="outline" disabled={poExtrasBusy} onClick={() => setPoExtrasFor(null)}>{uiText("Cancel")}</Button><Button type="button" disabled={poExtrasBusy} onClick={async () => { setPoExtrasBusy(true); await createOrderFromRequest(poExtrasFor, poExtras); setPoExtrasBusy(false); }}>{poExtrasBusy ? uiText("Creating…") : uiText("Create PO")}</Button></DialogFooter>
+      </div>}
+    </DialogContent></Dialog>
+
     <Card>
       <CardHeader><CardTitle className="flex items-center gap-2"><PackageCheck className="size-4 text-muted-foreground" />{uiText("3. Purchase Orders")}</CardTitle></CardHeader>
       <CardContent>
         {loading ? <TableSkeleton cols={6} /> : <Table><TableHeader><TableRow><TableHead>{uiText("PO #")}</TableHead><TableHead>{uiText("Vendor")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead>{uiText("Bill")}</TableHead><TableHead>{uiText("Received")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
-          {orders.map((o) => <TableRow key={o.id}>
-            <TableCell>{o.poNumber}</TableCell><TableCell>{o.vendor}</TableCell>
+          {orders.map((o) => <React.Fragment key={o.id}><TableRow>
+            <TableCell>{o.poNumber} <Button type="button" size="sm" variant="outline" className="ml-1" onClick={() => setExpandedPoId((cur) => (cur === o.id ? "" : o.id))}>{expandedPoId === o.id ? uiText("Hide lines") : uiText("View lines")}</Button></TableCell><TableCell>{o.vendor}</TableCell>
             <TableCell><Badge variant={STATUS_VARIANT[o.status] ?? "outline"}>{o.status}</Badge></TableCell>
             <TableCell>{o.billUploadedAt ? <ViewCentralBillButton poId={o.id} /> : <BillUploadInline id={o.id} onDone={load} />}</TableCell>
             <TableCell>{o.materialReceivedAt ? uiText("Yes") : (o.billUploadedAt || true) && <Button size="sm" variant="outline" disabled={busy} onClick={() => receivePo(o.id)}>{uiText("Receive Material")}</Button>}</TableCell>
             <TableCell><InvoiceInline po={o} canPay={canPay} onApprovePayment={approvePayment} onMarkPaid={markPaid} onDone={load} busy={busy} uiText={uiText} /></TableCell>
-          </TableRow>)}
+          </TableRow>
+          {expandedPoId === o.id && <TableRow><TableCell colSpan={6}>
+            <p className="mb-1 text-xs text-muted-foreground">{uiText("Delivery address")}: {o.warehouseAddress || uiText("not set", "set nahi hai")}</p>
+            <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Qty")}</TableHead><TableHead>{uiText("Rate (excl. VAT)")}</TableHead><TableHead>{uiText("VAT %")}</TableHead><TableHead>{uiText("Batch placeholder")}</TableHead></TableRow></TableHeader><TableBody>
+              {o.lines.map((l, i) => <TableRow key={i}><TableCell>{materialLabel(l.rawMaterialId)}</TableCell><TableCell>{l.qty}</TableCell><TableCell>{l.rate}</TableCell><TableCell>{l.vatPercent ?? "18"}%</TableCell><TableCell>{l.batchNoHint || "—"}</TableCell></TableRow>)}
+            </TableBody></Table>
+          </TableCell></TableRow>}
+          </React.Fragment>)}
         </TableBody></Table>}
         {!loading && !orders.length && <EmptyState icon={PackageCheck} title={uiText("No Central purchase orders yet.")} />}
       </CardContent>

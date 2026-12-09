@@ -64,6 +64,37 @@ function linesEqual(a: CentralLineInput[], b: CentralLineInput[]): boolean {
   return a.every((lineA, i) => { const lineB = b[i]; return lineA.rawMaterialId === lineB.rawMaterialId && lineA.qty === lineB.qty && lineA.rate === lineB.rate; });
 }
 
+// --- Dec 2026 (Owner-requested purchase-flow spec addition): per-line VAT%
+// and an optional batch-number placeholder, captured at PO-create time. Kept
+// as a SEPARATE optional input from `lines` above (never folded into
+// CentralLineInput/parseCentralLines) so the Request<->PO `linesEqual` match
+// above is completely untouched — a Central Purchase Request locked BEFORE
+// this feature existed, or one that simply never set these, still creates a
+// PO normally with the defaults (18% VAT, no batch hint).
+export interface CentralPoLineExtra { vatPercent: string; batchNoHint: string }
+export function parseCentralPoLineExtras(value: unknown, lines: CentralLineInput[]): Map<string, CentralPoLineExtra> {
+  const result = new Map<string, CentralPoLineExtra>();
+  for (const line of lines) result.set(line.rawMaterialId, { vatPercent: "18", batchNoHint: "" });
+  if (value === undefined || value === null) return result;
+  if (!Array.isArray(value)) throw new HttpError(400, "lineExtras must be an array");
+  const known = new Set(lines.map((l) => l.rawMaterialId));
+  for (const [i, raw] of value.entries()) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new HttpError(400, `Invalid lineExtras entry ${i + 1}`);
+    const entry = raw as Record<string, unknown>;
+    allowedFields(entry, ["rawMaterialId", "vatPercent", "batchNoHint"]);
+    const rawMaterialId = string(entry.rawMaterialId, `lineExtras ${i + 1} rawMaterialId`);
+    if (!known.has(rawMaterialId)) throw new HttpError(400, `lineExtras ${i + 1} rawMaterialId does not match any PO line`);
+    let vatPercent = "18";
+    if (entry.vatPercent !== undefined && entry.vatPercent !== null && entry.vatPercent !== "") {
+      vatPercent = numeric(entry.vatPercent, `lineExtras ${i + 1} vatPercent`);
+      if (Number(vatPercent) < 0 || Number(vatPercent) > 100) throw new HttpError(400, `lineExtras ${i + 1} vatPercent must be 0-100`);
+    }
+    const batchNoHint = entry.batchNoHint === undefined || entry.batchNoHint === null ? "" : string(entry.batchNoHint, `lineExtras ${i + 1} batchNoHint`, 50);
+    result.set(rawMaterialId, { vatPercent, batchNoHint });
+  }
+  return result;
+}
+
 // --- Step 0: Central Purchase Request (Owner value-threshold gate) --------
 
 export async function submitCentralPurchaseRequest(tx: Executor, actor: Identity, warehouseId: string, vendorId: string, lines: CentralLineInput[], thresholdTsh: string | null) {
@@ -114,7 +145,7 @@ async function assertRequestConsumable(tx: Executor, requestId: string, warehous
 
 // --- Step 1: Buy (create the Central PO from an APPROVED request) ---------
 
-export async function createCentralPurchaseOrder(tx: Executor, actor: Identity, warehouseId: string, vendorId: string, requestId: string, lines: CentralLineInput[]) {
+export async function createCentralPurchaseOrder(tx: Executor, actor: Identity, warehouseId: string, vendorId: string, requestId: string, lines: CentralLineInput[], lineExtras?: Map<string, CentralPoLineExtra>) {
   const warehouse = await assertCentralWarehouse(tx, warehouseId);
   assertWarehouseManagerAccess(actor, warehouse.type);
   assertModule(actor, "PURCHASE_ORDER");
@@ -124,7 +155,10 @@ export async function createCentralPurchaseOrder(tx: Executor, actor: Identity, 
   const id = randomUUID();
   const poNumber = await generatePoNumber(tx);
   await tx.insert(centralPurchaseOrders).values({ id, poNumber, warehouseId, vendorId, requestId, createdById: actor.id, status: "CREATED", boughtAt: new Date() });
-  await tx.insert(centralPurchaseOrderLines).values(lines.map((l) => ({ id: randomUUID(), poId: id, rawMaterialId: l.rawMaterialId, qty: l.qty, rate: l.rate })));
+  await tx.insert(centralPurchaseOrderLines).values(lines.map((l) => {
+    const extra = lineExtras?.get(l.rawMaterialId);
+    return { id: randomUUID(), poId: id, rawMaterialId: l.rawMaterialId, qty: l.qty, rate: l.rate, vatPercent: extra?.vatPercent ?? "18", batchNoHint: extra?.batchNoHint ?? "" };
+  }));
   const [row] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, id));
   return { purchaseOrder: row, lines };
 }

@@ -301,7 +301,7 @@ export default function PurchasePage() {
   return (
     <AppShell activeHref="/purchase">
       <PageHeader
-        title={uiText("Purchase")}
+        title={uiText("Indent")}
         description={uiText(
           "Raise an Indent for material you need — Manager Approval — Central Warehouse / Base Kitchen dispatches against it (see Warehouse & Transfers). Vendor purchasing itself now happens only at Central Warehouse / Base Kitchen.",
           "Jo material chahiye uske liye Indent raise karo — Manager Approval — Central Warehouse / Base Kitchen uske against dispatch karega (Warehouse & Transfers dekhein). Vendor se asli purchasing ab sirf Central Warehouse / Base Kitchen karte hain."
