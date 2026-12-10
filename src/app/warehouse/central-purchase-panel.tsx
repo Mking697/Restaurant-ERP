@@ -34,7 +34,15 @@ interface GrnRow { id: string; poId: string; qualityResult: string; receivedBy: 
 // an Owner value-threshold request gate, invoice + 3-way match and payment —
 // see src/lib/server/central-purchase.ts for the full design note and its
 // deliberate v1 simplifications vs the branch pipeline.
-export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel }: { warehouses: { id: string; name: string; address?: string }[]; materials: Material[]; warehouseTypeLabel?: string }) {
+// Dec 2026 (Owner-requested): this used to be rendered once per warehouse
+// TYPE (Central Warehouse's own Purchase tab, Base Kitchen's own separate
+// Purchase tab) — the Owner asked for exactly ONE Purchasing screen where
+// the warehouse picker itself decides Central vs Base Kitchen ("Purchasing
+// me decide ho sake ki ye item Central Warehouse ya Base Kitchen ke liye
+// hai"). warehouses can now mix both types in one list; when it does, each
+// dropdown option is suffixed with its type so the choice stays
+// unambiguous even if two warehouses share a similar name.
+export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel }: { warehouses: { id: string; name: string; address?: string; type?: "CENTRAL" | "BASE_KITCHEN" }[]; materials: Material[]; warehouseTypeLabel?: string }) {
   const uiText = useUiCopy();
   const actor = useCurrentUser();
   const allowed = hasCurrentModule(actor, "PURCHASE_ORDER");
@@ -313,7 +321,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     <ToastHost />
     <StepIndicator steps={PIPELINE_STEPS} currentIndex={-1} />
     <label className="block max-w-sm space-y-1 text-xs font-medium"><span>{warehouseTypeLabel ?? uiText("Central warehouse")}</span>
-      <Select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</Select>
+      <Select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}{w.type ? ` (${w.type === "CENTRAL" ? uiText("Central Warehouse") : uiText("Base Kitchen")})` : ""}</option>)}</Select>
     </label>
     <p className="text-xs text-muted-foreground">
       {uiText("Delivery address for the vendor", "Vendor ke liye delivery address")}: {warehouses.find((w) => w.id === warehouseId)?.address || uiText("not set", "set nahi hai")}

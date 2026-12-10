@@ -2,7 +2,6 @@
 import { useUiCopy } from "@/lib/ui-copy";
 import * as React from "react";
 import { CentralStockPanel, RawMaterialItemMasterPanel } from "./central-stock-panel";
-import { CentralPurchasePanel } from "./central-purchase-panel";
 import { PreparedBatchPanel } from "./prepared-batch-panel";
 import { BaseKitchenProductionPanel, BaseKitchenItemMasterPanel } from "./base-kitchen-production-panel";
 import { BaseKitchenDispatchPanel } from "./base-kitchen-dispatch-panel";
@@ -400,14 +399,13 @@ export default function WarehousePage() {
         <TabsTrigger value="warehouses">{uiText("Warehouses")}</TabsTrigger>
         <TabsTrigger value="expiry">{uiText("Expiry & Batches", "Expiry aur Batches")}</TabsTrigger>
         <TabsTrigger value="transfer">{uiText("Stock Transfer")}</TabsTrigger>
-        <TabsTrigger value="purchase">{uiText("Purchase")}</TabsTrigger>
         <TabsTrigger value="pending">{uiText("Pending Request")}</TabsTrigger>
         {type === "BASE_KITCHEN" && <TabsTrigger value="production">{uiText("Catalog & Production", "Catalog aur production")}</TabsTrigger>}
         {type === "BASE_KITCHEN" && <TabsTrigger value="prepared-dispatch">{uiText("Prepared Dispatch", "Taiyar stock dispatch")}</TabsTrigger>}
         {type === "BASE_KITCHEN" && <TabsTrigger value="prepared-lots">{uiText("Prepared Lots & Expiry", "Taiyar lots aur expiry")}</TabsTrigger>}
         <TabsTrigger value="material-requests">{type === "BASE_KITCHEN" ? uiText("Request RAW from Central", "Central se RAW maangein") : uiText("Base Kitchen's RAW Requests", "Base Kitchen ke RAW requests")}</TabsTrigger>
       </TabsList>
-      {type === "BASE_KITCHEN" && <TabsContent value="production"><BaseKitchenProductionPanel onPurchase={() => setBaseKitchenTab("purchase")} /></TabsContent>}
+      {type === "BASE_KITCHEN" && <TabsContent value="production"><BaseKitchenProductionPanel onPurchase={() => { if (typeof window !== "undefined") window.location.href = "/purchasing"; }} /></TabsContent>}
       {type === "BASE_KITCHEN" && <TabsContent value="prepared-dispatch"><BaseKitchenDispatchPanel /></TabsContent>}
       {type === "BASE_KITCHEN" && <TabsContent value="prepared-lots">{typeWarehouses.map(w => <PreparedBatchPanel key={w.id} location={{ warehouseId: w.id }} />)}</TabsContent>}
       <TabsContent value="material-requests"><BaseKitchenMaterialRequestsPanel mode={type} /></TabsContent>
@@ -434,7 +432,6 @@ export default function WarehousePage() {
         {!typeWarehouses.length && <EmptyState icon={WarehouseIcon} title={noWarehouseMsg} />}
       </TabsContent>
       <TabsContent value="transfer">{renderStockTransferTab(type, typeTransfers)}</TabsContent>
-      <TabsContent value="purchase"><CentralPurchasePanel key={scopeKey + "-purchase-" + type} warehouses={typeWarehouses} materials={materials} warehouseTypeLabel={label} /></TabsContent>
       <TabsContent value="pending"><PendingRequirementsPanel requirements={requirements} label={uiText(`Pending requirements from branches (${label})`)} onDispatch={(req) => dispatchRequirement(req, typeWarehouses)} /></TabsContent>
     </Tabs>;
   }
