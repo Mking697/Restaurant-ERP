@@ -37,7 +37,7 @@ function Logo() {
 }
 const NAV_HINGLISH: Record<string, string> = {
   "/dashboard": "Owner ka Dashboard", "/reports": "Reports", "/ho-stock-review": "HO Stock Review", "/performance": "MIS Ranking",
-  "/tasks": "Kaam aur Checklists", "/inventory": "Stock", "/purchase": "Indent", "/menu": "Menu aur BOM", "/warehouse": "Warehouse aur Transfer",
+  "/tasks": "Kaam aur Checklists", "/inventory": "Stock", "/purchase": "Indent", "/vendor-master": "Vendor Master", "/menu": "Menu aur BOM", "/warehouse": "Warehouse aur Transfer",
   "/workforce": "Staff, Attendance aur Salary", "/pos": "POS / Cashier", "/kitchen": "Kitchen / Bar Queue", "/waiter": "Waiter — Order Lo", "/cash-drop": "Blind Cash Jama", "/accounts": "Hisaab",
   "/admin/settings/restaurant": "Restaurant ki Settings", "/admin/users": "Users aur Permissions", "/admin/branches": "Branch Setup", "/admin/settings/whatsapp": "WhatsApp Settings", "/admin/settings/business-policy": "Business Policy Settings", "/admin/settings/factory-reset": "Factory Reset", "/guide": "Guide Book", "/app-downloads": "App Downloads",
 };

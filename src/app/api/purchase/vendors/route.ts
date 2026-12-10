@@ -87,6 +87,19 @@ export async function PATCH(request: Request) {
       const [existing] = await tx.select({ id: vendors.id }).from(vendors).where(eq(vendors.id, id)).limit(1);
       if (!existing) throw new HttpError(404, "Vendor not found");
       const patch: Partial<typeof vendors.$inferInsert> = {};
+      // Dec 2026 (Owner-requested Vendor Master page): previously name/
+      // phoneE164/tin could only be set once at creation — the Owner asked
+      // for a real Vendor Master where "sab kuchh" (everything) is
+      // editable later too. phoneE164 keeps the same E.164 shape check and
+      // same-phone-taken-by-another-vendor guard as POST above.
+      if (input.name !== undefined) patch.name = String(input.name).slice(0, 200);
+      if (input.phoneE164 !== undefined) {
+        const phoneE164 = String(input.phoneE164);
+        if (!/^\+\d{8,15}$/.test(phoneE164)) throw new HttpError(400, "phoneE164 must be E.164 (e.g. +255****5678)");
+        const [taken] = await tx.select({ id: vendors.id }).from(vendors).where(eq(vendors.phoneE164, phoneE164)).limit(1);
+        if (taken && taken.id !== id) throw new HttpError(409, "A vendor with this phone number already exists");
+        patch.phoneE164 = phoneE164;
+      }
       if (input.contactPerson !== undefined) patch.contactPerson = String(input.contactPerson).slice(0, 200);
       if (input.address !== undefined) patch.address = String(input.address).slice(0, 500);
       if (input.vrn !== undefined) patch.vrn = String(input.vrn).slice(0, 50);
