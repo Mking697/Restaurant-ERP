@@ -394,7 +394,15 @@ export const generalPurchaseRequests = pgTable(
 // (payment still cannot bypass the quality/3-way-mismatch lock) and the
 // once-only state-transition discipline already used throughout this file.
 // ---------------------------------------------------------------------------
-export const paymentMethodEnum = pgEnum("payment_method", ["CASH", "BANK_TRANSFER", "CHEQUE", "MOBILE_MONEY"]);
+// Dec 2026 (Owner-requested purchase-flow spec: "Can be Pay later, Cash,
+// Bank Transfer, Mobile Money or CC."). "Pay later" is not a method here —
+// it is simply the state BEFORE this field is ever set (payment_status
+// stays PENDING until someone actually records a method + marks it paid);
+// adding a fake "PAY_LATER" method would contradict that "null = not yet
+// paid" convention used throughout this file. CC (credit/debit card) is
+// genuinely new — added alongside the existing 4, never replacing CHEQUE
+// (still a real, separately-used payment path).
+export const paymentMethodEnum = pgEnum("payment_method", ["CASH", "BANK_TRANSFER", "CHEQUE", "MOBILE_MONEY", "CC"]);
 
 export const vendorPayments = pgTable(
   "vendor_payments",

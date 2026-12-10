@@ -26,7 +26,7 @@ interface Material { id: string; name: string; unit: string }
 interface LineInput { rawMaterialId: string; qty: string; rate: string }
 interface RequestRow { id: string; warehouseId: string; requestedBy: string; vendor: string; vendorId: string; linesJson: LineInput[]; valueTsh: string; status: string; createdAt: string }
 interface PoRow { id: string; poNumber: string; vendorId: string; vendor: string; status: string; billUploadedAt: string | null; materialReceivedAt: string | null; warehouseAddress?: string; lines: { rawMaterialId: string; qty: string; rate: string; vatPercent?: string; batchNoHint?: string }[] }
-interface GrnLine { id: string; rawMaterialId: string; name: string; unit: string; qtyOrdered: string; qtyReceived: string; qtyFailed: string }
+interface GrnLine { id: string; rawMaterialId: string; name: string; unit: string; qtyOrdered: string; qtyReceived: string; qtyFailed: string; batchNo?: string; note?: string }
 interface GrnRow { id: string; poId: string; qualityResult: string; receivedBy: string; lines: GrnLine[] }
 
 // GAP: Central Warehouse Purchase Pipeline (Owner-requested, Nov 2026).
@@ -86,6 +86,14 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
   const [poExtras, setPoExtras] = React.useState<{ vatPercent: string; batchNoHint: string }[]>([]);
   const [poExtrasBusy, setPoExtrasBusy] = React.useState(false);
   const [expandedPoId, setExpandedPoId] = React.useState("");
+  // Dec 2026 (Owner-requested purchase-flow spec: "GRN ... Batch number
+  // entry mandatory here. Will also need an additional text field here
+  // against each line item for notes."). Pre-fills each line's batch field
+  // from the PO stage's own batchNoHint placeholder (if one was set) —
+  // still fully editable/required here since this is the real, binding
+  // batch number.
+  const [receiveFor, setReceiveFor] = React.useState<PoRow | null>(null);
+  const [receiveLines, setReceiveLines] = React.useState<{ rawMaterialId: string; batchNo: string; note: string }[]>([]);
   // Dec 2026 (Owner-requested purchase-flow spec: "In the PO, should
   // reflect the detailed address of the specified location for the vendor
   // to understand"). Owner-only edit of this warehouse's own address.
@@ -238,10 +246,18 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     finally { setBusy(false); }
   }
 
-  async function receivePo(id: string) {
+  function openReceiveDialog(po: PoRow) {
+    setReceiveFor(po);
+    setReceiveLines(po.lines.map((l) => ({ rawMaterialId: l.rawMaterialId, batchNo: l.batchNoHint || "", note: "" })));
+  }
+
+  async function receivePo(po: PoRow, lines: { rawMaterialId: string; batchNo: string; note: string }[]) {
     if (busy) return; setBusy(true); setError("");
-    try { await requestJson(`/api/central-purchase/orders/${id}/receive`, { method: "POST" }); notify(uiText("Material receive recorded.")); await load(); }
-    catch (err) { const msg = err instanceof Error ? err.message : "Receive failed"; setError(msg); notifyError(msg); }
+    try {
+      await requestJson(`/api/central-purchase/orders/${po.id}/receive`, { method: "POST", body: JSON.stringify({ lines }) });
+      notify(uiText("Material receive recorded.")); setReceiveFor(null);
+      await load();
+    } catch (err) { const msg = err instanceof Error ? err.message : "Receive failed"; setError(msg); notifyError(msg); }
     finally { setBusy(false); }
   }
 
@@ -411,7 +427,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
             <TableCell>{o.poNumber} <Button type="button" size="sm" variant="outline" className="ml-1" onClick={() => setExpandedPoId((cur) => (cur === o.id ? "" : o.id))}>{expandedPoId === o.id ? uiText("Hide lines") : uiText("View lines")}</Button></TableCell><TableCell>{o.vendor}</TableCell>
             <TableCell><Badge variant={STATUS_VARIANT[o.status] ?? "outline"}>{o.status}</Badge></TableCell>
             <TableCell>{o.billUploadedAt ? <ViewCentralBillButton poId={o.id} /> : <BillUploadInline id={o.id} onDone={load} />}</TableCell>
-            <TableCell>{o.materialReceivedAt ? uiText("Yes") : (o.billUploadedAt || true) && <Button size="sm" variant="outline" disabled={busy} onClick={() => receivePo(o.id)}>{uiText("Receive Material")}</Button>}</TableCell>
+            <TableCell>{o.materialReceivedAt ? uiText("Yes") : (o.billUploadedAt || true) && <Button size="sm" variant="outline" disabled={busy} onClick={() => openReceiveDialog(o)}>{uiText("Receive Material")}</Button>}</TableCell>
             <TableCell><InvoiceInline po={o} canPay={canPay} onApprovePayment={approvePayment} onMarkPaid={markPaid} onDone={load} busy={busy} uiText={uiText} /></TableCell>
           </TableRow>
           {expandedPoId === o.id && <TableRow><TableCell colSpan={6}>
@@ -426,12 +442,25 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
       </CardContent>
     </Card>
 
+    <Dialog open={!!receiveFor} onOpenChange={(v) => { if (!busy && !v) setReceiveFor(null); }}><DialogContent><DialogHeader><DialogTitle>{uiText("Receive Material — batch number required")}</DialogTitle><DialogDescription>{uiText("A real batch number is mandatory for every line before this receive can be recorded. Notes are optional.", "Is receive ko record karne se pehle har line ke liye asli batch number dena zaroori hai. Notes optional hain.")}</DialogDescription></DialogHeader>
+      {receiveFor && <div className="space-y-3">
+        <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Qty")}</TableHead><TableHead>{uiText("Batch number")}</TableHead><TableHead>{uiText("Notes")}</TableHead></TableRow></TableHeader><TableBody>
+          {receiveFor.lines.map((l, i) => <TableRow key={l.rawMaterialId}>
+            <TableCell>{materialLabel(l.rawMaterialId)}</TableCell><TableCell>{l.qty}</TableCell>
+            <TableCell><Input required aria-label={uiText("Batch number")} value={receiveLines[i]?.batchNo ?? ""} onChange={(e) => setReceiveLines((prev) => prev.map((x, idx) => (idx === i ? { ...x, batchNo: e.target.value } : x)))} /></TableCell>
+            <TableCell><Input aria-label={uiText("Notes")} placeholder={uiText("Optional")} value={receiveLines[i]?.note ?? ""} onChange={(e) => setReceiveLines((prev) => prev.map((x, idx) => (idx === i ? { ...x, note: e.target.value } : x)))} /></TableCell>
+          </TableRow>)}
+        </TableBody></Table>
+        <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setReceiveFor(null)}>{uiText("Cancel")}</Button><Button type="button" disabled={busy || receiveLines.some((l) => !l.batchNo.trim())} onClick={() => receivePo(receiveFor, receiveLines)}>{busy ? uiText("Recording…") : uiText("Confirm Receive")}</Button></DialogFooter>
+      </div>}
+    </DialogContent></Dialog>
+
     {openGrns.length > 0 && <Card>
       <CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheck className="size-4 text-muted-foreground" />{uiText("4. Quality check — material received, awaiting decision")}</CardTitle></CardHeader>
       <CardContent>
         {openGrns.map((g) => <div key={g.id} className="mb-3 rounded border p-3">
           <p className="mb-2 text-sm font-medium">{uiText("Received by")}: {g.receivedBy}</p>
-          <ul className="mb-2 text-sm text-muted-foreground">{g.lines.map((l) => <li key={l.id}>{l.name} ({l.unit}) — {uiText("ordered")} {l.qtyOrdered}, {uiText("received")} {l.qtyReceived}</li>)}</ul>
+          <ul className="mb-2 text-sm text-muted-foreground">{g.lines.map((l) => <li key={l.id}>{l.name} ({l.unit}) — {uiText("ordered")} {l.qtyOrdered}, {uiText("received")} {l.qtyReceived}{l.batchNo ? ` — ${uiText("batch")} ${l.batchNo}` : ""}{l.note ? ` — ${uiText("note")}: ${l.note}` : ""}</li>)}</ul>
           <div className="flex gap-2">
             <Button size="sm" disabled={busy} onClick={() => recordQuality(g.id, "PASS")}>{uiText("PASS — credit stock")}</Button>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => recordQuality(g.id, "FAIL")}>{uiText("FAIL")}</Button>
@@ -504,8 +533,14 @@ function InvoiceInline({ po, canPay, onApprovePayment, onMarkPaid, onDone, busy,
       <option value="BANK_TRANSFER">{uiText("Bank transfer")}</option>
       <option value="CHEQUE">{uiText("Cheque")}</option>
       <option value="MOBILE_MONEY">{uiText("Mobile money")}</option>
+      <option value="CC">{uiText("Credit/Debit Card")}</option>
     </Select>
     <Button size="sm" disabled={busy} onClick={() => onMarkPaid(po.id, paymentMethod)}>{uiText("Mark paid")}</Button>
   </span>;
-  return <Badge variant={match.paymentStatus === "PAID" ? "success" : "outline"}>{match.paymentStatus}</Badge>;
+  // Dec 2026 (Owner-requested purchase-flow spec: clearer "Pay Later" label).
+  // PENDING here just means no payment method has been recorded yet — the
+  // vendor is effectively being paid later, so show that in plain words
+  // instead of the bare enum value for anyone without ACCOUNTS_EXPENSES.
+  const STATUS_LABEL: Record<string, string> = { PENDING: uiText("Pending (Pay Later)", "Pending (Baad me Pay)"), THREE_WAY_LOCKED: uiText("3-way mismatch"), APPROVED: uiText("Approved — awaiting payment", "Approved — payment baaki"), PAID: uiText("Paid") };
+  return <Badge variant={match.paymentStatus === "PAID" ? "success" : "outline"}>{STATUS_LABEL[match.paymentStatus] ?? match.paymentStatus}</Badge>;
 }

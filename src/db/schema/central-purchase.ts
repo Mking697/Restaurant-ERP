@@ -135,6 +135,17 @@ export const centralGrnLines = pgTable(
     qtyReceived: numeric("qty_received", { precision: 12, scale: 3 }).notNull(),
     qtyFailed: numeric("qty_failed", { precision: 12, scale: 3 }).notNull().default("0"),
     rateOrdered: numeric("rate_ordered", { precision: 10, scale: 2 }).notNull(),
+    // Dec 2026 (Owner-requested purchase-flow spec: "GRN ... Batch number
+    // entry mandatory here. Will also need an additional text field here
+    // against each line item for notes."). batchNo is the REAL, binding
+    // batch number for this receipt (distinct from the PO stage's optional
+    // batchNoHint placeholder — that one was only ever a hint for the
+    // vendor, never read by stock logic). Not-null with a "" default only
+    // for backward compatibility with any GRN row created before this
+    // column existed; every NEW receive enforces it non-empty at the
+    // application layer (see parseGrnReceiveLines).
+    batchNo: text("batch_no").notNull().default(""),
+    note: text("note").notNull().default(""),
   },
   (table) => [index("central_grn_lines_grn_id_idx").on(table.grnId)]
 );

@@ -13,7 +13,7 @@ import { postVendorPaymentJournal } from "./accounts-ledger";
 // the existing APPROVED-only gate — the quality/3-way-mismatch lock is
 // unchanged.
 
-const PAYMENT_METHODS = ["CASH", "BANK_TRANSFER", "CHEQUE", "MOBILE_MONEY"] as const;
+const PAYMENT_METHODS = ["CASH", "BANK_TRANSFER", "CHEQUE", "MOBILE_MONEY", "CC"] as const;
 type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 function parseAmountCenti(value: unknown, label: string): bigint {

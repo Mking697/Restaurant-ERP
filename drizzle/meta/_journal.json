@@ -547,6 +547,20 @@
       "when": 1796843492430,
       "tag": "0077_steady_black_panther",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1796878464770,
+      "tag": "0078_cool_lady_ursula",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1796878760230,
+      "tag": "0079_talented_ego",
+      "breakpoints": true
     }
   ]
 }
