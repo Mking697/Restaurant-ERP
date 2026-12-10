@@ -274,6 +274,7 @@ function BalanceSheetPanel({ branchId, canSeed }: { branchId: string; canSeed: b
       )}
       {resource.data && resource.data.seeded && (
         <>
+          <CashPositionCard assets={resource.data.assets} />
           <div className="grid gap-4 lg:grid-cols-3">
             <BalanceSheetSection title={uiText("Assets", "Assets")} total={resource.data.totals.asset} rows={resource.data.assets} />
             <BalanceSheetSection title={uiText("Liabilities", "Liabilities")} total={resource.data.totals.liability} rows={resource.data.liabilities} />
@@ -286,6 +287,33 @@ function BalanceSheetPanel({ branchId, canSeed }: { branchId: string; canSeed: b
         </>
       )}
     </div>
+  );
+}
+
+function CashPositionCard({ assets }: { assets: BalanceSheetRow[] }) {
+  const uiText = useUiCopy();
+  // Dec 2026 (GAP fix: Owner had no single "how much cash/bank right now"
+  // view — only the full Balance Sheet with accounting terminology). Reuses
+  // the SAME already-fetched Balance Sheet data (no extra API call); just
+  // picks out the two real cash-like asset rows by their fixed chart-of-
+  // accounts codes (see SEED_LEDGER_ACCOUNTS in accounts-ledger.ts: "1000"
+  // Cash, "1020" Bank) and adds them with exact paise arithmetic, same
+  // convention as the rest of this codebase's money math (never floating
+  // point on currency).
+  const paise = (v: string) => { const [w, f = ""] = v.split("."); const neg = w.trim().startsWith("-"); const whole = BigInt(w.replace("-", "") || "0"); return (neg ? -1n : 1n) * (whole * 100n + BigInt((f.padEnd(2, "0")).slice(0, 2) || "0")); };
+  const decimal = (v: bigint) => { const neg = v < 0n; const abs = neg ? -v : v; return `${neg ? "-" : ""}${abs / 100n}.${(abs % 100n).toString().padStart(2, "0")}`; };
+  const cash = assets.find(r => r.code === "1000");
+  const bank = assets.find(r => r.code === "1020");
+  const total = decimal(paise(cash?.amountInr ?? "0") + paise(bank?.amountInr ?? "0"));
+  return (
+    <Card className="border-emerald-500">
+      <CardHeader><CardTitle>{uiText("Cash position (right now)", "Cash position (abhi)")}</CardTitle></CardHeader>
+      <CardContent className="space-y-1">
+        <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">{uiText("Cash in hand", "Cash in hand")}</span><span className="font-medium">{money(cash?.amountInr ?? "0")}</span></div>
+        <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">{uiText("Bank", "Bank")}</span><span className="font-medium">{money(bank?.amountInr ?? "0")}</span></div>
+        <div className="flex items-center justify-between border-t pt-2 text-base font-semibold"><span>{uiText("Total cash + bank", "Total cash + bank")}</span><span>{money(total)}</span></div>
+      </CardContent>
+    </Card>
   );
 }
 

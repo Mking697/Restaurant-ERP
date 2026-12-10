@@ -91,6 +91,54 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
     });
     return () => { active = false; };
   }, [allowed, warehouseId, scope, refresh]);
+  const [csvText, setCsvText] = React.useState("");
+  const [csvBusy, setCsvBusy] = React.useState(false);
+  const [csvResult, setCsvResult] = React.useState("");
+  const [csvError, setCsvError] = React.useState("");
+  // Dec 2026 (GAP fix: stock-in was single-row-only, a real daily burden for
+  // a big delivery or opening stock). Reuses the EXACT same POST
+  // /api/warehouses/[id]/stock-in endpoint as the manual form above, once
+  // per CSV row — no new bulk API, no duplicated server logic, same
+  // normalized name-match-or-create and HELD-until-verified expiry policy.
+  // Columns: name,unit,qty,batchNo,expiryDate (header row required; batchNo
+  // and expiryDate may be left blank per row — an unbatched/no-expiry
+  // receive is still allowed, same as the manual form).
+  async function importCsv() {
+    if (!current() || csvBusy || !warehouseId) return;
+    const lines = csvText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    if (lines.length < 2) { setCsvError(uiText("Paste at least a header row and one data row.")); return; }
+    const header = lines[0].split(",").map(h => h.trim().toLowerCase());
+    const col = (name: string) => header.indexOf(name);
+    const nameCol = col("name"), unitCol = col("unit"), qtyCol = col("qty"), batchCol = col("batchno"), expiryCol = col("expirydate");
+    if (nameCol < 0 || qtyCol < 0) { setCsvError(uiText("Header row must include at least: name,qty (unit,batchNo,expiryDate are optional).")); return; }
+    const rows = lines.slice(1).map(line => line.split(",").map(v => v.trim()));
+    setCsvBusy(true); setCsvError(""); setCsvResult("");
+    let ok = 0; const failures: string[] = [];
+    for (const row of rows) {
+      const name = row[nameCol] ?? "";
+      const qtyValue = row[qtyCol] ?? "";
+      if (!name || !qtyValue) { failures.push(`${name || "(blank)"}: ${uiText("missing name or qty")}`); continue; }
+      const unit = (unitCol >= 0 ? row[unitCol] : "") || "kg";
+      const batch = batchCol >= 0 ? row[batchCol] : "";
+      const expiry = expiryCol >= 0 ? row[expiryCol] : "";
+      try {
+        await requestJson(url, { method: "POST", body: JSON.stringify({ name, unit, qty: qtyValue, ...(batch ? { batchNo: batch } : {}), ...(expiry ? { expiryDate: expiry } : {}) }) });
+        ok++;
+      } catch (err) { failures.push(`${name}: ${err instanceof Error ? err.message : uiText("failed")}`); }
+    }
+    if (current()) {
+      const data = await requestJson<{ warehouseStock: Balance[] }>(url).catch(() => null);
+      if (data) { setBalances(data.warehouseStock); setLoaded(scope); setRefresh(n => n + 1); }
+      setCsvResult(uiText(`${ok} of ${rows.length} rows received.`) + (failures.length ? ` ${uiText("Failed")}: ${failures.join("; ")}` : ""));
+      if (ok) setCsvText("");
+    }
+    setCsvBusy(false);
+  }
+  function onCsvFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]; if (!file) return;
+    file.text().then(text => setCsvText(text)).catch(() => setCsvError(uiText("Could not read that file.")));
+    e.target.value = "";
+  }
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!current() || busyRef.current || !warehouseId || !qty || !rawMaterialId || (nonExpiring && !evidence.trim())) return;
@@ -156,6 +204,17 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
         <label className="block space-y-1 text-xs font-medium"><span>{uiText("Stock-in note")}</span><Input maxLength={500} value={note} onChange={e => setNote(e.target.value)} /></label>
         <Button type="submit" disabled={busy}>{uiText("Record central stock-in")}</Button>
       </fieldset></form>
+      <div className="max-w-md space-y-2 rounded-lg border p-4">
+        <h3 className="text-sm font-semibold">{uiText("Bulk import (CSV) — big delivery or opening stock", "Bulk import (CSV) — badi delivery ya opening stock")}</h3>
+        <p className="text-xs text-muted-foreground">{uiText("One row per material. Header row required: name,unit,qty,batchNo,expiryDate — unit/batchNo/expiryDate may be left blank (unit defaults to kg; no batch/expiry stays HELD, same as manual entry).", "Har material ki ek row. Header row zaroori: name,unit,qty,batchNo,expiryDate — unit/batchNo/expiryDate khali chhod sakte ho (unit default kg hoga; batch/expiry na ho to HELD rehta hai, manual entry jaisa hi).")}</p>
+        <textarea aria-label={uiText("CSV data")} className="min-h-24 w-full rounded-md border border-input bg-card p-2 font-mono text-xs" placeholder={"name,unit,qty,batchNo,expiryDate\nTomato,kg,50,,\nRice,kg,100,B-2612,2027-01-15"} value={csvText} onChange={e => setCsvText(e.target.value)} disabled={csvBusy} />
+        <div className="flex flex-wrap items-center gap-2">
+          <input type="file" accept=".csv,text/csv,text/plain" aria-label={uiText("Choose CSV file")} onChange={onCsvFile} disabled={csvBusy} />
+          <Button type="button" disabled={csvBusy || !warehouseId || !csvText.trim()} onClick={() => void importCsv()}>{csvBusy ? uiText("Importing…", "Import ho raha hai…") : uiText("Import CSV", "CSV import karo")}</Button>
+        </div>
+        {csvError && <p role="alert" className="text-destructive text-xs">{csvError}</p>}
+        {csvResult && <p role="status" className="text-xs">{csvResult}</p>}
+      </div>
       <Dialog open={!!editTarget} onOpenChange={value => { if (!editBusy && !value) setEditTarget(null); }}><DialogContent><DialogHeader><DialogTitle>{uiText("Edit Min/Max")}</DialogTitle><DialogDescription>{uiText(`${materials.find(m => m.id === editTarget?.rawMaterialId)?.name ?? ""} — qty on hand is not editable here; that only changes via a real stock movement.`)}</DialogDescription></DialogHeader>
         <form onSubmit={saveMinMax}><fieldset disabled={editBusy} className="space-y-3">
           {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
