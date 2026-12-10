@@ -93,7 +93,9 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
   // still fully editable/required here since this is the real, binding
   // batch number.
   const [receiveFor, setReceiveFor] = React.useState<PoRow | null>(null);
-  const [receiveLines, setReceiveLines] = React.useState<{ rawMaterialId: string; batchNo: string; note: string }[]>([]);
+  const [receiveLines, setReceiveLines] = React.useState<{ rawMaterialId: string; qtyReceived: string; batchNo: string; note: string }[]>([]);
+  const [qualityFor, setQualityFor] = React.useState<GrnRow | null>(null);
+  const [qualityFailedQty, setQualityFailedQty] = React.useState<Record<string, string>>({});
   // Dec 2026 (Owner-requested purchase-flow spec: "In the PO, should
   // reflect the detailed address of the specified location for the vendor
   // to understand"). Owner-only edit of this warehouse's own address.
@@ -248,10 +250,10 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
 
   function openReceiveDialog(po: PoRow) {
     setReceiveFor(po);
-    setReceiveLines(po.lines.map((l) => ({ rawMaterialId: l.rawMaterialId, batchNo: l.batchNoHint || "", note: "" })));
+    setReceiveLines(po.lines.map((l) => ({ rawMaterialId: l.rawMaterialId, qtyReceived: l.qty, batchNo: l.batchNoHint || "", note: "" })));
   }
 
-  async function receivePo(po: PoRow, lines: { rawMaterialId: string; batchNo: string; note: string }[]) {
+  async function receivePo(po: PoRow, lines: { rawMaterialId: string; qtyReceived: string; batchNo: string; note: string }[]) {
     if (busy) return; setBusy(true); setError("");
     try {
       await requestJson(`/api/central-purchase/orders/${po.id}/receive`, { method: "POST", body: JSON.stringify({ lines }) });
@@ -261,11 +263,20 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     finally { setBusy(false); }
   }
 
-  async function recordQuality(grnId: string, result: "PASS" | "FAIL" | "PARTIAL") {
-    if (busy) return; setBusy(true); setError("");
+  function openQualityDialog(g: GrnRow) {
+    setQualityFor(g);
+    setQualityFailedQty(Object.fromEntries(g.lines.map((l) => [l.id, "0"])));
+  }
+
+  async function submitQuality(g: GrnRow, failedQty: Record<string, string>) {
+    if (busy) return;
+    const failedLines = g.lines.filter((l) => Number(failedQty[l.id] || 0) > 0).map((l) => ({ lineId: l.id, qtyFailed: failedQty[l.id] }));
+    const result: "PASS" | "FAIL" | "PARTIAL" = failedLines.length === 0 ? "PASS" : g.lines.every((l) => Number(failedQty[l.id] || 0) >= Number(l.qtyReceived)) ? "FAIL" : "PARTIAL";
+    setBusy(true); setError("");
     try {
-      await requestJson(`/api/central-purchase/grns/${grnId}/quality`, { method: "POST", body: JSON.stringify({ result, note: result === "PASS" ? "" : "Reported by receiver", failedLines: [] }) });
-      notify(result === "PASS" ? uiText("Quality passed — stock credited.") : uiText("Quality result recorded."));
+      await requestJson(`/api/central-purchase/grns/${g.id}/quality`, { method: "POST", body: JSON.stringify({ result, note: result === "PASS" ? "" : "Reported by receiver", failedLines }) });
+      notify(result === "PASS" ? uiText("Quality passed — stock credited.") : uiText("Quality result recorded — accepted qty credited to stock."));
+      setQualityFor(null);
       await load();
     } catch (err) { const msg = err instanceof Error ? err.message : "Quality decision failed"; setError(msg); notifyError(msg); }
     finally { setBusy(false); }
@@ -442,16 +453,18 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
       </CardContent>
     </Card>
 
-    <Dialog open={!!receiveFor} onOpenChange={(v) => { if (!busy && !v) setReceiveFor(null); }}><DialogContent><DialogHeader><DialogTitle>{uiText("Receive Material — batch number required")}</DialogTitle><DialogDescription>{uiText("A real batch number is mandatory for every line before this receive can be recorded. Notes are optional.", "Is receive ko record karne se pehle har line ke liye asli batch number dena zaroori hai. Notes optional hain.")}</DialogDescription></DialogHeader>
+    <Dialog open={!!receiveFor} onOpenChange={(v) => { if (!busy && !v) setReceiveFor(null); }}><DialogContent><DialogHeader><DialogTitle>{uiText("Receive Material — verify actual qty")}</DialogTitle><DialogDescription>{uiText("Enter what actually arrived for each line, not just what was ordered. A real batch number is mandatory for any line with a received qty above zero. Notes are optional.", "Har line ke liye jo asal me aaya hai wo likho, sirf order ki hui qty nahi. Jis line me kuch bhi received qty ho (zero se zyada) usme asli batch number dena zaroori hai. Notes optional hain.")}</DialogDescription></DialogHeader>
       {receiveFor && <div className="space-y-3">
-        <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Qty")}</TableHead><TableHead>{uiText("Batch number")}</TableHead><TableHead>{uiText("Notes")}</TableHead></TableRow></TableHeader><TableBody>
+        <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Ordered qty")}</TableHead><TableHead>{uiText("Actually received qty")}</TableHead><TableHead>{uiText("Batch number")}</TableHead><TableHead>{uiText("Notes")}</TableHead></TableRow></TableHeader><TableBody>
           {receiveFor.lines.map((l, i) => <TableRow key={l.rawMaterialId}>
             <TableCell>{materialLabel(l.rawMaterialId)}</TableCell><TableCell>{l.qty}</TableCell>
-            <TableCell><Input required aria-label={uiText("Batch number")} value={receiveLines[i]?.batchNo ?? ""} onChange={(e) => setReceiveLines((prev) => prev.map((x, idx) => (idx === i ? { ...x, batchNo: e.target.value } : x)))} /></TableCell>
+            <TableCell><Input required aria-label={uiText("Actually received qty")} value={receiveLines[i]?.qtyReceived ?? ""} onChange={(e) => setReceiveLines((prev) => prev.map((x, idx) => (idx === i ? { ...x, qtyReceived: e.target.value } : x)))} /></TableCell>
+            <TableCell><Input required={Number(receiveLines[i]?.qtyReceived || 0) > 0} aria-label={uiText("Batch number")} value={receiveLines[i]?.batchNo ?? ""} onChange={(e) => setReceiveLines((prev) => prev.map((x, idx) => (idx === i ? { ...x, batchNo: e.target.value } : x)))} /></TableCell>
             <TableCell><Input aria-label={uiText("Notes")} placeholder={uiText("Optional")} value={receiveLines[i]?.note ?? ""} onChange={(e) => setReceiveLines((prev) => prev.map((x, idx) => (idx === i ? { ...x, note: e.target.value } : x)))} /></TableCell>
           </TableRow>)}
         </TableBody></Table>
-        <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setReceiveFor(null)}>{uiText("Cancel")}</Button><Button type="button" disabled={busy || receiveLines.some((l) => !l.batchNo.trim())} onClick={() => receivePo(receiveFor, receiveLines)}>{busy ? uiText("Recording…") : uiText("Confirm Receive")}</Button></DialogFooter>
+        <p className="text-xs text-muted-foreground">{uiText("Pre-filled with the ordered qty — change it if the vendor actually delivered less (or more). A batch number is only required for a line that actually received something.", "Yahan ordered qty pehle se bhari hai — agar vendor ne kam (ya zyada) diya ho to badal do. Batch number sirf unhi lines ke liye zaroori hai jinmein kuch mila ho.")}</p>
+        <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setReceiveFor(null)}>{uiText("Cancel")}</Button><Button type="button" disabled={busy || receiveLines.some((l) => !/^\d{1,9}(\.\d{1,3})?$/.test(l.qtyReceived) || (Number(l.qtyReceived) > 0 && !l.batchNo.trim()))} onClick={() => receivePo(receiveFor, receiveLines)}>{busy ? uiText("Recording…") : uiText("Confirm Receive")}</Button></DialogFooter>
       </div>}
     </DialogContent></Dialog>
 
@@ -461,13 +474,22 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
         {openGrns.map((g) => <div key={g.id} className="mb-3 rounded border p-3">
           <p className="mb-2 text-sm font-medium">{uiText("Received by")}: {g.receivedBy}</p>
           <ul className="mb-2 text-sm text-muted-foreground">{g.lines.map((l) => <li key={l.id}>{l.name} ({l.unit}) — {uiText("ordered")} {l.qtyOrdered}, {uiText("received")} {l.qtyReceived}{l.batchNo ? ` — ${uiText("batch")} ${l.batchNo}` : ""}{l.note ? ` — ${uiText("note")}: ${l.note}` : ""}</li>)}</ul>
-          <div className="flex gap-2">
-            <Button size="sm" disabled={busy} onClick={() => recordQuality(g.id, "PASS")}>{uiText("PASS — credit stock")}</Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => recordQuality(g.id, "FAIL")}>{uiText("FAIL")}</Button>
-          </div>
+          <Button size="sm" disabled={busy} onClick={() => openQualityDialog(g)}>{uiText("Record quality decision")}</Button>
         </div>)}
       </CardContent>
     </Card>}
+
+    <Dialog open={!!qualityFor} onOpenChange={(v) => { if (!busy && !v) setQualityFor(null); }}><DialogContent><DialogHeader><DialogTitle>{uiText("Quality check — qty failed per line")}</DialogTitle><DialogDescription>{uiText("Leave 0 for a line that fully passed. Enter how much of the received qty failed for any line with a problem — only the accepted (received minus failed) qty is credited to stock.", "Jo line poori tarah theek hai usme 0 rehne do. Jis line me problem ho usme received qty me se kitni fail hui wo likho — sirf accepted (received minus failed) qty hi stock me judti hai.")}</DialogDescription></DialogHeader>
+      {qualityFor && <div className="space-y-3">
+        <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Received")}</TableHead><TableHead>{uiText("Qty failed")}</TableHead></TableRow></TableHeader><TableBody>
+          {qualityFor.lines.map((l) => <TableRow key={l.id}>
+            <TableCell>{l.name} ({l.unit})</TableCell><TableCell>{l.qtyReceived}</TableCell>
+            <TableCell><Input aria-label={uiText("Qty failed")} value={qualityFailedQty[l.id] ?? "0"} onChange={(e) => setQualityFailedQty((prev) => ({ ...prev, [l.id]: e.target.value }))} /></TableCell>
+          </TableRow>)}
+        </TableBody></Table>
+        <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setQualityFor(null)}>{uiText("Cancel")}</Button><Button type="button" disabled={busy} onClick={() => submitQuality(qualityFor, qualityFailedQty)}>{busy ? uiText("Saving…") : uiText("Confirm & credit stock")}</Button></DialogFooter>
+      </div>}
+    </DialogContent></Dialog>
   </section>;
 }
 

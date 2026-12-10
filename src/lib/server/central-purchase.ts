@@ -172,28 +172,36 @@ export function assertCentralPoNotReceived(materialReceivedAt: Date | null) {
 
 // Dec 2026 (Owner-requested purchase-flow spec: "GRN ... Batch number entry
 // mandatory here. Will also need an additional text field here against
-// each line item for notes."). Every PO line must get a non-empty batch
-// number at receive time; notes stay optional. Keyed by rawMaterialId —
-// every Central Purchase line is always a real raw material (never a
-// free-text general-purchase line, see the schema file's own v1-
-// simplifications note), so this is a safe, exhaustive key.
-export interface GrnReceiveLineInput { batchNo: string; note: string }
+// each line item for notes."). Dec 2026 follow-up (Owner): receive-time qty
+// must be a REAL verification entry, not an assumed ordered=received copy —
+// the vendor may genuinely short/over-deliver a line. qtyReceived is now
+// taken from this input (defaults to the ordered qty in the UI, but is
+// editable); batchNo is required only when something was actually received
+// on that line (qtyReceived > 0) — a zero-received line has nothing to
+// batch-tag. Keyed by rawMaterialId — every Central Purchase line is always
+// a real raw material (never a free-text general-purchase line, see the
+// schema file's own v1-simplifications note), so this is a safe, exhaustive
+// key.
+export interface GrnReceiveLineInput { qtyReceived: string; batchNo: string; note: string }
 export function parseGrnReceiveLines(value: unknown, poLines: { rawMaterialId: string }[]): Map<string, GrnReceiveLineInput> {
-  if (!Array.isArray(value) || value.length !== poLines.length) throw new HttpError(400, `Receive needs a batch number for exactly these ${poLines.length} line(s)`);
+  if (!Array.isArray(value) || value.length !== poLines.length) throw new HttpError(400, `Receive needs a qty and batch number for exactly these ${poLines.length} line(s)`);
   const known = new Set(poLines.map((l) => l.rawMaterialId));
   const result = new Map<string, GrnReceiveLineInput>();
   for (const [i, raw] of value.entries()) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new HttpError(400, `Invalid receive line ${i + 1}`);
     const entry = raw as Record<string, unknown>;
-    allowedFields(entry, ["rawMaterialId", "batchNo", "note"]);
+    allowedFields(entry, ["rawMaterialId", "qtyReceived", "batchNo", "note"]);
     const rawMaterialId = string(entry.rawMaterialId, `line ${i + 1} rawMaterialId`);
     if (!known.has(rawMaterialId)) throw new HttpError(400, `Line ${i + 1} rawMaterialId does not match any line on this purchase order`);
     if (result.has(rawMaterialId)) throw new HttpError(400, `Line ${i + 1} duplicates an earlier line`);
+    if (entry.qtyReceived === undefined || entry.qtyReceived === null) throw new HttpError(400, `Line ${i + 1} needs a received qty`);
+    const qtyReceived = numeric(entry.qtyReceived, `line ${i + 1} qtyReceived`);
     const batchNo = string(entry.batchNo, `line ${i + 1} batchNo`, 50);
+    if (quantity(qtyReceived, true) > 0n && !batchNo.trim()) throw new HttpError(400, `Line ${i + 1} needs a batch number — something was actually received on it`);
     const note = entry.note === undefined || entry.note === null ? "" : string(entry.note, `line ${i + 1} note`, 500);
-    result.set(rawMaterialId, { batchNo, note });
+    result.set(rawMaterialId, { qtyReceived, batchNo, note });
   }
-  if (result.size !== known.size) throw new HttpError(400, "Every purchase order line needs a receive entry with a batch number");
+  if (result.size !== known.size) throw new HttpError(400, "Every purchase order line needs a receive entry");
   return result;
 }
 
@@ -208,13 +216,13 @@ export async function receiveCentralPo(tx: Executor, actor: Identity, poId: stri
   assertCentralPoNotReceived(po.materialReceivedAt);
   const lines = await tx.select().from(centralPurchaseOrderLines).where(eq(centralPurchaseOrderLines.poId, poId));
   if (!lines.length) throw new Error("Central purchase order has no lines");
-  for (const l of lines) if (!receiveLines.has(l.rawMaterialId)) throw new HttpError(400, "Every purchase order line needs a receive entry with a batch number");
+  for (const l of lines) if (!receiveLines.has(l.rawMaterialId)) throw new HttpError(400, "Every purchase order line needs a receive entry");
 
   const grnId = randomUUID();
   await tx.insert(centralGrns).values({ id: grnId, poId, warehouseId: po.warehouseId, receivedById: actor.id, qualityResult: "PENDING" });
   await tx.insert(centralGrnLines).values(lines.map((l) => {
     const receive = receiveLines.get(l.rawMaterialId)!;
-    return { id: randomUUID(), grnId, rawMaterialId: l.rawMaterialId, qtyOrdered: l.qty, qtyReceived: l.qty, rateOrdered: l.rate, batchNo: receive.batchNo, note: receive.note };
+    return { id: randomUUID(), grnId, rawMaterialId: l.rawMaterialId, qtyOrdered: l.qty, qtyReceived: receive.qtyReceived, rateOrdered: l.rate, batchNo: receive.batchNo, note: receive.note };
   }));
   await tx.update(centralPurchaseOrders).set({ materialReceivedAt: new Date(), status: "RECEIVED" }).where(eq(centralPurchaseOrders.id, poId));
 
@@ -267,7 +275,7 @@ export async function recordCentralGrnQuality(tx: Executor, actor: Identity, grn
     const accepted = quantity(line.qtyReceived, true) - quantity(qtyFailed, true);
     if (accepted > 0n) {
       await creditWarehouseStock(tx, grn.warehouseId, line.rawMaterialId, decimal(accepted));
-      await creditLocatedBatch(tx, { warehouseId: grn.warehouseId }, line.rawMaterialId, decimal(accepted), parseBatchInput({}, false), { actorId: actor.id, sourceType: "CENTRAL_GRN", sourceId: grnId }, { unitCostTsh: line.rateOrdered });
+      await creditLocatedBatch(tx, { warehouseId: grn.warehouseId }, line.rawMaterialId, decimal(accepted), parseBatchInput(line.batchNo ? { batchNo: line.batchNo } : {}, false), { actorId: actor.id, sourceType: "CENTRAL_GRN", sourceId: grnId }, { unitCostTsh: line.rateOrdered });
     }
   }
 
