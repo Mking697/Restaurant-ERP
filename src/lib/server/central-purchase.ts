@@ -22,7 +22,8 @@ import { postCentralGrnAcceptedJournal, postCentralVendorPaymentJournal } from "
 export interface CentralLineInput { rawMaterialId: string; qty: string; rate: string; warehouseId?: string }
 export const CENTRAL_PO_LINE_MAX = 50;
 
-export function parseCentralLines(value: unknown): CentralLineInput[] {
+export function parseCentralLines(value: unknown, options?: { requireRate?: boolean }): CentralLineInput[] {
+  const requireRate = options?.requireRate ?? true;
   if (!Array.isArray(value) || value.length < 1 || value.length > CENTRAL_PO_LINE_MAX) {
     throw new HttpError(400, `Central purchase needs 1-${CENTRAL_PO_LINE_MAX} lines`);
   }
@@ -40,8 +41,17 @@ export function parseCentralLines(value: unknown): CentralLineInput[] {
     const rawMaterialId = string(line.rawMaterialId, `line ${i + 1} rawMaterialId`);
     const qty = numeric(line.qty, `line ${i + 1} qty`);
     if (Number(qty) <= 0) throw new HttpError(400, `Line ${i + 1} qty must be greater than zero`);
-    const rate = numeric(line.rate, `line ${i + 1} rate`);
-    if (Number(rate) <= 0) throw new HttpError(400, `Line ${i + 1} rate must be greater than zero`);
+    // Dec 2026 (Owner-requested restructure: "Indent is a request from a
+    // branch, cannot have a price on that"). An Indent line has no rate at
+    // all (requireRate: false) — stored internally as "0", never shown or
+    // used for any value computation at that stage. A PO/direct-PO line
+    // (requireRate: true, the default) still requires a real rate, entered
+    // only once vendor+rate are actually known.
+    let rate = "0";
+    if (requireRate || (line.rate !== undefined && line.rate !== null && line.rate !== "")) {
+      rate = numeric(line.rate, `line ${i + 1} rate`);
+      if (requireRate && Number(rate) <= 0) throw new HttpError(400, `Line ${i + 1} rate must be greater than zero`);
+    }
     const warehouseId = line.warehouseId === undefined || line.warehouseId === null || line.warehouseId === "" ? undefined : string(line.warehouseId, `line ${i + 1} warehouseId`);
     return warehouseId ? { rawMaterialId, qty, rate, warehouseId } : { rawMaterialId, qty, rate };
   });
@@ -67,14 +77,8 @@ export function appliesCentralValueGate(valueTsh: string, thresholdTsh: string |
   return centi(valueTsh) >= centi(thresholdTsh);
 }
 
-function linesEqual(a: CentralLineInput[], b: CentralLineInput[]): boolean {
-  if (a.length !== b.length) return false;
-  // Dec 2026: also compares the resolved warehouseId (undefined treated as
-  // "falls back to the header" so it still compares equal if both sides
-  // agree on that) — prevents a line's destination being swapped between
-  // Request approval and PO creation without invalidating the match.
-  return a.every((lineA, i) => { const lineB = b[i]; return lineA.rawMaterialId === lineB.rawMaterialId && lineA.qty === lineB.qty && lineA.rate === lineB.rate && (lineA.warehouseId ?? "") === (lineB.warehouseId ?? ""); });
-}
+// Dec 2026 (Owner-requested restructure: no longer used — replaced by
+// assertRequestsConsumable's own material-level qty-coverage check below.
 
 // Dec 2026 (Owner-requested: "ek hi PO me dono location ke liye purchasing
 // ho sake, item select karte hi decide ho jaaye ki Central Warehouse ya
@@ -100,24 +104,24 @@ async function resolveAndAuthorizeDestinations(tx: Executor, actor: Identity, he
   return resolved;
 }
 
-// --- Dec 2026 (Owner-requested purchase-flow spec addition): per-line VAT%
-// and an optional batch-number placeholder, captured at PO-create time. Kept
-// as a SEPARATE optional input from `lines` above (never folded into
-// CentralLineInput/parseCentralLines) so the Request<->PO `linesEqual` match
-// above is completely untouched — a Central Purchase Request locked BEFORE
-// this feature existed, or one that simply never set these, still creates a
-// PO normally with the defaults (18% VAT, no batch hint).
-export interface CentralPoLineExtra { vatPercent: string; batchNoHint: string }
+// --- Dec 2026 (Owner-requested purchase-flow spec addition): per-line VAT%,
+// captured at PO-create time. Kept as a SEPARATE optional input from
+// `lines` above. Dec 2026 restructure: batchNoHint REMOVED entirely per
+// Owner's explicit ask ("batch number sirf GRN par, PO/Indent par nahi") —
+// the real, binding batch number is only ever entered at GRN (Receive
+// Material); centralPurchaseOrderLines.batchNoHint column is kept (always
+// "") only so older rows that already have a value still read fine.
+export interface CentralPoLineExtra { vatPercent: string }
 export function parseCentralPoLineExtras(value: unknown, lines: CentralLineInput[]): Map<string, CentralPoLineExtra> {
   const result = new Map<string, CentralPoLineExtra>();
-  for (const line of lines) result.set(line.rawMaterialId, { vatPercent: "18", batchNoHint: "" });
+  for (const line of lines) result.set(line.rawMaterialId, { vatPercent: "18" });
   if (value === undefined || value === null) return result;
   if (!Array.isArray(value)) throw new HttpError(400, "lineExtras must be an array");
   const known = new Set(lines.map((l) => l.rawMaterialId));
   for (const [i, raw] of value.entries()) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new HttpError(400, `Invalid lineExtras entry ${i + 1}`);
     const entry = raw as Record<string, unknown>;
-    allowedFields(entry, ["rawMaterialId", "vatPercent", "batchNoHint"]);
+    allowedFields(entry, ["rawMaterialId", "vatPercent"]);
     const rawMaterialId = string(entry.rawMaterialId, `lineExtras ${i + 1} rawMaterialId`);
     if (!known.has(rawMaterialId)) throw new HttpError(400, `lineExtras ${i + 1} rawMaterialId does not match any PO line`);
     let vatPercent = "18";
@@ -125,30 +129,26 @@ export function parseCentralPoLineExtras(value: unknown, lines: CentralLineInput
       vatPercent = numeric(entry.vatPercent, `lineExtras ${i + 1} vatPercent`);
       if (Number(vatPercent) < 0 || Number(vatPercent) > 100) throw new HttpError(400, `lineExtras ${i + 1} vatPercent must be 0-100`);
     }
-    const batchNoHint = entry.batchNoHint === undefined || entry.batchNoHint === null ? "" : string(entry.batchNoHint, `lineExtras ${i + 1} batchNoHint`, 50);
-    result.set(rawMaterialId, { vatPercent, batchNoHint });
+    result.set(rawMaterialId, { vatPercent });
   }
   return result;
 }
 
-// --- Step 0: Central Purchase Request (Owner value-threshold gate) --------
+// --- Step 0: Central Purchase Request / Indent (pure quantity request,
+// no vendor, no rate, no value-gate — see centralPurchaseRequests' own
+// schema comment for why this moved to PO-creation time) -----------------
 
-export async function submitCentralPurchaseRequest(tx: Executor, actor: Identity, warehouseId: string, vendorId: string, lines: CentralLineInput[], thresholdTsh: string | null) {
+export async function submitCentralPurchaseRequest(tx: Executor, actor: Identity, warehouseId: string, lines: CentralLineInput[]) {
   const warehouse = await assertCentralWarehouse(tx, warehouseId);
   assertWarehouseManagerAccess(actor, warehouse.type);
   const resolvedLines = await resolveAndAuthorizeDestinations(tx, actor, warehouseId, lines);
-  await assertCentralVendorEligible(tx, vendorId);
-  const valueTsh = computeCentralPurchaseValueTsh(resolvedLines);
-  const gated = appliesCentralValueGate(valueTsh, thresholdTsh);
   const id = randomUUID();
   await tx.insert(centralPurchaseRequests).values({
-    id, warehouseId, requestedById: actor.id, vendorId, linesJson: resolvedLines, valueTsh,
-    status: gated ? "PENDING_APPROVAL" : "APPROVED",
-    approvedById: gated ? null : actor.id,
-    approvedAt: gated ? null : new Date(),
+    id, warehouseId, requestedById: actor.id, vendorId: null, linesJson: resolvedLines, valueTsh: "0",
+    status: "APPROVED", approvedById: actor.id, approvedAt: new Date(),
   });
   const [row] = await tx.select().from(centralPurchaseRequests).where(eq(centralPurchaseRequests.id, id));
-  return { request: row, gated };
+  return { request: row, gated: false };
 }
 
 export async function approveCentralPurchaseRequest(tx: Executor, actor: Identity, id: string) {
@@ -171,34 +171,79 @@ export async function rejectCentralPurchaseRequest(tx: Executor, actor: Identity
   return row;
 }
 
-async function assertRequestConsumable(tx: Executor, requestId: string, warehouseId: string, vendorId: string, lines: CentralLineInput[], valueTsh: string) {
-  const [request] = await tx.select().from(centralPurchaseRequests).where(eq(centralPurchaseRequests.id, requestId)).limit(1);
-  if (!request) throw new HttpError(400, "Central purchase request not found");
-  if (request.status !== "APPROVED") throw new HttpError(409, `Central purchase request is ${request.status}, not an approved, consumable request`);
-  if (request.warehouseId !== warehouseId || request.vendorId !== vendorId) throw new HttpError(400, "Request does not match this warehouse/vendor");
-  if (request.valueTsh !== valueTsh || !linesEqual(request.linesJson as CentralLineInput[], lines)) throw new HttpError(409, "Lines/value no longer match the approved request — submit a new request");
-  await tx.update(centralPurchaseRequests).set({ status: "CONSUMED" }).where(and(eq(centralPurchaseRequests.id, requestId), eq(centralPurchaseRequests.status, "APPROVED")));
+// Dec 2026 (Owner-requested restructure: "no option to raise a single PO
+// with multiple indents"). Replaces the old exact-match linesEqual gate:
+// an Indent (now qty-only, no rate) is "consumable" by a PO as long as
+// EVERY one of its lines (by material) is fully covered by the PO's own
+// lines for that material — summed across every selected Indent, since a
+// single PO can now combine several. Rate/VAT/destination are decided
+// fresh at PO time and never compared back to the Indent.
+async function assertRequestsConsumable(tx: Executor, requestIds: string[], warehouseId: string, poLines: CentralLineInput[]) {
+  if (!requestIds.length) return;
+  if (new Set(requestIds).size !== requestIds.length) throw new HttpError(400, "Duplicate Indent in this Purchase Order");
+  const poQtyByMaterial = new Map<string, bigint>();
+  for (const line of poLines) poQtyByMaterial.set(line.rawMaterialId, (poQtyByMaterial.get(line.rawMaterialId) ?? 0n) + quantity(line.qty, true));
+  const requiredQtyByMaterial = new Map<string, bigint>();
+  for (const requestId of requestIds) {
+    const [request] = await tx.select().from(centralPurchaseRequests).where(eq(centralPurchaseRequests.id, requestId)).limit(1);
+    if (!request) throw new HttpError(400, `Indent ${requestId} not found`);
+    if (request.status !== "APPROVED") throw new HttpError(409, `Indent is ${request.status}, not an approved, consumable Indent`);
+    if (request.warehouseId !== warehouseId) throw new HttpError(400, "Indent does not match this Purchase Order's warehouse");
+    for (const line of request.linesJson as CentralLineInput[]) requiredQtyByMaterial.set(line.rawMaterialId, (requiredQtyByMaterial.get(line.rawMaterialId) ?? 0n) + quantity(line.qty, true));
+  }
+  for (const [rawMaterialId, requiredQty] of requiredQtyByMaterial) {
+    const covered = poQtyByMaterial.get(rawMaterialId) ?? 0n;
+    if (covered < requiredQty) throw new HttpError(409, `Purchase Order does not cover the full Indent quantity for material ${rawMaterialId}`);
+  }
+  for (const requestId of requestIds) await tx.update(centralPurchaseRequests).set({ status: "CONSUMED" }).where(and(eq(centralPurchaseRequests.id, requestId), eq(centralPurchaseRequests.status, "APPROVED")));
 }
 
-// --- Step 1: Buy (create the Central PO from an APPROVED request) ---------
+// --- Step 1: Buy (create the Central PO from 0+ APPROVED Indents, or a
+// fully direct PO with none at all) ------------------------------------
 
-export async function createCentralPurchaseOrder(tx: Executor, actor: Identity, warehouseId: string, vendorId: string, requestId: string, lines: CentralLineInput[], lineExtras?: Map<string, CentralPoLineExtra>) {
+export async function createCentralPurchaseOrder(tx: Executor, actor: Identity, warehouseId: string, vendorId: string, requestIds: string[], lines: CentralLineInput[], lineExtras: Map<string, CentralPoLineExtra> | undefined, thresholdTsh: string | null) {
   const warehouse = await assertCentralWarehouse(tx, warehouseId);
   assertWarehouseManagerAccess(actor, warehouse.type);
   assertModule(actor, "PURCHASE_ORDER");
   const resolvedLines = await resolveAndAuthorizeDestinations(tx, actor, warehouseId, lines);
+  await assertCentralVendorEligible(tx, vendorId);
+  await assertRequestsConsumable(tx, requestIds, warehouseId, resolvedLines);
+  // Dec 2026 (Owner-requested restructure): the value-gate moves here from
+  // the old Indent stage — real rate only exists now, once a vendor is
+  // actually chosen. A gated PO is created but held PENDING_OWNER_APPROVAL;
+  // see approveCentralPurchaseOrder for the Owner's sign-off step, and
+  // receiveCentralPo/bill-upload for the guard blocking it from proceeding
+  // until approved.
   const valueTsh = computeCentralPurchaseValueTsh(resolvedLines);
-  await assertRequestConsumable(tx, requestId, warehouseId, vendorId, resolvedLines, valueTsh);
+  const gated = appliesCentralValueGate(valueTsh, thresholdTsh);
 
   const id = randomUUID();
   const poNumber = await generatePoNumber(tx);
-  await tx.insert(centralPurchaseOrders).values({ id, poNumber, warehouseId, vendorId, requestId, createdById: actor.id, status: "CREATED", boughtAt: new Date() });
+  await tx.insert(centralPurchaseOrders).values({
+    id, poNumber, warehouseId, vendorId, requestId: requestIds[0] ?? null, sourceRequestIds: requestIds, createdById: actor.id,
+    status: gated ? "PENDING_OWNER_APPROVAL" : "CREATED", valueTsh,
+    approvedById: gated ? null : actor.id, approvedAt: gated ? null : new Date(),
+    boughtAt: new Date(),
+  });
   await tx.insert(centralPurchaseOrderLines).values(resolvedLines.map((l) => {
     const extra = lineExtras?.get(l.rawMaterialId);
-    return { id: randomUUID(), poId: id, rawMaterialId: l.rawMaterialId, qty: l.qty, rate: l.rate, vatPercent: extra?.vatPercent ?? "18", batchNoHint: extra?.batchNoHint ?? "", warehouseId: l.warehouseId ?? warehouseId };
+    return { id: randomUUID(), poId: id, rawMaterialId: l.rawMaterialId, qty: l.qty, rate: l.rate, vatPercent: extra?.vatPercent ?? "18", batchNoHint: "", warehouseId: l.warehouseId ?? warehouseId };
   }));
   const [row] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, id));
-  return { purchaseOrder: row, lines: resolvedLines };
+  return { purchaseOrder: row, lines: resolvedLines, gated };
+}
+
+// Dec 2026 (Owner-requested restructure): Owner-only sign-off for a PO the
+// value-gate held back at creation time. Flips PENDING_OWNER_APPROVAL ->
+// CREATED so Bill Upload / Receive Material can proceed.
+export async function approveCentralPurchaseOrder(tx: Executor, actor: Identity, poId: string) {
+  assertOwner(actor);
+  const [po] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, poId)).limit(1);
+  if (!po) throw new HttpError(404, "Central purchase order not found");
+  if (po.status !== "PENDING_OWNER_APPROVAL") throw new HttpError(409, "This purchase order is not pending Owner approval");
+  await tx.update(centralPurchaseOrders).set({ status: "CREATED", approvedById: actor.id, approvedAt: new Date() }).where(eq(centralPurchaseOrders.id, poId));
+  const [row] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, poId));
+  return row;
 }
 
 export function assertCentralPoNotBilled(billUploadedAt: Date | null) {
@@ -249,6 +294,7 @@ export async function receiveCentralPo(tx: Executor, actor: Identity, poId: stri
   assertModule(actor, "PURCHASE_ORDER");
   const [po] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, poId)).limit(1);
   if (!po) throw new HttpError(404, "Central purchase order not found");
+  if (po.status === "PENDING_OWNER_APPROVAL") throw new HttpError(409, "This purchase order needs Owner approval before Material can be received");
   const warehouse = await assertCentralWarehouse(tx, po.warehouseId);
   assertWarehouseManagerAccess(actor, warehouse.type);
   assertCentralPoNotReceived(po.materialReceivedAt);

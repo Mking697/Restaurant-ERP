@@ -2,21 +2,19 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { centralPurchaseRequests } from "@/db/schema/central-purchase";
 import { users } from "@/db/schema/auth";
-import { vendors } from "@/db/schema/vendors";
 import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json, string } from "@/lib/server/http";
 import { assertModule, assertAnyWarehouseManagerRole, assertWarehouseManagerAccess, HttpError } from "@/lib/server/permissions";
 import { allowedFields } from "@/lib/server/purchase";
-import { readBusinessPolicy } from "@/lib/server/business-policy";
 import { parseCentralLines, submitCentralPurchaseRequest } from "@/lib/server/central-purchase";
 import { assertCentralWarehouse } from "@/lib/server/warehouse-stock";
-import { ensureVendor } from "../../purchase/_shared";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// GET /api/central-purchase/requests?warehouseId= — Owner's review queue +
-// requester's own status check, same shape as general-purchase-requests.
+// GET /api/central-purchase/requests?warehouseId= — the Indent list. Dec
+// 2026 restructure: an Indent has no vendor anymore (see schema comment),
+// so there is no vendor join here.
 export async function GET(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
@@ -27,7 +25,7 @@ export async function GET(request: Request) {
     // confirms the actor manages SOME warehouse, not that it's THIS one — a
     // CENTRAL_STORE_MGR could previously pass an arbitrary BASE_KITCHEN
     // warehouseId (or omit it) and read the other kitchen's full purchase
-    // request/vendor/value history. Owner only is exempt (sees everything).
+    // request history. Owner only is exempt (sees everything).
     if (actor.role !== "SUPER_ADMIN") {
       if (!warehouseId) throw new HttpError(400, "Select your own warehouse to view its purchase requests");
       const warehouse = await assertCentralWarehouse(db, warehouseId);
@@ -37,14 +35,12 @@ export async function GET(request: Request) {
       .select({
         id: centralPurchaseRequests.id, warehouseId: centralPurchaseRequests.warehouseId,
         requestedById: centralPurchaseRequests.requestedById, requestedBy: users.name,
-        vendorId: centralPurchaseRequests.vendorId, vendor: vendors.name,
-        linesJson: centralPurchaseRequests.linesJson, valueTsh: centralPurchaseRequests.valueTsh,
-        status: centralPurchaseRequests.status, approvedById: centralPurchaseRequests.approvedById,
+        linesJson: centralPurchaseRequests.linesJson, status: centralPurchaseRequests.status,
+        approvedById: centralPurchaseRequests.approvedById,
         approvedAt: centralPurchaseRequests.approvedAt, createdAt: centralPurchaseRequests.createdAt,
       })
       .from(centralPurchaseRequests)
       .innerJoin(users, eq(users.id, centralPurchaseRequests.requestedById))
-      .innerJoin(vendors, eq(vendors.id, centralPurchaseRequests.vendorId))
       .where(warehouseId ? eq(centralPurchaseRequests.warehouseId, warehouseId) : undefined)
       .orderBy(centralPurchaseRequests.createdAt)
       .limit(200);
@@ -52,23 +48,22 @@ export async function GET(request: Request) {
   });
 }
 
-// POST /api/central-purchase/requests — any PURCHASE_ORDER actor can raise
-// a Central Purchase request; gated by the Owner's existing indent value
-// threshold (see submitCentralPurchaseRequest's own comment for why this
-// reuses that policy number rather than adding a new one).
+// POST /api/central-purchase/requests — Dec 2026 restructure (Owner-
+// requested: "Indent is a request from a branch, cannot have a price on
+// that"). Any PURCHASE_ORDER actor can raise an Indent — just material +
+// qty (+ optional per-line destination); no vendor, no rate, always
+// immediately APPROVED (no value-gate at this stage anymore — see
+// createCentralPurchaseOrder for where that moved).
 export async function POST(request: Request) {
   return api(async () => {
     const result = await mutate(request, async (tx, actor) => {
       assertModule(actor, "PURCHASE_ORDER");
       const input = await body(request);
-      allowedFields(input, ["warehouseId", "vendorId", "lines"]);
+      allowedFields(input, ["warehouseId", "lines"]);
       const warehouseId = string(input.warehouseId, "warehouseId");
       await assertCentralWarehouse(tx, warehouseId);
-      const vendorId = string(input.vendorId, "vendorId");
-      await ensureVendor(tx, vendorId);
-      const lines = parseCentralLines(input.lines);
-      const policy = await readBusinessPolicy();
-      return submitCentralPurchaseRequest(tx, actor, warehouseId, vendorId, lines, policy.indentValueThresholdTsh);
+      const lines = parseCentralLines(input.lines, { requireRate: false });
+      return submitCentralPurchaseRequest(tx, actor, warehouseId, lines);
     });
     return json(result, 201);
   });

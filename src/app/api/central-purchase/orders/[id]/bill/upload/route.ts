@@ -53,6 +53,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       assertWarehouseManagerAccess(actor, warehouse.type);
     }
     assertCentralPoNotBilled(po.billUploadedAt);
+    if (po.status === "PENDING_OWNER_APPROVAL") throw new HttpError(409, "This purchase order needs Owner approval before a bill can be uploaded");
 
     const pathname = billDocumentPathname(po.warehouseId, id, doc.ext);
     const stored = await uploadPurchaseDocument(pathname, buffer, doc.contentType);
@@ -66,6 +67,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
           assertWarehouseManagerAccess(mutateActor, warehouse.type);
         }
         assertCentralPoNotBilled(current.billUploadedAt);
+        if (current.status === "PENDING_OWNER_APPROVAL") throw new HttpError(409, "This purchase order needs Owner approval before a bill can be uploaded");
         await tx.update(centralPurchaseOrders).set({ billBlobPathname: stored, billContentType: doc.contentType, billUploadedAt: new Date() }).where(eq(centralPurchaseOrders.id, id));
         const [row] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, id));
         return { purchaseOrder: row };

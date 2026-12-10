@@ -47,7 +47,7 @@ export const centralPurchaseRequests = pgTable(
     id: text("id").primaryKey(),
     warehouseId: text("warehouse_id").notNull().references(() => warehouses.id),
     requestedById: text("requested_by_id").notNull().references(() => users.id),
-    vendorId: text("vendor_id").notNull().references(() => vendors.id),
+    vendorId: text("vendor_id").references(() => vendors.id),
     linesJson: jsonb("lines_json").notNull(), // [{ rawMaterialId, qty, rate }] — the exact lines this approval covers
     valueTsh: numeric("value_tsh", { precision: 14, scale: 2 }).notNull(),
     status: centralPurchaseRequestStatusEnum("status").notNull().default("PENDING_APPROVAL"),
@@ -58,7 +58,14 @@ export const centralPurchaseRequests = pgTable(
   (table) => [index("central_purchase_requests_warehouse_id_idx").on(table.warehouseId)]
 );
 
-export const centralPoStatusEnum = pgEnum("central_po_status", ["CREATED", "RECEIVED", "CLOSED"]);
+// Dec 2026 (Owner-requested restructure: "Indent is a request from a
+// branch, cannot have a price on that"). An Indent (Central Purchase
+// Request) is now a pure QUANTITY request — no vendor, no rate, no
+// value-gate at this stage (that was the OLD design; see git history for
+// the pre-Dec-2026 comment). The Owner's value-threshold approval instead
+// now applies at PO-creation time, once a real vendor+rate exist — see
+// centralPoStatusEnum's PENDING_OWNER_APPROVAL and createCentralPurchaseOrder.
+export const centralPoStatusEnum = pgEnum("central_po_status", ["CREATED", "PENDING_OWNER_APPROVAL", "RECEIVED", "CLOSED"]);
 
 export const centralPurchaseOrders = pgTable(
   "central_purchase_orders",
@@ -67,9 +74,22 @@ export const centralPurchaseOrders = pgTable(
     poNumber: text("po_number").notNull().unique(),
     warehouseId: text("warehouse_id").notNull().references(() => warehouses.id),
     vendorId: text("vendor_id").notNull().references(() => vendors.id),
-    requestId: text("request_id").notNull().references(() => centralPurchaseRequests.id),
+    // Dec 2026 (Owner-requested restructure: "no option to raise a single PO
+    // with multiple indents"). requestId (single) is kept only for any old
+    // PO row created before this change; every NEW PO stores its full list
+    // of consumed Indents in sourceRequestIds instead (empty array = a
+    // direct PO raised with no Indent at all, also newly allowed).
+    requestId: text("request_id").references(() => centralPurchaseRequests.id),
+    sourceRequestIds: jsonb("source_request_ids").notNull().default([]),
     createdById: text("created_by_id").notNull().references(() => users.id),
     status: centralPoStatusEnum("status").notNull().default("CREATED"),
+    // Dec 2026 (Owner-requested restructure): the real PO value (qty x rate,
+    // excl. VAT) — now computable because rate is entered HERE (not at the
+    // Indent anymore). Drives both the value-gate below and the "Total
+    // Amount" the Owner asked to see on the PO screen itself.
+    valueTsh: numeric("value_tsh", { precision: 14, scale: 2 }).notNull().default("0"),
+    approvedById: text("approved_by_id").references(() => users.id),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
     boughtAt: timestamp("bought_at", { withTimezone: true }).notNull().defaultNow(),
     billBlobPathname: text("bill_blob_pathname").notNull().default(""),
     billContentType: text("bill_content_type").notNull().default(""),

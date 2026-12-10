@@ -7,6 +7,7 @@ import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json, string } from "@/lib/server/http";
 import { assertModule, assertAnyWarehouseManagerRole, assertWarehouseManagerAccess, HttpError } from "@/lib/server/permissions";
 import { allowedFields } from "@/lib/server/purchase";
+import { readBusinessPolicy } from "@/lib/server/business-policy";
 import { createCentralPurchaseOrder, parseCentralLines, parseCentralPoLineExtras } from "@/lib/server/central-purchase";
 import { assertCentralWarehouse } from "@/lib/server/warehouse-stock";
 import { ensureRawMaterial, ensureVendor } from "../../purchase/_shared";
@@ -34,6 +35,7 @@ export async function GET(request: Request) {
         id: centralPurchaseOrders.id, poNumber: centralPurchaseOrders.poNumber, warehouseId: centralPurchaseOrders.warehouseId,
         warehouseAddress: warehouses.address,
         vendorId: centralPurchaseOrders.vendorId, vendor: vendors.name, status: centralPurchaseOrders.status,
+        valueTsh: centralPurchaseOrders.valueTsh, sourceRequestIds: centralPurchaseOrders.sourceRequestIds,
         boughtAt: centralPurchaseOrders.boughtAt, billUploadedAt: centralPurchaseOrders.billUploadedAt,
         materialReceivedAt: centralPurchaseOrders.materialReceivedAt, createdAt: centralPurchaseOrders.createdAt,
       })
@@ -44,30 +46,34 @@ export async function GET(request: Request) {
       .orderBy(centralPurchaseOrders.createdAt)
       .limit(200);
     if (!rows.length) return json({ centralPurchaseOrders: [] });
-    const allLines = await db.select({ poId: centralPurchaseOrderLines.poId, rawMaterialId: centralPurchaseOrderLines.rawMaterialId, qty: centralPurchaseOrderLines.qty, rate: centralPurchaseOrderLines.rate, vatPercent: centralPurchaseOrderLines.vatPercent, batchNoHint: centralPurchaseOrderLines.batchNoHint, warehouseId: centralPurchaseOrderLines.warehouseId }).from(centralPurchaseOrderLines);
+    const allLines = await db.select({ poId: centralPurchaseOrderLines.poId, rawMaterialId: centralPurchaseOrderLines.rawMaterialId, qty: centralPurchaseOrderLines.qty, rate: centralPurchaseOrderLines.rate, vatPercent: centralPurchaseOrderLines.vatPercent, warehouseId: centralPurchaseOrderLines.warehouseId }).from(centralPurchaseOrderLines);
     const byPo = new Map<string, typeof allLines>();
     for (const line of allLines) { const bucket = byPo.get(line.poId) ?? []; bucket.push(line); byPo.set(line.poId, bucket); }
     return json({ centralPurchaseOrders: rows.map((r) => ({ ...r, lines: byPo.get(r.id) ?? [] })) });
   });
 }
 
-// POST /api/central-purchase/orders — Step 1 (Buy). Requires an APPROVED,
-// not-yet-consumed Central Purchase Request matching this exact
-// warehouse/vendor/lines (see createCentralPurchaseOrder).
+// POST /api/central-purchase/orders — Step 1 (Buy). Dec 2026 restructure
+// (Owner-requested): accepts 0+ Indents (`requestIds`, was a single
+// `requestId`) so one PO can combine several, or none at all for a fully
+// direct PO. Vendor + real rate are chosen HERE (the Indent no longer
+// carries either) — the Owner's existing value-threshold approval gate
+// moved to this exact point (see createCentralPurchaseOrder).
 export async function POST(request: Request) {
   return api(async () => {
     const result = await mutate(request, async (tx, actor) => {
       assertModule(actor, "PURCHASE_ORDER");
       const input = await body(request);
-      allowedFields(input, ["warehouseId", "vendorId", "requestId", "lines", "lineExtras"]);
+      allowedFields(input, ["warehouseId", "vendorId", "requestIds", "lines", "lineExtras"]);
       const warehouseId = string(input.warehouseId, "warehouseId");
       const vendorId = string(input.vendorId, "vendorId");
       await ensureVendor(tx, vendorId);
-      const requestId = string(input.requestId, "requestId");
+      const requestIds = Array.isArray(input.requestIds) ? input.requestIds.map((r, i) => string(r, `requestIds ${i + 1}`)) : [];
       const lines = parseCentralLines(input.lines);
       for (const line of lines) await ensureRawMaterial(tx, line.rawMaterialId);
       const lineExtras = parseCentralPoLineExtras(input.lineExtras, lines);
-      return createCentralPurchaseOrder(tx, actor, warehouseId, vendorId, requestId, lines, lineExtras);
+      const policy = await readBusinessPolicy();
+      return createCentralPurchaseOrder(tx, actor, warehouseId, vendorId, requestIds, lines, lineExtras, policy.indentValueThresholdTsh);
     });
     return json(result, 201);
   });
