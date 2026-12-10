@@ -42,7 +42,7 @@ interface GrnRow { id: string; poId: string; qualityResult: string; receivedBy: 
 // hai"). warehouses can now mix both types in one list; when it does, each
 // dropdown option is suffixed with its type so the choice stays
 // unambiguous even if two warehouses share a similar name.
-export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel }: { warehouses: { id: string; name: string; address?: string; type?: "CENTRAL" | "BASE_KITCHEN" }[]; materials: Material[]; warehouseTypeLabel?: string }) {
+export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel, prefillLine, onPrefillConsumed }: { warehouses: { id: string; name: string; address?: string; type?: "CENTRAL" | "BASE_KITCHEN" }[]; materials: Material[]; warehouseTypeLabel?: string; prefillLine?: { rawMaterialId: string; qty: string; warehouseId: string } | null; onPrefillConsumed?: () => void }) {
   const uiText = useUiCopy();
   const actor = useCurrentUser();
   const allowed = hasCurrentModule(actor, "PURCHASE_ORDER");
@@ -76,6 +76,17 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
       setLocationsCache((prev) => ({ ...prev, [rawMaterialId]: data }));
     } catch { setLocationsCache((prev) => ({ ...prev, [rawMaterialId]: "error" })); }
   }
+  // Dec 2026 (Owner-requested improvement: "Vendor rate history — pichhli
+  // baar jo rate tha wo auto-suggest ho"). Fetched on material select (only
+  // when a vendor is already chosen); prefills the line's rate ONLY if that
+  // field is still empty — never overwrites a rate someone already typed.
+  async function suggestLastRate(i: number, rawMaterialId: string) {
+    if (!rawMaterialId || !vendorId) return;
+    try {
+      const data = await requestJson<{ lastRate: string | null }>(`/api/central-purchase/vendor-rates?vendorId=${encodeURIComponent(vendorId)}&rawMaterialId=${encodeURIComponent(rawMaterialId)}`);
+      if (data.lastRate) setLines((prev) => prev.map((l, idx) => (idx === i && !l.rate ? { ...l, rate: data.lastRate! } : l)));
+    } catch { /* best-effort suggestion only — never block the form */ }
+  }
   function locationsSummary(rawMaterialId: string, uiText: (en: string, hi?: string) => string): string {
     const entry = locationsCache[rawMaterialId];
     if (!rawMaterialId) return "";
@@ -104,6 +115,13 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
   const [receiveLines, setReceiveLines] = React.useState<{ rawMaterialId: string; qtyReceived: string; batchNo: string; note: string }[]>([]);
   const [qualityFor, setQualityFor] = React.useState<GrnRow | null>(null);
   const [qualityFailedQty, setQualityFailedQty] = React.useState<Record<string, string>>({});
+  // Dec 2026 (Owner-requested purchase-flow spec: "GRN ... Option to select
+  // multiple POs" — one vendor delivery trip can cover several POs). Each
+  // selected PO still becomes its own real GRN underneath (see
+  // receiveCentralPosBatch) — this state just drives the combined UI.
+  const [selectedReceiveIds, setSelectedReceiveIds] = React.useState<Set<string>>(new Set());
+  const [multiReceiveFor, setMultiReceiveFor] = React.useState<PoRow[] | null>(null);
+  const [multiReceiveLines, setMultiReceiveLines] = React.useState<Record<string, { rawMaterialId: string; qtyReceived: string; batchNo: string; note: string }[]>>({});
   // Dec 2026 (Owner-requested purchase-flow spec: "In the PO, should
   // reflect the detailed address of the specified location for the vendor
   // to understand"). Owner-only edit of this warehouse's own address.
@@ -152,6 +170,23 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
   const [editVendorBusy, setEditVendorBusy] = React.useState(false);
 
   React.useEffect(() => { if (!warehouseId && warehouses[0]) setWarehouseId(warehouses[0].id); }, [warehouses, warehouseId]);
+
+  // Dec 2026 (Owner-requested improvement: "Low-stock → auto-suggest
+  // Indent"). When the parent (Purchasing page's low-stock reminder) asks
+  // to prefill a line, append one with that material/qty/destination
+  // instead of forcing the Owner to re-type it, then tell the parent it's
+  // been consumed so the same reminder doesn't keep re-adding itself.
+  React.useEffect(() => {
+    if (!prefillLine) return;
+    setLines((prev) => {
+      const blankIdx = prev.findIndex((l) => !l.rawMaterialId);
+      const line = { rawMaterialId: prefillLine.rawMaterialId, qty: prefillLine.qty, rate: "", warehouseId: prefillLine.warehouseId };
+      if (blankIdx >= 0) return prev.map((l, i) => (i === blankIdx ? line : l));
+      return [...prev, line];
+    });
+    onPrefillConsumed?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefillLine]);
 
   const load = React.useCallback(async () => {
     if (!allowed || !warehouseId) return;
@@ -279,6 +314,27 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     finally { setBusy(false); }
   }
 
+  function openMultiReceiveDialog() {
+    const pos = orders.filter((o) => selectedReceiveIds.has(o.id));
+    if (pos.length < 2) return;
+    const vendorIds = new Set(pos.map((p) => p.vendorId));
+    if (vendorIds.size > 1) { notifyError(uiText("Selected POs must all be from the same vendor — a multi-PO receive is one vendor's single delivery trip.", "Chuni hui POs sab ek hi vendor ki honi chahiye — multi-PO receive ek hi vendor ki ek delivery trip hoti hai.")); return; }
+    setMultiReceiveFor(pos);
+    setMultiReceiveLines(Object.fromEntries(pos.map((po) => [po.id, po.lines.map((l) => ({ rawMaterialId: l.rawMaterialId, qtyReceived: l.qty, batchNo: l.batchNoHint || "", note: "" }))])));
+  }
+
+  async function submitMultiReceive() {
+    if (busy || !multiReceiveFor) return; setBusy(true); setError("");
+    try {
+      const pos = multiReceiveFor.map((po) => ({ poId: po.id, lines: multiReceiveLines[po.id] ?? [] }));
+      await requestJson("/api/central-purchase/orders/receive-batch", { method: "POST", body: JSON.stringify({ pos }) });
+      notify(uiText(`Received ${multiReceiveFor.length} purchase orders together.`, `${multiReceiveFor.length} purchase orders ek saath receive ho gaye.`));
+      setMultiReceiveFor(null); setSelectedReceiveIds(new Set());
+      await load();
+    } catch (err) { const msg = err instanceof Error ? err.message : "Receive failed"; setError(msg); notifyError(msg); }
+    finally { setBusy(false); }
+  }
+
   function openQualityDialog(g: GrnRow) {
     setQualityFor(g);
     setQualityFailedQty(Object.fromEntries(g.lines.map((l) => [l.id, "0"])));
@@ -395,7 +451,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
           </label>
           {lines.map((line, i) => <div key={i} className="space-y-1">
             <div className="grid grid-cols-[2fr_1fr_1fr_1.4fr_auto] gap-2">
-              <Select required value={line.rawMaterialId} onChange={(e) => { updateLine(i, { rawMaterialId: e.target.value }); void loadLocations(e.target.value); }}><option value="">{uiText("Material")}</option>{materials.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select>
+              <Select required value={line.rawMaterialId} onChange={(e) => { updateLine(i, { rawMaterialId: e.target.value }); void loadLocations(e.target.value); void suggestLastRate(i, e.target.value); }}><option value="">{uiText("Material")}</option>{materials.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select>
               <Input required type="number" min="0.001" step="0.001" placeholder={uiText("Qty")} value={line.qty} onChange={(e) => updateLine(i, { qty: e.target.value })} />
               <Input required type="number" min="0.01" step="0.01" placeholder={uiText("Rate (TSh)")} value={line.rate} onChange={(e) => updateLine(i, { rate: e.target.value })} />
               <Select aria-label={uiText("Destination — Central Warehouse or Base Kitchen", "Destination — Central Warehouse ya Base Kitchen")} value={line.warehouseId || warehouseId} onChange={(e) => updateLine(i, { warehouseId: e.target.value })}>
@@ -453,15 +509,17 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     <Card>
       <CardHeader><CardTitle className="flex items-center gap-2"><PackageCheck className="size-4 text-muted-foreground" />{uiText("3. Purchase Orders")}</CardTitle></CardHeader>
       <CardContent>
-        {loading ? <TableSkeleton cols={6} /> : <Table><TableHeader><TableRow><TableHead>{uiText("PO #")}</TableHead><TableHead>{uiText("Vendor")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead>{uiText("Bill")}</TableHead><TableHead>{uiText("Received")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
+        {selectedReceiveIds.size > 1 && <div className="mb-2"><Button size="sm" disabled={busy} onClick={openMultiReceiveDialog}>{uiText(`Receive ${selectedReceiveIds.size} selected POs together`, `${selectedReceiveIds.size} chuni hui POs ek saath receive karein`)}</Button></div>}
+        {loading ? <TableSkeleton cols={6} /> : <Table><TableHeader><TableRow><TableHead></TableHead><TableHead>{uiText("PO #")}</TableHead><TableHead>{uiText("Vendor")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead>{uiText("Bill")}</TableHead><TableHead>{uiText("Received")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
           {orders.map((o) => <React.Fragment key={o.id}><TableRow>
-            <TableCell>{o.poNumber} <Button type="button" size="sm" variant="outline" className="ml-1" onClick={() => setExpandedPoId((cur) => (cur === o.id ? "" : o.id))}>{expandedPoId === o.id ? uiText("Hide lines") : uiText("View lines")}</Button></TableCell><TableCell>{o.vendor}</TableCell>
+            <TableCell>{!o.materialReceivedAt && o.billUploadedAt && <input type="checkbox" aria-label={uiText("Select for multi-PO receive")} checked={selectedReceiveIds.has(o.id)} onChange={(e) => setSelectedReceiveIds((prev) => { const next = new Set(prev); if (e.target.checked) next.add(o.id); else next.delete(o.id); return next; })} />}</TableCell>
+            <TableCell>{o.poNumber} <Button type="button" size="sm" variant="outline" className="ml-1" onClick={() => setExpandedPoId((cur) => (cur === o.id ? "" : o.id))}>{expandedPoId === o.id ? uiText("Hide lines") : uiText("View lines")}</Button> <Button asChild type="button" size="sm" variant="outline" className="ml-1"><a href={`/purchasing/po/${o.id}/print`} target="_blank" rel="noreferrer">{uiText("Print / Share", "Print / Share")}</a></Button></TableCell><TableCell>{o.vendor}</TableCell>
             <TableCell><Badge variant={STATUS_VARIANT[o.status] ?? "outline"}>{o.status}</Badge></TableCell>
             <TableCell>{o.billUploadedAt ? <ViewCentralBillButton poId={o.id} /> : <BillUploadInline id={o.id} onDone={load} />}</TableCell>
             <TableCell>{o.materialReceivedAt ? uiText("Yes") : (o.billUploadedAt || true) && <Button size="sm" variant="outline" disabled={busy} onClick={() => openReceiveDialog(o)}>{uiText("Receive Material")}</Button>}</TableCell>
             <TableCell><InvoiceInline po={o} canPay={canPay} onApprovePayment={approvePayment} onMarkPaid={markPaid} onDone={load} busy={busy} uiText={uiText} /></TableCell>
           </TableRow>
-          {expandedPoId === o.id && <TableRow><TableCell colSpan={6}>
+          {expandedPoId === o.id && <TableRow><TableCell colSpan={7}>
             <p className="mb-1 text-xs text-muted-foreground">{uiText("Delivery address")}: {o.warehouseAddress || uiText("not set", "set nahi hai")}</p>
             <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Qty")}</TableHead><TableHead>{uiText("Rate (excl. VAT)")}</TableHead><TableHead>{uiText("VAT %")}</TableHead><TableHead>{uiText("Batch placeholder")}</TableHead><TableHead>{uiText("Destination")}</TableHead></TableRow></TableHeader><TableBody>
               {o.lines.map((l, i) => <TableRow key={i}><TableCell>{materialLabel(l.rawMaterialId)}</TableCell><TableCell>{l.qty}</TableCell><TableCell>{l.rate}</TableCell><TableCell>{l.vatPercent ?? "18"}%</TableCell><TableCell>{l.batchNoHint || "—"}</TableCell><TableCell>{warehouseLabel(l.warehouseId)}</TableCell></TableRow>)}
@@ -485,6 +543,23 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
         </TableBody></Table>
         <p className="text-xs text-muted-foreground">{uiText("Pre-filled with the ordered qty — change it if the vendor actually delivered less (or more). A batch number is only required for a line that actually received something.", "Yahan ordered qty pehle se bhari hai — agar vendor ne kam (ya zyada) diya ho to badal do. Batch number sirf unhi lines ke liye zaroori hai jinmein kuch mila ho.")}</p>
         <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setReceiveFor(null)}>{uiText("Cancel")}</Button><Button type="button" disabled={busy || receiveLines.some((l) => !/^\d{1,9}(\.\d{1,3})?$/.test(l.qtyReceived) || (Number(l.qtyReceived) > 0 && !l.batchNo.trim()))} onClick={() => receivePo(receiveFor, receiveLines)}>{busy ? uiText("Recording…") : uiText("Confirm Receive")}</Button></DialogFooter>
+      </div>}
+    </DialogContent></Dialog>
+
+    <Dialog open={!!multiReceiveFor} onOpenChange={(v) => { if (!busy && !v) setMultiReceiveFor(null); }}><DialogContent className="max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>{uiText("Receive multiple POs together")}</DialogTitle><DialogDescription>{uiText("One vendor's single delivery trip covering several purchase orders — each PO still gets its own real GRN underneath, but you fill everything in one screen.", "Ek vendor ki ek hi delivery trip jisme multiple purchase orders aaye hain — har PO ka apna real GRN banta hai, bas sab kuchh ek hi screen me bhar sakte ho.")}</DialogDescription></DialogHeader>
+      {multiReceiveFor && <div className="space-y-4">
+        {multiReceiveFor.map((po) => <div key={po.id} className="rounded border p-3">
+          <p className="mb-2 text-sm font-medium">{po.poNumber} — {po.vendor}</p>
+          <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Ordered qty")}</TableHead><TableHead>{uiText("Actually received qty")}</TableHead><TableHead>{uiText("Batch number")}</TableHead><TableHead>{uiText("Notes")}</TableHead></TableRow></TableHeader><TableBody>
+            {(multiReceiveLines[po.id] ?? []).map((l, i) => <TableRow key={l.rawMaterialId}>
+              <TableCell>{materialLabel(l.rawMaterialId)}</TableCell><TableCell>{po.lines.find((x) => x.rawMaterialId === l.rawMaterialId)?.qty}</TableCell>
+              <TableCell><Input required aria-label={uiText("Actually received qty")} value={l.qtyReceived} onChange={(e) => setMultiReceiveLines((prev) => ({ ...prev, [po.id]: prev[po.id].map((x, idx) => (idx === i ? { ...x, qtyReceived: e.target.value } : x)) }))} /></TableCell>
+              <TableCell><Input required={Number(l.qtyReceived || 0) > 0} aria-label={uiText("Batch number")} value={l.batchNo} onChange={(e) => setMultiReceiveLines((prev) => ({ ...prev, [po.id]: prev[po.id].map((x, idx) => (idx === i ? { ...x, batchNo: e.target.value } : x)) }))} /></TableCell>
+              <TableCell><Input aria-label={uiText("Notes")} placeholder={uiText("Optional")} value={l.note} onChange={(e) => setMultiReceiveLines((prev) => ({ ...prev, [po.id]: prev[po.id].map((x, idx) => (idx === i ? { ...x, note: e.target.value } : x)) }))} /></TableCell>
+            </TableRow>)}
+          </TableBody></Table>
+        </div>)}
+        <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setMultiReceiveFor(null)}>{uiText("Cancel")}</Button><Button type="button" disabled={busy || Object.values(multiReceiveLines).some((lines) => lines.some((l) => !/^\d{1,9}(\.\d{1,3})?$/.test(l.qtyReceived) || (Number(l.qtyReceived) > 0 && !l.batchNo.trim())))} onClick={submitMultiReceive}>{busy ? uiText("Recording…") : uiText("Confirm Receive All")}</Button></DialogFooter>
       </div>}
     </DialogContent></Dialog>
 

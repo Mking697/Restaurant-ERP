@@ -213,3 +213,33 @@ export const centralThreeWayMatch = pgTable(
   },
   (table) => [index("central_three_way_match_warehouse_id_idx").on(table.warehouseId)]
 );
+
+// Dec 2026 (Owner-requested improvement: "FAIL/PARTIAL quality → vendor
+// refund claim — auto-trigger"). Deliberately NOT reusing the branch-level
+// debit_notes table (purchase.ts) — that one is keyed to a branch
+// materialReturn and isn't a fit for a Central/Base-Kitchen GRN line. This
+// is a simple, additive claim LOG: whenever recordCentralGrnQuality finds a
+// failed/short-delivered line, one row is auto-inserted here so Accounts
+// has a visible list of "vendor owes us for this" instead of it only living
+// inside a qtyFailed column nobody is reminded to look at. It does not
+// touch payment/invoice amounts itself (that stays a manual follow-up with
+// the vendor) — resolvedAt is just Accounts ticking it off once settled.
+export const centralVendorClaims = pgTable(
+  "central_vendor_claims",
+  {
+    id: text("id").primaryKey(),
+    poId: text("po_id").notNull().references(() => centralPurchaseOrders.id),
+    grnId: text("grn_id").notNull().references(() => centralGrns.id),
+    vendorId: text("vendor_id").notNull().references(() => vendors.id),
+    rawMaterialId: text("raw_material_id").notNull().references(() => rawMaterials.id),
+    qtyFailed: numeric("qty_failed", { precision: 12, scale: 3 }).notNull(),
+    valueTsh: numeric("value_tsh", { precision: 12, scale: 2 }).notNull(),
+    reason: text("reason").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    resolvedById: text("resolved_by_id").references(() => users.id),
+    resolutionNote: text("resolution_note").notNull().default(""),
+  },
+  (table) => [index("central_vendor_claims_vendor_id_idx").on(table.vendorId)]
+);
+

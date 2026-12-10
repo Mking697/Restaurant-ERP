@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
-import { centralPurchaseRequests, centralPurchaseOrders, centralPurchaseOrderLines, centralGrns, centralGrnLines, centralVendorInvoices, centralThreeWayMatch } from "../../db/schema/central-purchase";
+import { centralPurchaseRequests, centralPurchaseOrders, centralPurchaseOrderLines, centralGrns, centralGrnLines, centralVendorInvoices, centralThreeWayMatch, centralVendorClaims } from "../../db/schema/central-purchase";
 import type { Executor } from "./auth";
 import { assertModule, assertOwner, assertWarehouseManagerAccess, HttpError, type Identity } from "./permissions";
 import { assertCentralWarehouse, creditWarehouseStock } from "./warehouse-stock";
@@ -273,6 +273,31 @@ export async function receiveCentralPo(tx: Executor, actor: Identity, poId: stri
   return { grn, lines: grnLines };
 }
 
+// Dec 2026 (Owner-requested purchase-flow spec: "GRN ... Option to select
+// multiple POs" — a vendor's single delivery trip can cover several POs at
+// once). Deliberately a thin loop over the existing, already-battle-tested
+// receiveCentralPo — every PO still gets its own real GRN row (so quality/
+// invoice/3-way-match/payment stay exactly one-PO-at-a-time, unchanged and
+// zero regression risk); this just lets the Owner do the data entry for
+// several POs in one screen/click instead of repeating the whole flow per
+// PO. All POs in one batch must share the same vendor (a real multi-PO
+// receive is "this vendor's truck brought several orders at once", never
+// an arbitrary mix of unrelated vendors).
+export async function receiveCentralPosBatch(tx: Executor, actor: Identity, items: { poId: string; receiveLines: Map<string, GrnReceiveLineInput> }[]) {
+  if (!items.length) throw new HttpError(400, "Select at least one purchase order to receive");
+  if (new Set(items.map((i) => i.poId)).size !== items.length) throw new HttpError(400, "Duplicate purchase order in this batch");
+  const vendorIds = new Set<string>();
+  for (const item of items) {
+    const [po] = await tx.select({ vendorId: centralPurchaseOrders.vendorId }).from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, item.poId)).limit(1);
+    if (!po) throw new HttpError(404, `Central purchase order ${item.poId} not found`);
+    vendorIds.add(po.vendorId);
+  }
+  if (vendorIds.size > 1) throw new HttpError(400, "All purchase orders in one receive batch must be from the same vendor");
+  const results: { grn: typeof centralGrns.$inferSelect; lines: (typeof centralGrnLines.$inferSelect)[] }[] = [];
+  for (const item of items) results.push(await receiveCentralPo(tx, actor, item.poId, item.receiveLines));
+  return { received: results };
+}
+
 // --- Quality check: PASS/FAIL/PARTIAL -> credits Central warehouse stock --
 
 export interface CentralQualityLineInput { lineId: string; qtyFailed: string }
@@ -326,6 +351,21 @@ export async function recordCentralGrnQuality(tx: Executor, actor: Identity, grn
       const destWarehouseId = line.warehouseId ?? grn.warehouseId;
       await creditWarehouseStock(tx, destWarehouseId, line.rawMaterialId, decimal(accepted));
       await creditLocatedBatch(tx, { warehouseId: destWarehouseId }, line.rawMaterialId, decimal(accepted), parseBatchInput(line.batchNo ? { batchNo: line.batchNo } : {}, false), { actorId: actor.id, sourceType: "CENTRAL_GRN", sourceId: grnId }, { unitCostTsh: line.rateOrdered });
+    }
+    // Dec 2026 (Owner-requested improvement: "FAIL/PARTIAL quality → vendor
+    // refund claim — auto-trigger"). A real shortfall/failure auto-logs a
+    // claim row for Accounts to follow up on — see centralVendorClaims'
+    // own comment for why this is a separate log, not the branch debit-note
+    // pipeline.
+    if (quantity(qtyFailed, true) > 0n) {
+      const [po] = await tx.select({ vendorId: centralPurchaseOrders.vendorId }).from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, grn.poId)).limit(1);
+      if (po) {
+        const [whole, fraction = ""] = line.rateOrdered.split(".");
+        const rateCenti = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0").slice(0, 2));
+        const valueCenti = (quantity(qtyFailed, true) * rateCenti + 500n) / 1000n;
+        const valueTsh = `${valueCenti / 100n}.${(valueCenti % 100n).toString().padStart(2, "0")}`;
+        await tx.insert(centralVendorClaims).values({ id: randomUUID(), poId: grn.poId, grnId, vendorId: po.vendorId, rawMaterialId: line.rawMaterialId, qtyFailed, valueTsh, reason: result === "FAIL" ? "Full line failed quality check" : "Partial shortfall/quality failure" });
+      }
     }
   }
 

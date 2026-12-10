@@ -38,5 +38,5 @@ export function isPersistedPath(path: string) {
  // Report details share the real-data implementation; do not classify other
  // arbitrary nested routes as persisted. Purchase labels its remaining
  // quality-result/return/refund limitations beside those specific actions.
- return persisted.includes(path) || path.startsWith("/reports/");
+ return persisted.includes(path) || path.startsWith("/reports/") || path.startsWith("/purchasing/");
 }

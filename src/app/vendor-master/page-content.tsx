@@ -112,6 +112,8 @@ export default function PageContent() {
     <PageHeader title={uiText("Vendor Master")} description={uiText("Every vendor (Central + Store), fully editable.", "Har vendor (Central + Store), poori tarah editable.")} />
     {error && <p className="text-sm text-destructive">{error}</p>}
 
+    <VendorScorecardCard uiText={uiText} />
+
     <Card>
       <CardHeader className="flex flex-row items-center justify-between">
         <CardTitle>{uiText("All Vendors")}</CardTitle>
@@ -171,4 +173,36 @@ function VendorFields({ form, setForm, uiText }: { form: typeof BLANK_EDIT; setF
     <label className="block space-y-1 text-xs font-medium"><span>{uiText("Payment terms")}</span><Input value={form.paymentTerms} onChange={(e) => set({ paymentTerms: e.target.value })} /></label>
     <label className="col-span-2 block space-y-1 text-xs font-medium"><span>{uiText("Bank details")}</span><Input value={form.bankDetails} onChange={(e) => set({ bankDetails: e.target.value })} /></label>
   </div>;
+}
+
+interface ScorecardRow { vendorId: string; vendorName: string; totalPos: number; receivedPos: number; qualityPassRate: string; avgReceiveDays: string; openClaims: number }
+
+// Dec 2026 (Owner-requested improvement: "Vendor performance scorecard —
+// kaun sa vendor time pe deliver karta hai, kiska quality-pass rate accha
+// hai"). Read-only aggregation card; lives here (not Purchasing) because
+// it is fundamentally a per-vendor report, same home as the vendor list.
+function VendorScorecardCard({ uiText }: { uiText: (en: string, hi?: string) => string }) {
+  const [rows, setRows] = React.useState<ScorecardRow[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  React.useEffect(() => {
+    let active = true;
+    (async () => { try { const data = await requestJson<{ scorecard: ScorecardRow[] }>("/api/central-purchase/vendor-scorecard"); if (active) setRows(data.scorecard); } catch { /* best-effort report only */ } finally { if (active) setLoading(false); } })();
+    return () => { active = false; };
+  }, []);
+  if (loading || !rows.length) return null;
+  return <Card>
+    <CardHeader><CardTitle>{uiText("Vendor Performance", "Vendor Performance")}</CardTitle></CardHeader>
+    <CardContent>
+      <Table><TableHeader><TableRow>
+        <TableHead>{uiText("Vendor")}</TableHead><TableHead>{uiText("POs (received)")}</TableHead>
+        <TableHead>{uiText("Quality pass rate")}</TableHead><TableHead>{uiText("Avg. days to receive")}</TableHead><TableHead>{uiText("Open claims")}</TableHead>
+      </TableRow></TableHeader><TableBody>
+        {rows.map((r) => <TableRow key={r.vendorId}>
+          <TableCell>{r.vendorName}</TableCell><TableCell>{r.totalPos} ({r.receivedPos})</TableCell>
+          <TableCell>{r.qualityPassRate}</TableCell><TableCell>{r.avgReceiveDays}</TableCell>
+          <TableCell>{r.openClaims > 0 ? <Badge variant="destructive">{r.openClaims}</Badge> : "0"}</TableCell>
+        </TableRow>)}
+      </TableBody></Table>
+    </CardContent>
+  </Card>;
 }
