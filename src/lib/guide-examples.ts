@@ -5,6 +5,50 @@ export interface GuideExample {
 }
 // Practice instructions, never business records or automatically submitted forms.
 export const GUIDE_EXAMPLES: Record<string, { en: GuideExample; hinglish: GuideExample }> = {
+  "/purchasing": {
+  "en": {
+    "scenario": "Practice the new Indent -> Purchase Order flow only with a disposable test vendor and material on a QA branch/warehouse.",
+    "steps": [
+      "Raise an Indent for a test material (Material, Qty, Destination only \u2014 no vendor, no rate); it is APPROVED immediately.",
+      "In Approved Indents tick that Indent, click Create PO from 1 selected, pick a test vendor, and enter a Rate and VAT% \u2014 or use Create PO directly to skip the Indent entirely.",
+      "Upload a sample Bill photo, click Receive Material and enter a real received quantity plus a batch number (batch is only ever entered here, never at Indent/PO).",
+      "Record Quality (PASS/FAIL/PARTIAL), record the Invoice, and mark Payment \u2014 then check the PO list shows the correct Total (excl. VAT)."
+    ],
+    "result": "An Indent never carries a vendor or price; a PO's vendor/rate/VAT/Destination and its PENDING_OWNER_APPROVAL gate (above the Owner's value threshold) are decided only when the PO is created, never earlier. Batch number is never required before Receive Material."
+  },
+  "hinglish": {
+    "scenario": "Naya Indent -> Purchase Order flow sirf ek disposable test vendor aur material ke saath, QA branch/warehouse par practice karo.",
+    "steps": [
+      "Ek test material ke liye Indent raise karo (sirf Material, Qty, Destination \u2014 koi vendor nahi, koi rate nahi); turant APPROVED ho jaata hai.",
+      "Approved Indents me us Indent ko tick karo, Create PO from 1 selected click karo, ek test vendor chuno, aur Rate aur VAT% daalo \u2014 ya Indent skip karne ke liye Create PO directly use karo.",
+      "Ek sample Bill photo upload karo, Receive Material click karo aur real mili hui qty plus batch number daalo (batch sirf yahin dala jaata hai, Indent/PO par kabhi nahi).",
+      "Quality record karo (PASS/FAIL/PARTIAL), Invoice record karo, aur Payment mark karo \u2014 phir check karo PO list me sahi Total (VAT ke bina) dikh raha hai."
+    ],
+    "result": "Indent kabhi vendor ya price nahi le jaata; PO ka vendor/rate/VAT/Destination aur uska PENDING_OWNER_APPROVAL gate (Owner ke value threshold se zyada hone par) sirf PO banate waqt decide hota hai, pehle kabhi nahi. Batch number Receive Material se pehle kabhi zaroori nahi hai."
+  }
+},
+  "/vendor-master": {
+  "en": {
+    "scenario": "Practice adding and approving a vendor, then editing its details, only with a disposable test vendor name.",
+    "steps": [
+      "Click + Add Vendor, fill in test Name/Phone/Address/VRN/Payment Terms \u2014 it is saved as DRAFT.",
+      "Owner clicks Approve on the DRAFT vendor \u2014 only now can it be picked on an Indent/PO elsewhere.",
+      "Click Edit on the same vendor and change its Name, Phone and TIN \u2014 confirm all three save correctly even after approval.",
+      "Scroll to the Vendor Performance scorecard and check this test vendor shows 0 POs, then try Delete (it should succeed, since it has no real purchase history yet)."
+    ],
+    "result": "Every vendor field, including Name/Phone/TIN, stays editable at any time. A vendor can only be deleted while it has zero real purchase/invoice/payment/debit-note history anywhere in the system."
+  },
+  "hinglish": {
+    "scenario": "Sirf ek disposable test vendor naam ke saath vendor add/approve karna, phir uske details edit karna practice karo.",
+    "steps": [
+      "+ Add Vendor click karo, test Name/Phone/Address/VRN/Payment Terms bharo \u2014 DRAFT ki tarah save hota hai.",
+      "Owner DRAFT vendor par Approve click karta hai \u2014 tabhi wo kahin bhi Indent/PO me chuna ja sakta hai.",
+      "Usi vendor par Edit click karo aur uska Name, Phone aur TIN badlo \u2014 confirm karo teeno approval ke baad bhi sahi save hote hain.",
+      "Vendor Performance scorecard tak scroll karo aur check karo ye test vendor 0 POs dikhata hai, phir Delete try karo (succeed hona chahiye, kyunki abhi koi real purchase history nahi hai)."
+    ],
+    "result": "Har vendor field, Name/Phone/TIN bhi, kabhi bhi editable rehta hai. Vendor sirf tabhi delete ho sakta hai jab system me kahin bhi uska zero real purchase/invoice/payment/debit-note history ho."
+  }
+},
   "/kitchen": {
   "en": {
     "scenario": "Practice the Kitchen/Bar ticket flow only on a disposable QA branch.",

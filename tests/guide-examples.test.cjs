@@ -8,7 +8,7 @@ const { GUIDE_MODULES } = require('../src/lib/guide-content.ts');
 const { GUIDE_EXAMPLES, getGuideExample } = require('../src/lib/guide-examples.ts');
 
 test('every module has a practical scenario, four steps and expected result in both languages', () => {
-  assert.equal(GUIDE_MODULES.length, 19);
+  assert.equal(GUIDE_MODULES.length, 21);
   assert.deepEqual(Object.keys(GUIDE_EXAMPLES).sort(), GUIDE_MODULES.map(m => m.exampleKey ?? m.route).sort());
   for (const module of GUIDE_MODULES) {
     const key = module.exampleKey ?? module.route;
@@ -112,7 +112,7 @@ test('visibility guidance separates operational confidentiality from actual reco
   const vat = GUIDE_MODULES.find(module => module.exampleKey === '/accounts-vat');
   const cash = GUIDE_MODULES.find(module => module.module === 'CASH_DROP');
   assert.equal(vat.module, 'OFFICIAL_SALES_REPORTS');
-  assert.equal(GUIDE_MODULES.length, 19);
+  assert.equal(GUIDE_MODULES.length, 21);
   for (const language of ['en', 'hinglish']) {
     const chapterText = module => {
       const chapter = language === 'en' ? module : module.hinglish;
@@ -161,14 +161,14 @@ test('GRN quality controls have source-owned Hinglish copy', () => {
   for (const label of ['Save quality', 'Cancel quality', 'All received lines', 'Check saved quality', 'Replay exact request', 'Photo/reference (not an upload)', 'Quality note (required for FAIL/PARTIAL)']) assert.notEqual(copy(label), label, label);
 });
 
-test('warehouse guidance describes durable PASS/FAIL/PARTIAL quality without claiming new vendor refund claims, and /purchase documents the retirement', () => {
-  const warehouse = GUIDE_MODULES.find(entry => entry.route === '/warehouse');
+test('purchasing guidance describes durable PASS/FAIL/PARTIAL quality and vendor claims, and /purchase documents the retirement', () => {
+  const purchasing = GUIDE_MODULES.find(entry => entry.route === '/purchasing');
   const purchase = GUIDE_MODULES.find(entry => entry.route === '/purchase');
   for (const language of ['en', 'hinglish']) {
-    const whChapter = language === 'en' ? warehouse : warehouse.hinglish;
+    const whChapter = language === 'en' ? purchasing : purchasing.hinglish;
     const whText = [whChapter.short, whChapter.what, ...whChapter.how, whChapter.example].join(' ');
-    for (const token of ['PASS', 'FAIL', 'PARTIAL']) assert.ok(whText.includes(token), language + ' warehouse: ' + token);
-    assert.match(whText, /refund/i);
+    for (const token of ['PASS', 'FAIL', 'PARTIAL']) assert.ok(whText.includes(token), language + ' purchasing: ' + token);
+    assert.match(whText, /claim/i);
     assert.match(whText, /upload/i);
     const purchaseChapter = language === 'en' ? purchase : purchase.hinglish;
     assert.match(purchaseChapter.what, /RETIRED/);
