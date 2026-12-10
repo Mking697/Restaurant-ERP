@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { and, eq, gte, lte, inArray } from 'drizzle-orm';
+import { and, eq, gte, lte, inArray, isNull } from 'drizzle-orm';
 import { db } from '@/db/client';
 import { users } from '@/db/schema/auth';
 import { branches } from '@/db/schema/platform';
 import { employees, employeeCompensation, workforceAttendance, workforceLeaves, payrollRuns, payrollSnapshots } from '@/db/schema/workforce';
 import { mutate, requireIdentity, type Executor } from './auth';
 import { api, body, json, string } from './http';
-import { assertModule, branchScope, HttpError, type Identity } from './permissions';
-import { postPayrollFinalizeJournal } from './accounts-ledger';
+import { assertModule, assertOwner, branchScope, HttpError, type Identity } from './permissions';
+import { postPayrollFinalizeJournal, postPayrollReversalJournal } from './accounts-ledger';
 import { allowedFields as fields, assertEmployeeUserLinkChange, assertReviewActor, canSubmitOthers, rateEffectiveDate, leaveReviewMetadata } from './workforce-policy';
 import { businessDate, calculatePayroll, day, money, monthRange, paise } from './workforce-calculation';
 
@@ -22,7 +22,7 @@ async function employee(tx:Executor,actor:Identity,id:unknown){const [e]=await t
 async function compensation(tx:Executor,id:string){return (await tx.select().from(employeeCompensation).where(eq(employeeCompensation.employeeId,id))).sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom));}
 function at(rates:Compensation[],date:string){const r=[...rates].reverse().find(r=>r.effectiveFrom<=date);if(!r)throw new HttpError(409,'Compensation history missing');return r;}
 function range(e:Employee,start:string,end:string){if(end<start||start<e.joinedOn||(e.leftOn&&end>e.leftOn))throw new HttpError(400,'Dates outside employment');}
-async function openInterval(tx:Executor,branchId:string,start:string,end:string){const runs=await tx.select({month:payrollRuns.month}).from(payrollRuns).where(eq(payrollRuns.branchId,branchId));if(runs.some(r=>r.month>=start.slice(0,7)&&r.month<=end.slice(0,7)))throw new HttpError(409,'Payroll month is finalized');}
+async function openInterval(tx:Executor,branchId:string,start:string,end:string){const runs=await tx.select({month:payrollRuns.month}).from(payrollRuns).where(and(eq(payrollRuns.branchId,branchId),isNull(payrollRuns.reversedAt)));if(runs.some(r=>r.month>=start.slice(0,7)&&r.month<=end.slice(0,7)))throw new HttpError(409,'Payroll month is finalized');}
 async function userLink(tx:Executor,e:Employee|undefined,branchId:string,value:unknown){if(value===null||value===undefined||value==='')return null;const id=string(value,'userId');const [u]=await tx.select({id:users.id,branchId:users.branchId}).from(users).where(eq(users.id,id));if(!u||u.branchId!==branchId)throw new HttpError(400,'Linked user must belong to employee branch');const [existing]=await tx.select({id:employees.id}).from(employees).where(eq(employees.userId,id));if(existing&&existing.id!==e?.id)throw new HttpError(409,'User already linked to an employee');return id;}
 function employeeDTO(e:Employee,rates:Compensation[]){const current=[...rates].reverse().find(r=>r.effectiveFrom<=businessDate())??rates[0];return {id:e.id,branchId:e.branchId,userId:e.userId,name:e.name,employmentType:current.employmentType,rate:current.rate,joinedOn:e.joinedOn,leftOn:e.leftOn,rateEffectiveFrom:current.effectiveFrom,compensationHistory:rates.map(r=>({effectiveFrom:r.effectiveFrom,rate:r.rate,employmentType:r.employmentType}))};}
 export async function listEmployees(tx:Executor,actor:Identity,branch?:unknown){assertModule(actor,'PAYROLL');const b=scope(actor,branch);const es=await tx.select().from(employees).where(b?eq(employees.branchId,b):undefined).orderBy(employees.name,employees.id);const candidates=await tx.select({id:users.id,name:users.name,branchId:users.branchId}).from(users).where(b?eq(users.branchId,b):undefined);return {employees:await Promise.all(es.map(async e=>employeeDTO(e,await compensation(tx,e.id)))),users:candidates.filter(u=>u.branchId).map(({id,name})=>({id,name}))};}
@@ -81,14 +81,39 @@ export async function reviewLeave(tx:Executor,actor:Identity,id:string,input:Rec
  if(input.decision==='APPROVED'){if(input.payType!=='PAID'&&input.payType!=='UNPAID')throw new HttpError(400,'Explicit payType required');payType=input.payType;const rates=await compensation(tx,e.id);if(payType==='PAID'&&[at(rates,l.startDate),...rates.filter(r=>r.effectiveFrom>l.startDate&&r.effectiveFrom<=l.endDate)].some(r=>r.employmentType==='OFF_ROLL'))throw new HttpError(400,'Off-roll leave must be unpaid');const marks=await tx.select({id:workforceAttendance.id}).from(workforceAttendance).where(and(eq(workforceAttendance.employeeId,e.id),gte(workforceAttendance.date,l.startDate),lte(workforceAttendance.date,l.endDate)));if(marks.length)throw new HttpError(409,'Attendance conflicts with approval');}
  const [updated]=await tx.update(workforceLeaves).set({status:input.decision,payType,reviewNote:note(input.reviewNote),reviewedById:actor.id,reviewedAt:new Date()}).where(eq(workforceLeaves.id,id)).returning();return {leave:{...leaveDTO(updated),employeeName:e.name}};
 }
-export async function payroll(tx:Executor,actor:Identity,branch:unknown,monthValue:unknown,finalize=false){assertModule(actor,'PAYROLL');const b=scope(actor,branch,true)!,{start,end}=monthRange(monthValue),month=start.slice(0,7);await branchExists(tx,b);const [run]=await tx.select().from(payrollRuns).where(and(eq(payrollRuns.branchId,b),eq(payrollRuns.month,month)));
+export async function payroll(tx:Executor,actor:Identity,branch:unknown,monthValue:unknown,finalize=false){assertModule(actor,'PAYROLL');const b=scope(actor,branch,true)!,{start,end}=monthRange(monthValue),month=start.slice(0,7);await branchExists(tx,b);const [run]=await tx.select().from(payrollRuns).where(and(eq(payrollRuns.branchId,b),eq(payrollRuns.month,month),isNull(payrollRuns.reversedAt)));
  if(run){const snapshots=await tx.select().from(payrollSnapshots).where(eq(payrollSnapshots.runId,run.id)).orderBy(payrollSnapshots.employeeId);const rows=snapshots.map(s=>s.snapshot);return {month,rows,total:money(snapshots.reduce((n,s)=>n+decimalPaise(s.amount),BigInt(0))),finalized:true};}
  if(finalize&&end>=businessDate())throw new HttpError(409,'Only completed calendar months can be finalized');
  const es=(await tx.select().from(employees).where(and(eq(employees.branchId,b),lte(employees.joinedOn,end))).orderBy(employees.id)).filter(e=>!e.leftOn||e.leftOn>=start);const rows=[];
  for(const e of es){const rates=await compensation(tx,e.id),marks=await tx.select().from(workforceAttendance).where(and(eq(workforceAttendance.employeeId,e.id),gte(workforceAttendance.date,start),lte(workforceAttendance.date,end))),leaves=await tx.select().from(workforceLeaves).where(and(eq(workforceLeaves.employeeId,e.id),lte(workforceLeaves.startDate,end),gte(workforceLeaves.endDate,start)));rows.push(calculatePayroll(e,rates,marks,leaves,month));}
- if(finalize){if(rows.some(r=>r.missingDates.length))throw new HttpError(409,'Missing attendance dates block payroll finalization');const runId=randomUUID();const [run]=await tx.insert(payrollRuns).values({id:runId,branchId:b,month,finalizedById:actor.id}).returning();for(const row of rows){row.status='FINAL';await tx.insert(payrollSnapshots).values({id:randomUUID(),runId,branchId:b,employeeId:row.employeeId,month,amount:row.amount,snapshot:row});}const total=money(rows.reduce((n,r)=>n+decimalPaise(r.amount),BigInt(0)));await postPayrollFinalizeJournal(tx,actor,{id:run.id,branchId:b},total);}
+ if(finalize){if(rows.some(r=>r.missingDates.length))throw new HttpError(409,'Missing attendance dates block payroll finalization');const runId=randomUUID();const [newRun]=await tx.insert(payrollRuns).values({id:runId,branchId:b,month,finalizedById:actor.id}).returning();for(const row of rows){row.status='FINAL';await tx.insert(payrollSnapshots).values({id:randomUUID(),runId,branchId:b,employeeId:row.employeeId,month,amount:row.amount,snapshot:row});}const total=money(rows.reduce((n,r)=>n+decimalPaise(r.amount),BigInt(0)));await postPayrollFinalizeJournal(tx,actor,{id:newRun.id,branchId:b},total);}
  return {month,rows,total:money(rows.reduce((n,r)=>n+decimalPaise(r.amount),BigInt(0))),finalized:finalize};
+}
+// Dec 2026 (Owner-requested): finalize was previously a permanent one-way
+// door. Owner-only reversal keeps the original payrollRuns/payrollSnapshots
+// rows untouched for audit (same convention as voidExpenseChanges — never
+// delete/mutate the original write), marks the run reversedAt/reversedById,
+// and posts an exact reversing ledger entry so the finalized salary expense
+// no longer sits on the Balance Sheet for a voided run. Because openInterval
+// and payroll()'s own run lookup above both now ignore a reversed run
+// (isNull(payrollRuns.reversedAt)), the month immediately reopens for
+// attendance/rate correction and a fresh (non-final) preview.
+// KNOWN LIMITATION (documented, not silently swallowed): re-finalizing the
+// SAME branch/month after a correction is not yet supported end-to-end —
+// payrollRuns' (branchId, month) and payrollSnapshots' (employeeId, month)
+// unique indexes would need to become partial (excluding reversed rows) or
+// the reversed rows would need to be superseded in place; either choice is
+// a real schema decision deferred to avoid silently reusing a runId in a
+// way that could leave the ledger not reflecting a corrected total.
+export async function reversePayrollFinalization(tx:Executor,actor:Identity,branch:unknown,monthValue:unknown){
+ assertOwner(actor);const b=scope(actor,branch,true)!,{start}=monthRange(monthValue),month=start.slice(0,7);await branchExists(tx,b);
+ const [run]=await tx.select().from(payrollRuns).where(and(eq(payrollRuns.branchId,b),eq(payrollRuns.month,month)));
+ if(!run)throw new HttpError(404,'Payroll run not found for this branch/month');
+ if(run.reversedAt)throw new HttpError(409,'Payroll finalization is already reversed');
+ await postPayrollReversalJournal(tx,actor,{id:run.id,branchId:b});
+ const [updated]=await tx.update(payrollRuns).set({reversedAt:new Date(),reversedById:actor.id}).where(eq(payrollRuns.id,run.id)).returning();
+ return {run:{id:updated.id,branchId:updated.branchId,month:updated.month,finalizedAt:updated.finalizedAt,finalizedById:updated.finalizedById,reversedAt:updated.reversedAt,reversedById:updated.reversedById}};
 }
 function decimalPaise(value:string){const [a,b='']=value.split('.');return BigInt(a)*BigInt(100)+BigInt(b.padEnd(2,'0'));}
 export function workforceGet(request:Request,kind:'employees'|'attendance'|'leaves'|'payroll'){return api(async()=>{const actor=await requireIdentity(request),q=new URL(request.url).searchParams;const result=kind==='employees'?await listEmployees(db,actor,q.get('branchId')):kind==='attendance'?await listAttendance(db,actor,q.get('branchId'),q.get('date')):kind==='leaves'?await listLeaves(db,actor,q.get('branchId')):await payroll(db,actor,q.get('branchId'),q.get('month'));return json(result);});}
-export function workforceWrite(request:Request,kind:'employees'|'attendance'|'leaves'|'review'|'finalize'|'employee',id=''){return api(async()=>{const input=await body(request);const result=await mutate(request,async(tx,actor)=>{if(kind==='employees')return createEmployee(tx,actor,input);if(kind==='employee')return updateEmployee(tx,actor,id,input);if(kind==='attendance')return markAttendance(tx,actor,input);if(kind==='leaves')return applyLeave(tx,actor,input);if(kind==='review')return reviewLeave(tx,actor,id,input);fields(input,['branchId','month']);if(typeof input.branchId!=='string'||!input.branchId)throw new HttpError(400,'Single branchId required');return payroll(tx,actor,input.branchId,input.month,true);});return json(result,kind==='employees'||kind==='leaves'?201:200);});}
+export function workforceWrite(request:Request,kind:'employees'|'attendance'|'leaves'|'review'|'finalize'|'employee'|'reverse',id=''){return api(async()=>{const input=await body(request);const result=await mutate(request,async(tx,actor)=>{if(kind==='employees')return createEmployee(tx,actor,input);if(kind==='employee')return updateEmployee(tx,actor,id,input);if(kind==='attendance')return markAttendance(tx,actor,input);if(kind==='leaves')return applyLeave(tx,actor,input);if(kind==='review')return reviewLeave(tx,actor,id,input);fields(input,['branchId','month']);if(typeof input.branchId!=='string'||!input.branchId)throw new HttpError(400,'Single branchId required');if(kind==='reverse')return reversePayrollFinalization(tx,actor,input.branchId,input.month);return payroll(tx,actor,input.branchId,input.month,true);});return json(result,kind==='employees'||kind==='leaves'?201:200);});}

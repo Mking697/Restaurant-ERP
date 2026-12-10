@@ -8,6 +8,7 @@ import { hasCurrentModule, requestJson, RequestJsonError, useCurrentUser } from 
 import { useSelectedBranchId } from "@/lib/current-branch";
 import { PwaInstall } from "@/components/pwa-install";
 import { useToast } from "@/components/toast";
+import { useOrderWriteGuard } from "@/lib/order-write-guard";
 
 interface Queue { tickets: PosTicket[]; limit: number; truncated: boolean; capabilities: { canPrepare: boolean; canCashier: boolean; canCancel: boolean } }
 interface Intent { ticketId: string; ticketNumber: string; branchId: string; action: TicketAction; expectedRevision: number; requestKey: string; hadUnknown?: boolean }
@@ -54,7 +55,8 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
   const [message, setMessage] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [pending, setPending] = React.useState<Intent | null>(null);
-  const intent = React.useRef<Intent | null>(null);
+  const writeGuard = useOrderWriteGuard<Intent>(`kitchen:${actor.id}`, restored => setPending(restored));
+  const intent = writeGuard.ref;
   const inFlight = React.useRef(false);
   const locked = busy || !!pending;
   const [previewId, setPreviewId] = React.useState<string | null>(null);
@@ -91,7 +93,7 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
     if (!mounted.current || !allowed || inFlight.current) return;
     if (ticket) {
       if (!action || intent.current || !canAct(ticket, action)) return;
-      intent.current = { ticketId: ticket.id, ticketNumber: ticket.ticketNumber, branchId: ticket.branchId, action, expectedRevision: ticket.revision, requestKey: `ticket-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+      writeGuard.persist({ ticketId: ticket.id, ticketNumber: ticket.ticketNumber, branchId: ticket.branchId, action, expectedRevision: ticket.revision, requestKey: `ticket-${Date.now()}-${Math.random().toString(36).slice(2)}` });
     }
     const attempt = intent.current;
     if (!attempt) return;
@@ -101,7 +103,7 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
       const data = await requestJson<{ ticket: PosTicket }>(`/api/pos/tickets/${encodeURIComponent(attempt.ticketId)}/action`, { method: "POST", body: JSON.stringify({ action: attempt.action, expectedRevision: attempt.expectedRevision, requestKey: attempt.requestKey }) });
       if (!mounted.current) return;
       if (data.ticket?.id !== attempt.ticketId || data.ticket.branchId !== attempt.branchId || data.ticket.revision !== attempt.expectedRevision + 1 || data.ticket.status !== nextStatus[attempt.action]) throw new Error("Unverified ticket action acknowledgment.");
-      intent.current = null; setPending(null);
+      writeGuard.clear(); setPending(null);
       setMessage("Action confirmed. Reloading preparation queue…");
       const refreshed = await reload(true);
       if (!mounted.current) return;
@@ -111,11 +113,12 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
     } catch (err) {
       if (!mounted.current) return;
       if (err instanceof RequestJsonError && err.outcome === "rejected" && !attempt.hadUnknown) {
-        intent.current = null; setPending(null); onPendingChange(false);
+        writeGuard.clear(); setPending(null); onPendingChange(false);
         setMessage(`Action rejected: ${err.message}`);
         notifyError(err.message);
       } else {
         attempt.hadUnknown = true;
+        writeGuard.persist(attempt);
         setMessage("Action outcome unknown. It may already be saved. Replay only the exact request below; conflicting actions and filters are locked.");
         notifyError("Action outcome unknown. Replay the exact request before trying again.");
       }

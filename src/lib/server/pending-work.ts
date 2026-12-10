@@ -7,6 +7,8 @@ import { workforceLeaves } from "@/db/schema/workforce";
 import { indents, grns, threeWayMatch } from "@/db/schema/purchase";
 import { centralPurchaseRequests, centralGrns, centralThreeWayMatch } from "@/db/schema/central-purchase";
 import { warehouses } from "@/db/schema/warehouses";
+import { inventoryStock } from "@/db/schema/inventory";
+import { warehouseStock } from "@/db/schema/warehouse-stock";
 import { stockCounts } from "@/db/schema/stock-count";
 import { hoStockReviewSubjects, hoStockReviewEvents } from "@/db/schema/stock-review";
 import { hasModule, type Identity } from "./permissions";
@@ -140,6 +142,28 @@ export async function getPendingWorkForActor(actor: Identity): Promise<PendingWo
     const [paymentRow] = await db.select({ count: sql<number>`count(*)::int` }).from(centralThreeWayMatch)
       .where(and(eq(centralThreeWayMatch.paymentStatus, "APPROVED"), scope ?? sql`true`));
     push("central_invoice_payment", paymentRow?.count ?? 0, "/warehouse");
+  }
+
+  // 15. Branch inventory items currently below their configured minimum
+  // stock. Dec 2026 (UX fix): low-stock was visible in the Inventory page's
+  // own "Stock Levels" tab/badges but never surfaced in this cross-module
+  // "Pending for you" banner, so a manager could miss it entirely unless
+  // they happened to open Inventory. Same branchFilter scoping as every
+  // other branch-level item above.
+  if (hasModule(actor, "INVENTORY")) {
+    const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(inventoryStock)
+      .where(and(sql`${inventoryStock.qtyOnHand} < ${inventoryStock.minStockLevel}`, branchFilter(actor, inventoryStock.branchId) ?? sql`true`));
+    push("low_stock", row?.count ?? 0, "/inventory");
+  }
+
+  // 16. Central/Base Kitchen warehouse stock currently below its configured
+  // minimum, same Owner-sees-both / manager-sees-own-type scoping as the
+  // other central_* items above.
+  if (hasModule(actor, "WAREHOUSE_TRANSFER") && (isOwner || managedWarehouseType)) {
+    const scope = isOwner ? undefined : inArray(warehouseStock.warehouseId, db.select({ id: warehouses.id }).from(warehouses).where(eq(warehouses.type, managedWarehouseType!)));
+    const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(warehouseStock)
+      .where(and(sql`${warehouseStock.qtyOnHand} < ${warehouseStock.minStockLevel}`, scope ?? sql`true`));
+    push("central_low_stock", row?.count ?? 0, "/warehouse");
   }
 
   return items;

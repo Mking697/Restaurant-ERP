@@ -7,6 +7,7 @@ import { AppShell } from "@/components/app-shell";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { CheckCircle2, Save } from "lucide-react";
 
 // P0 decision (October 31, 2026): both thresholds below are explicitly
@@ -101,9 +102,9 @@ export default function BusinessPolicySettingsPage() {
         </CardContent>
       </Card>
 
-      <Card className="max-w-xl mt-6">
+      <Card className="max-w-xl mt-6 opacity-70">
         <CardHeader>
-          <CardTitle>{uiText("Cost/yield variance tolerance (%)", "Cost/yield variance tolerance (%)")}</CardTitle>
+          <CardTitle className="flex items-center gap-2">{uiText("Cost/yield variance tolerance (%)", "Cost/yield variance tolerance (%)")}<Badge variant="secondary">{uiText("Coming soon", "Coming soon")}</Badge></CardTitle>
           <CardDescription>
             {uiText(
               "Stored for the Owner now; NOT YET enforced anywhere. Actual production yield/cost tracking (a separate, not-yet-built feature) will read this value once it exists — saving it here does not change any behavior today.",
@@ -116,12 +117,21 @@ export default function BusinessPolicySettingsPage() {
             <label className="mb-1 block text-xs font-medium text-muted-foreground">{uiText("Tolerance (%)", "Tolerance (%)")}</label>
             <input
               aria-label="Tolerance (%)"
+              disabled
               value={costYieldTolerancePercent}
               onChange={(e) => setCostYieldTolerancePercent(e.target.value)}
-              placeholder={uiText("e.g. 5 — leave blank, not enforced yet", "jaise 5 — khali rakhein, abhi enforce nahi hota")}
-              className="w-full rounded-md border border-input bg-card px-3 py-1.5 text-sm"
+              placeholder={uiText("Coming soon — not enforced yet, editing disabled", "Coming soon — abhi enforce nahi hota, edit band hai")}
+              className="w-full cursor-not-allowed rounded-md border border-input bg-muted px-3 py-1.5 text-sm text-muted-foreground"
             />
           </div>
+        </CardContent>
+      </Card>
+
+      <Card className="max-w-xl mt-6">
+        <CardHeader>
+          <CardTitle>{uiText("Near-expiry warning", "Near-expiry warning")}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
           <label className="block space-y-1 text-xs font-medium">{uiText("Near-expiry warning (days)")}<input type="number" min="0" max="365" step="1" aria-label="Near-expiry warning days" value={nearExpiryWarningDays} onChange={e => setNearExpiryWarningDays(e.target.value)} placeholder={uiText("Blank = warning disabled")} className="w-full rounded-md border border-input bg-card px-3 py-1.5 text-sm" /></label>
           <p className="text-xs">{uiText("Owner-configured warning only. Blank disables near-expiry highlighting; expired and unknown-expiry stock remain blocked regardless. No default number of days is assumed.")}</p>
           <div className="flex items-center gap-2">

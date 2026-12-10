@@ -12,6 +12,12 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { AlertTriangle, CheckCircle2, XCircle, ShieldCheck, Trash2, History, DatabaseBackup, ListChecks } from "lucide-react";
 
 const CONFIRMATION_PHRASE = "RESET EVERYTHING";
+// Kept in sync by hand with src/lib/server/factory-reset.ts's
+// SELECTIVE_CONFIRMATION_PHRASE (no shared module between client and
+// server bundle for this one small constant, same convention as
+// computeCascadeClosure below) — a distinct, smaller-blast-radius phrase
+// so typing it can never be confused with the full wipe above.
+const SELECTIVE_CONFIRMATION_PHRASE = "DELETE SELECTED";
 
 interface TableCount {
   table: string;
@@ -104,7 +110,7 @@ export default function FactoryResetPage() {
   );
   const extraFromCascade = closure.filter((t) => !selected.has(t));
   const closureRowCount = preview ? preview.tables.filter((t) => closure.includes(t.table)).reduce((sum, t) => sum + t.rows, 0) : 0;
-  const selPhraseMatches = selPhrase === CONFIRMATION_PHRASE;
+  const selPhraseMatches = selPhrase === SELECTIVE_CONFIRMATION_PHRASE;
   const selReasonValid = selReason.trim().length >= 10 && selReason.trim().length <= 500;
   const canSubmitSelective = selected.size > 0 && selPhraseMatches && selReasonValid && selStatus !== "loading";
 
@@ -363,9 +369,9 @@ export default function FactoryResetPage() {
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-muted-foreground">
-                {uiText(`Type the exact phrase to confirm: "${CONFIRMATION_PHRASE}"`, `Confirm karne ke liye exact phrase type karein: "${CONFIRMATION_PHRASE}"`)}
+                {uiText(`Type the exact phrase to confirm: "${SELECTIVE_CONFIRMATION_PHRASE}"`, `Confirm karne ke liye exact phrase type karein: "${SELECTIVE_CONFIRMATION_PHRASE}"`)}
               </label>
-              <Input value={selPhrase} onChange={(e) => setSelPhrase(e.target.value)} placeholder={CONFIRMATION_PHRASE} />
+              <Input value={selPhrase} onChange={(e) => setSelPhrase(e.target.value)} placeholder={SELECTIVE_CONFIRMATION_PHRASE} />
               {selPhrase.length > 0 && !selPhraseMatches && <p className="mt-1 text-xs text-destructive">{uiText("Phrase does not match", "Phrase match nahi karta")}</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-4">

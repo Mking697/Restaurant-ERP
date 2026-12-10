@@ -108,8 +108,15 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
   const [poDialogVendorId, setPoDialogVendorId] = React.useState("");
   const [poDialogLines, setPoDialogLines] = React.useState<(LineInput & { vatPercent: string })[]>([]);
   const [poDialogBusy, setPoDialogBusy] = React.useState(false);
+  // Dec 2026 (Owner-requested gap fix #2): explicit confirmation required
+  // before creating a PO whose qty exceeds the summed Indent qty for any
+  // material — soft block only, reset whenever the dialog (re)opens.
+  const [overQtyConfirmed, setOverQtyConfirmed] = React.useState(false);
   const [selectedIndentIds, setSelectedIndentIds] = React.useState<Set<string>>(new Set());
   const [expandedPoId, setExpandedPoId] = React.useState("");
+  // Dec 2026 (Owner-requested UX fix): a dedicated filter toggle for POs
+  // stuck waiting on Owner approval — visible to every user, not just Owner.
+  const [ownerApprovalFilter, setOwnerApprovalFilter] = React.useState(false);
   // Dec 2026 (Owner-requested purchase-flow spec: "GRN ... Batch number
   // entry mandatory here. Will also need an additional text field here
   // against each line item for notes."). Pre-fills each line's batch field
@@ -287,6 +294,40 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     finally { setBusy(false); }
   }
 
+  // Dec 2026 (Owner-requested gap fix: "no way to edit or cancel a PO/Indent
+  // once created, even before any bill/GRN exists"). An Indent with no PO
+  // yet (PENDING_APPROVAL or APPROVED) can be withdrawn; the row stays for
+  // audit as CANCELLED, never deleted.
+  async function cancelRequest(id: string) {
+    if (busy) return;
+    const ok = await confirm({ title: uiText("Cancel this Indent?"), description: uiText("This cannot be undone — raise a fresh Indent if the material is still needed.", "Ye undo nahi ho sakta — material abhi bhi chahiye to naya Indent raise karein."), confirmLabel: uiText("Cancel Indent"), destructive: true });
+    if (!ok) return;
+    setBusy(true); setError("");
+    try {
+      await requestJson(`/api/central-purchase/requests/${id}/cancel`, { method: "POST" });
+      notify(uiText("Indent cancelled."));
+      await load();
+    } catch (err) { const msg = err instanceof Error ? err.message : "Cancel failed"; setError(msg); notifyError(msg); }
+    finally { setBusy(false); }
+  }
+
+  // Dec 2026 (Owner-requested gap fix): a PO can be cancelled only while no
+  // bill is uploaded and no material has been received yet — see
+  // cancelCentralPurchaseOrder's own gate.
+  async function cancelPo(id: string) {
+    if (busy) return;
+    const ok = await confirm({ title: uiText("Cancel this Purchase Order?"), description: uiText("This cannot be undone — raise a fresh PO if the order is still needed.", "Ye undo nahi ho sakta — order abhi bhi chahiye to naya PO banayein."), confirmLabel: uiText("Cancel PO"), destructive: true });
+    if (!ok) return;
+    setBusy(true); setError("");
+    try {
+      await requestJson(`/api/central-purchase/orders/${id}/cancel`, { method: "POST" });
+      notify(uiText("Purchase Order cancelled."));
+      await load();
+    } catch (err) { const msg = err instanceof Error ? err.message : "Cancel failed"; setError(msg); notifyError(msg); }
+    finally { setBusy(false); }
+  }
+
+
   // Dec 2026 (Owner-requested restructure): one PO can combine MULTIPLE
   // selected Indents — their lines are simply concatenated (each stays its
   // own editable line here, so splitting rate/destination per original
@@ -296,12 +337,14 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     setPoDialogSourceRequestIds(selected.map((r) => r.id));
     setPoDialogVendorId("");
     setPoDialogLines(selected.flatMap((r) => r.linesJson.map((l) => ({ rawMaterialId: l.rawMaterialId, qty: l.qty, rate: "", warehouseId: l.warehouseId || r.warehouseId, vatPercent: "18" }))));
+    setOverQtyConfirmed(false);
     setPoDialogOpen(true);
   }
   function openDirectPoDialog() {
     setPoDialogSourceRequestIds([]);
     setPoDialogVendorId("");
     setPoDialogLines([{ rawMaterialId: "", qty: "", rate: "", warehouseId, vatPercent: "18" }]);
+    setOverQtyConfirmed(false);
     setPoDialogOpen(true);
   }
   function updatePoDialogLine(i: number, patch: Partial<LineInput & { vatPercent: string }>) {
@@ -321,6 +364,11 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     if (poDialogBusy || !poDialogVendorId) return;
     const cleanLines = poDialogLines.filter((l) => l.rawMaterialId && l.qty && l.rate);
     if (!cleanLines.length) { notifyError(uiText("Add at least one line with qty and rate")); return; }
+    // Dec 2026 (Owner-requested gap fix: "a PO can silently order far more
+    // than any selected Indent asked for"). Soft block only — explicit
+    // confirmation required, never a hard server-side reject (legitimate
+    // over-ordering is allowed, e.g. a better bulk vendor rate).
+    if (poOverQtyMaterials.length && !overQtyConfirmed) { notifyError(uiText("Confirm ordering more than requested before creating this PO.", "PO banane se pehle requested se zyada order karne ki confirm karein.")); return; }
     setPoDialogBusy(true); setError("");
     try {
       const body = {
@@ -332,7 +380,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
       notify(result.purchaseOrder.status === "PENDING_OWNER_APPROVAL"
         ? uiText("Purchase Order created — above the Owner's value threshold, so it needs Owner approval before it can proceed.", "Purchase Order ban gaya — Owner ke value threshold se zyada hai, isliye aage badhne se pehle Owner approval chahiye.")
         : uiText("Purchase Order created."));
-      setPoDialogOpen(false); setSelectedIndentIds(new Set());
+      setPoDialogOpen(false); setSelectedIndentIds(new Set()); setOverQtyConfirmed(false);
       await load();
     } catch (err) { const msg = err instanceof Error ? err.message : "Create PO failed"; setError(msg); notifyError(msg); }
     finally { setPoDialogBusy(false); }
@@ -418,7 +466,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
   }
 
   const STATUS_VARIANT: Record<string, "warning" | "success" | "destructive" | "outline" | "default"> = {
-    PENDING_APPROVAL: "warning", APPROVED: "success", REJECTED: "destructive", CONSUMED: "outline",
+    PENDING_APPROVAL: "warning", APPROVED: "success", REJECTED: "destructive", CONSUMED: "outline", CANCELLED: "outline",
     CREATED: "default", PENDING_OWNER_APPROVAL: "warning", RECEIVED: "success", CLOSED: "outline", PASS: "success", FAIL: "destructive", PARTIAL: "warning",
   };
 
@@ -428,11 +476,44 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
   const approvedUnconsumed = requests.filter((r) => r.status === "APPROVED");
   const pendingApproval = requests.filter((r) => r.status === "PENDING_APPROVAL");
   const openGrns = grns.filter((g) => g.qualityResult === "PENDING");
+  // Dec 2026 (Owner-requested UX fix: "a PO stuck in PENDING_OWNER_APPROVAL
+  // gives its creator zero visible signal it's stuck"). Visible to EVERY
+  // user (not just Owner) — anyone who raised a PO can see it's waiting.
+  const pendingOwnerApprovalPos = orders.filter((o) => o.status === "PENDING_OWNER_APPROVAL");
+  const visibleOrders = ownerApprovalFilter ? pendingOwnerApprovalPos : orders;
+
+  // Dec 2026 (Owner-requested UX fix #4): "ek hi PO me dono location ke
+  // liye purchasing" gives no explicit reassurance when it actually
+  // happens — surface it as a one-line banner whenever the dialog's
+  // resolved lines genuinely span more than one destination.
+  const poDialogCleanLines = poDialogLines.filter((l) => l.rawMaterialId && l.qty);
+  const poDialogDestinations = new Set(poDialogCleanLines.map((l) => l.warehouseId || warehouseId));
+
+  // Dec 2026 (Owner-requested gap fix #2): assertRequestsConsumable only
+  // checks a lower bound (covered >= requested); compute the matching
+  // upper-bound comparison here so the UI can warn before a PO silently
+  // orders far more than any selected Indent asked for. Only meaningful
+  // when this PO is actually sourced from Indents (requestIds non-empty).
+  const requiredQtyByMaterial = new Map<string, number>();
+  if (poDialogSourceRequestIds.length) {
+    for (const r of requests) {
+      if (!poDialogSourceRequestIds.includes(r.id)) continue;
+      for (const l of r.linesJson) requiredQtyByMaterial.set(l.rawMaterialId, (requiredQtyByMaterial.get(l.rawMaterialId) ?? 0) + Number(l.qty || 0));
+    }
+  }
+  const poQtyByMaterial = new Map<string, number>();
+  for (const l of poDialogCleanLines) poQtyByMaterial.set(l.rawMaterialId, (poQtyByMaterial.get(l.rawMaterialId) ?? 0) + Number(l.qty || 0));
+  const poOverQtyMaterials = poDialogSourceRequestIds.length
+    ? [...poQtyByMaterial.entries()].filter(([id, qty]) => (requiredQtyByMaterial.get(id) ?? 0) > 0 && qty > (requiredQtyByMaterial.get(id) ?? 0)).map(([rawMaterialId, qty]) => ({ rawMaterialId, qty, requested: requiredQtyByMaterial.get(rawMaterialId) ?? 0 }))
+    : [];
 
   return <section className="space-y-6">
     <ConfirmHost />
     <ToastHost />
     <StepIndicator steps={PIPELINE_STEPS} currentIndex={-1} />
+    {pendingOwnerApprovalPos.length > 0 && <button type="button" onClick={() => setOwnerApprovalFilter((v) => !v)} className="inline-flex w-fit items-center gap-2 rounded-full border border-amber-400 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800 hover:bg-amber-100">
+      <Badge variant="warning">{pendingOwnerApprovalPos.length}</Badge> {uiText(`PO${pendingOwnerApprovalPos.length === 1 ? "" : "s"} waiting on Owner approval`, `${pendingOwnerApprovalPos.length} PO Owner approval ka intezaar kar rahe hain`)} — {ownerApprovalFilter ? uiText("showing only these — click to show all", "sirf ye dikh rahe hain — sab dekhne ke liye click karein") : uiText("click to filter the list below", "neeche list filter karne ke liye click karein")}
+    </button>}
     <label className="block max-w-sm space-y-1 text-xs font-medium"><span>{warehouseTypeLabel ?? uiText("Central warehouse")}</span>
       <Select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}{w.type ? ` (${w.type === "CENTRAL" ? uiText("Central Warehouse") : uiText("Base Kitchen")})` : ""}</option>)}</Select>
     </label>
@@ -519,7 +600,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
         {pendingApproval.map((r) => <TableRow key={r.id}>
           <TableCell>{r.requestedBy}</TableCell>
           <TableCell>{r.linesJson.map((l) => `${materialLabel(l.rawMaterialId)} → ${warehouseLabel(l.warehouseId) || warehouseLabel(r.warehouseId)}`).join(", ")}</TableCell>
-          <TableCell className="flex gap-2"><Button size="sm" disabled={busy} onClick={() => decideRequest(r.id, "approve")}>{uiText("Approve")}</Button><Button size="sm" variant="destructive" disabled={busy} onClick={() => decideRequest(r.id, "reject")}>{uiText("Reject")}</Button></TableCell>
+          <TableCell className="flex gap-2"><Button size="sm" disabled={busy} onClick={() => decideRequest(r.id, "approve")}>{uiText("Approve")}</Button><Button size="sm" variant="destructive" disabled={busy} onClick={() => decideRequest(r.id, "reject")}>{uiText("Reject")}</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => cancelRequest(r.id)}>{uiText("Cancel")}</Button></TableCell>
         </TableRow>)}
       </TableBody></Table></CardContent>
     </Card>}
@@ -532,11 +613,12 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
           <Button size="sm" variant="outline" onClick={openDirectPoDialog}>{uiText("Create PO directly (no Indent)", "Seedha PO banayein (bina Indent ke)")}</Button>
         </div>
         {!approvedUnconsumed.length ? <EmptyState icon={PackagePlus} title={uiText("No approved, unconsumed Indents.", "Koi approved, unconsumed Indent nahi hai.")} /> :
-          <Table><TableHeader><TableRow><TableHead></TableHead><TableHead>{uiText("Requested by")}</TableHead><TableHead>{uiText("Lines")}</TableHead></TableRow></TableHeader><TableBody>
+          <Table><TableHeader><TableRow><TableHead></TableHead><TableHead>{uiText("Requested by")}</TableHead><TableHead>{uiText("Lines")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
             {approvedUnconsumed.map((r) => <TableRow key={r.id}>
               <TableCell><input type="checkbox" aria-label={uiText("Select this Indent")} checked={selectedIndentIds.has(r.id)} onChange={(e) => setSelectedIndentIds((prev) => { const next = new Set(prev); if (e.target.checked) next.add(r.id); else next.delete(r.id); return next; })} /></TableCell>
               <TableCell>{r.requestedBy}</TableCell>
               <TableCell>{r.linesJson.map((l) => `${materialLabel(l.rawMaterialId)} (${l.qty}) → ${warehouseLabel(l.warehouseId) || warehouseLabel(r.warehouseId)}`).join(", ")}</TableCell>
+              <TableCell><Button size="sm" variant="outline" disabled={busy} onClick={() => cancelRequest(r.id)}>{uiText("Cancel")}</Button></TableCell>
             </TableRow>)}
           </TableBody></Table>}
       </CardContent>
@@ -544,10 +626,11 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
 
     <Dialog open={poDialogOpen} onOpenChange={(v) => { if (!poDialogBusy && !v) setPoDialogOpen(false); }}><DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto"><DialogHeader><DialogTitle>{uiText("Create Purchase Order")}</DialogTitle><DialogDescription>{uiText("Pick the vendor and enter the real rate + VAT for each line. VAT defaults to 18% (Tanzania standard) — change to 0 for a zero-rated/exempt item. Batch number is only entered later, at GRN (Receive Material).", "Vendor chunein aur har line ke liye real rate + VAT dalein. VAT default 18% hai (Tanzania ka standard rate) — zero-rated/exempt item ke liye 0 kar do. Batch number sirf baad me, GRN (Receive Material) par dala jaata hai.")}</DialogDescription></DialogHeader>
       <div className="space-y-3">
+        {poDialogDestinations.size > 1 && <p role="status" className="rounded border border-blue-300 bg-blue-50 p-2 text-xs text-blue-800">{uiText("This Purchase Order mixes items for more than one destination (Central Warehouse + Base Kitchen) — this is intentional and fully supported; each line's own Destination decides where it is credited at Receive Material.", "Ye Purchase Order ek se zyada destination ke items mix kar raha hai (Central Warehouse + Base Kitchen) — ye intentional hai aur fully supported hai; har line ki apni Destination decide karti hai ki Receive Material par kahan credit hoga.")}</p>}
         <label className="block max-w-sm space-y-1 text-xs font-medium"><span>{uiText("Vendor")}</span>
           <Select required value={poDialogVendorId} onChange={(e) => setPoDialogVendorId(e.target.value)}><option value="">{uiText("Select vendor")}</option>{vendors.filter((v) => v.status === "APPROVED").map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</Select>
         </label>
-        <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Qty")}</TableHead><TableHead>{uiText("Rate (excl. VAT)")}</TableHead><TableHead className="w-24">{uiText("VAT %")}</TableHead><TableHead>{uiText("Destination")}</TableHead>{!poDialogSourceRequestIds.length && <TableHead></TableHead>}</TableRow></TableHeader><TableBody>
+        <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Qty")}</TableHead>{!!poDialogSourceRequestIds.length && <TableHead>{uiText("Indent requested")}</TableHead>}<TableHead>{uiText("Rate (excl. VAT)")}</TableHead><TableHead className="w-24">{uiText("VAT %")}</TableHead><TableHead>{uiText("Destination")}</TableHead>{!poDialogSourceRequestIds.length && <TableHead></TableHead>}</TableRow></TableHeader><TableBody>
           {poDialogLines.map((l, i) => <TableRow key={i}>
             {poDialogSourceRequestIds.length
               ? <><TableCell>{materialLabel(l.rawMaterialId)}</TableCell><TableCell>{l.qty}</TableCell></>
@@ -555,6 +638,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
                   <TableCell><Select aria-label={uiText("Material")} value={l.rawMaterialId} onChange={(e) => { updatePoDialogLine(i, { rawMaterialId: e.target.value }); void suggestLastRateForPoDialog(i, e.target.value); }}><option value="">{uiText("Material")}</option>{materials.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select></TableCell>
                   <TableCell><Input type="number" min="0.001" step="0.001" placeholder={uiText("Qty")} value={l.qty} onChange={(e) => updatePoDialogLine(i, { qty: e.target.value })} /></TableCell>
                 </>}
+            {!!poDialogSourceRequestIds.length && <TableCell className="text-xs text-muted-foreground">{requiredQtyByMaterial.get(l.rawMaterialId) ?? "—"}</TableCell>}
             <TableCell><Input type="number" min="0.01" step="0.01" placeholder={uiText("Rate (TSh)")} value={l.rate} onChange={(e) => updatePoDialogLine(i, { rate: e.target.value })} /></TableCell>
             <TableCell className="w-24"><Select aria-label={uiText("VAT percent")} className="min-w-20" value={l.vatPercent} onChange={(e) => updatePoDialogLine(i, { vatPercent: e.target.value })}><option value="18">18%</option><option value="0">0%</option></Select></TableCell>
             <TableCell><Select aria-label={uiText("Destination")} value={l.warehouseId || warehouseId} onChange={(e) => updatePoDialogLine(i, { warehouseId: e.target.value })}>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}{w.type ? ` (${w.type === "CENTRAL" ? uiText("Central Warehouse") : uiText("Base Kitchen")})` : ""}</option>)}</Select></TableCell>
@@ -563,7 +647,11 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
         </TableBody></Table>
         {!poDialogSourceRequestIds.length && <Button type="button" variant="outline" size="sm" onClick={() => setPoDialogLines((prev) => [...prev, { rawMaterialId: "", qty: "", rate: "", warehouseId, vatPercent: "18" }])}>{uiText("+ Add line")}</Button>}
         <p className="text-sm font-medium">{uiText("Total (excl. VAT)", "Total (VAT ke bina)")}: TSh {poDialogLines.reduce((sum, l) => sum + (Number(l.qty) || 0) * (Number(l.rate) || 0), 0).toFixed(2)}</p>
-        <DialogFooter><Button type="button" variant="outline" disabled={poDialogBusy} onClick={() => setPoDialogOpen(false)}>{uiText("Cancel")}</Button><Button type="button" disabled={poDialogBusy || !poDialogVendorId} onClick={submitPoDialog}>{poDialogBusy ? uiText("Creating…") : uiText("Create PO")}</Button></DialogFooter>
+        {poOverQtyMaterials.length > 0 && <div role="alert" className="space-y-2 rounded border border-amber-400 bg-amber-50 p-2 text-xs text-amber-800">
+          <p>{uiText("This PO orders more than the selected Indent(s) asked for:", "Ye PO chuni hui Indent(s) se zyada order kar raha hai:")} {poOverQtyMaterials.map((m) => `${materialLabel(m.rawMaterialId)} (${uiText("ordering")} ${m.qty}, ${uiText("requested")} ${m.requested})`).join(", ")}.</p>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={overQtyConfirmed} onChange={(e) => setOverQtyConfirmed(e.target.checked)} /> {uiText("Yes, order more than requested", "Haan, requested se zyada order karein")}</label>
+        </div>}
+        <DialogFooter><Button type="button" variant="outline" disabled={poDialogBusy} onClick={() => setPoDialogOpen(false)}>{uiText("Cancel")}</Button><Button type="button" disabled={poDialogBusy || !poDialogVendorId || (poOverQtyMaterials.length > 0 && !overQtyConfirmed)} onClick={submitPoDialog}>{poDialogBusy ? uiText("Creating…") : uiText("Create PO")}</Button></DialogFooter>
       </div>
     </DialogContent></Dialog>
 
@@ -572,10 +660,10 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
       <CardContent>
         {selectedReceiveIds.size > 1 && <div className="mb-2"><Button size="sm" disabled={busy} onClick={openMultiReceiveDialog}>{uiText(`Receive ${selectedReceiveIds.size} selected POs together`, `${selectedReceiveIds.size} chuni hui POs ek saath receive karein`)}</Button></div>}
         {loading ? <TableSkeleton cols={7} /> : <Table><TableHeader><TableRow><TableHead></TableHead><TableHead>{uiText("PO #")}</TableHead><TableHead>{uiText("Vendor")}</TableHead><TableHead>{uiText("Status")}</TableHead><TableHead>{uiText("Total (excl. VAT)")}</TableHead><TableHead>{uiText("Bill")}</TableHead><TableHead>{uiText("Received")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
-          {orders.map((o) => <React.Fragment key={o.id}><TableRow>
+          {visibleOrders.map((o) => <React.Fragment key={o.id}><TableRow>
             <TableCell>{!o.materialReceivedAt && o.billUploadedAt && <input type="checkbox" aria-label={uiText("Select for multi-PO receive")} checked={selectedReceiveIds.has(o.id)} onChange={(e) => setSelectedReceiveIds((prev) => { const next = new Set(prev); if (e.target.checked) next.add(o.id); else next.delete(o.id); return next; })} />}</TableCell>
             <TableCell>{o.poNumber} <Button type="button" size="sm" variant="outline" className="ml-1" onClick={() => setExpandedPoId((cur) => (cur === o.id ? "" : o.id))}>{expandedPoId === o.id ? uiText("Hide lines") : uiText("View lines")}</Button> <Button asChild type="button" size="sm" variant="outline" className="ml-1"><a href={`/purchasing/po/${o.id}/print`} target="_blank" rel="noreferrer">{uiText("Print / Share", "Print / Share")}</a></Button></TableCell><TableCell>{o.vendor}</TableCell>
-            <TableCell><Badge variant={STATUS_VARIANT[o.status] ?? "outline"}>{o.status}</Badge>{o.status === "PENDING_OWNER_APPROVAL" && isOwner && <Button size="sm" className="ml-2" disabled={busy} onClick={() => approvePo(o.id)}>{uiText("Approve")}</Button>}</TableCell>
+            <TableCell><Badge variant={STATUS_VARIANT[o.status] ?? "outline"}>{o.status}</Badge>{o.status === "PENDING_OWNER_APPROVAL" && isOwner && <Button size="sm" className="ml-2" disabled={busy} onClick={() => approvePo(o.id)}>{uiText("Approve")}</Button>}{(o.status === "CREATED" || o.status === "PENDING_OWNER_APPROVAL") && !o.billUploadedAt && !o.materialReceivedAt && <Button size="sm" variant="outline" className="ml-2" disabled={busy} onClick={() => cancelPo(o.id)}>{uiText("Cancel")}</Button>}</TableCell>
             <TableCell>TSh {o.valueTsh}</TableCell>
             <TableCell>{o.billUploadedAt ? <ViewCentralBillButton poId={o.id} /> : <BillUploadInline id={o.id} onDone={load} />}</TableCell>
             <TableCell>{o.materialReceivedAt ? uiText("Yes") : (o.billUploadedAt || true) && <Button size="sm" variant="outline" disabled={busy} onClick={() => openReceiveDialog(o)}>{uiText("Receive Material")}</Button>}</TableCell>
@@ -589,7 +677,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
           </TableCell></TableRow>}
           </React.Fragment>)}
         </TableBody></Table>}
-        {!loading && !orders.length && <EmptyState icon={PackageCheck} title={uiText("No Central purchase orders yet.")} />}
+        {!loading && !visibleOrders.length && <EmptyState icon={PackageCheck} title={ownerApprovalFilter ? uiText("No purchase orders waiting on Owner approval.", "Koi PO Owner approval ka intezaar nahi kar raha.") : uiText("No Central purchase orders yet.")} />}
       </CardContent>
     </Card>
 
@@ -688,6 +776,13 @@ function InvoiceInline({ po, canPay, onApprovePayment, onMarkPaid, onDone, busy,
   const [match, setMatch] = React.useState<{ paymentStatus: string; matched: boolean } | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [paymentMethod, setPaymentMethod] = React.useState("CASH");
+  // Dec 2026 (Owner-requested gap fix #6): the real recovery path out of a
+  // THREE_WAY_LOCKED PO — re-record the invoice amount and re-run the
+  // 3-way comparison, instead of a permanent dead end.
+  const [resubmitOpen, setResubmitOpen] = React.useState(false);
+  const [resubmitNumber, setResubmitNumber] = React.useState("");
+  const [resubmitAmount, setResubmitAmount] = React.useState("");
+  const [resubmitBusy, setResubmitBusy] = React.useState(false);
 
   React.useEffect(() => { if (po.materialReceivedAt) void requestJson<{ invoice: unknown; match: { paymentStatus: string; matched: boolean } | null }>(`/api/central-purchase/orders/${po.id}/invoice`).then((d) => setMatch(d.match)).catch(() => {}); }, [po.id, po.materialReceivedAt]);
 
@@ -697,6 +792,15 @@ function InvoiceInline({ po, canPay, onApprovePayment, onMarkPaid, onDone, busy,
     finally { setSaving(false); }
   }
 
+  async function resubmit(e: React.FormEvent) {
+    e.preventDefault(); if (resubmitBusy) return; setResubmitBusy(true);
+    try {
+      await requestJson(`/api/central-purchase/orders/${po.id}/invoice/resubmit`, { method: "POST", body: JSON.stringify({ invoiceNumber: resubmitNumber, amount: resubmitAmount }) });
+      setResubmitOpen(false); onDone();
+    } catch { /* surfaced via the badge staying locked */ }
+    finally { setResubmitBusy(false); }
+  }
+
   if (!po.materialReceivedAt) return <span className="text-xs text-muted-foreground">{uiText("Receive material first")}</span>;
   if (!match) return open ? <form onSubmit={submit} className="flex gap-1">
     <input required placeholder={uiText("Invoice #")} className="w-20 rounded border px-1 text-xs" value={invoiceNumber} onChange={(e) => setInvoiceNumber(e.target.value)} />
@@ -704,7 +808,21 @@ function InvoiceInline({ po, canPay, onApprovePayment, onMarkPaid, onDone, busy,
     <Button size="sm" type="submit" disabled={saving}>{uiText("Save")}</Button>
   </form> : <Button size="sm" variant="outline" onClick={() => setOpen(true)}>{uiText("Record invoice")}</Button>;
 
-  if (match.paymentStatus === "THREE_WAY_LOCKED") return <Badge variant="destructive">{uiText("3-way mismatch")}</Badge>;
+  // Dec 2026 (Owner-requested gap fix #6): a LOCKED PO is no longer a
+  // permanent dead end — "Correct invoice" re-runs the 3-way match. Also
+  // names the real worked-example cause (a PO line left with rate 0) so
+  // the user isn't left guessing which side was actually wrong.
+  if (match.paymentStatus === "THREE_WAY_LOCKED") return <span className="inline-flex flex-col items-start gap-1">
+    <Badge variant="destructive">{uiText("3-way mismatch")}</Badge>
+    {!resubmitOpen
+      ? <Button size="sm" variant="outline" onClick={() => setResubmitOpen(true)}>{uiText("Correct invoice")}</Button>
+      : <form onSubmit={resubmit} className="space-y-1 rounded border p-2">
+          <p className="max-w-xs text-xs text-muted-foreground">{uiText("Re-enter the real vendor invoice number/amount and the 3-way match will be re-checked. If the mismatch is actually because this PO's own rate was wrong (e.g. left as 0), the invoice amount should be re-recorded to match the real GRN-accepted value instead — this does not edit the PO's own locked rate.", "Vendor ka real invoice number/amount dobara daalein, 3-way match phir se check hoga. Agar mismatch is PO ke apne rate ki galti se hai (jaise 0 rah gaya), to invoice amount ko real GRN-accepted value ke barabar dobara record karein — isse PO ka locked rate edit nahi hota.")}</p>
+          <input required placeholder={uiText("Invoice #")} className="w-20 rounded border px-1 text-xs" value={resubmitNumber} onChange={(e) => setResubmitNumber(e.target.value)} />
+          <input required type="number" step="0.01" placeholder={uiText("Amount")} className="w-20 rounded border px-1 text-xs" value={resubmitAmount} onChange={(e) => setResubmitAmount(e.target.value)} />
+          <span className="flex gap-1"><Button size="sm" type="submit" disabled={resubmitBusy}>{resubmitBusy ? uiText("Saving…") : uiText("Re-check match")}</Button><Button size="sm" type="button" variant="outline" onClick={() => setResubmitOpen(false)}>{uiText("Cancel")}</Button></span>
+        </form>}
+  </span>;
   if (match.paymentStatus === "PENDING" && canPay) return <Button size="sm" disabled={busy} onClick={() => onApprovePayment(po.id)}>{uiText("Approve payment")}</Button>;
   if (match.paymentStatus === "APPROVED" && canPay) return <span className="inline-flex items-center gap-1">
     <Select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className="h-8 w-28 text-xs">

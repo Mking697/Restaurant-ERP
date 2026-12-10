@@ -17,7 +17,7 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatCard } from "@/components/dashboard/enhanced-cards";
-import { Trash2, Building2, MapPin, Percent, UtensilsCrossed, Store } from "lucide-react";
+import { Trash2, Building2, MapPin, Percent, UtensilsCrossed, Store, Crosshair } from "lucide-react";
 export default function BranchesAdminPage() {
   const uiText = useUiCopy();
   const actor = useCurrentUser();
@@ -34,7 +34,23 @@ export default function BranchesAdminPage() {
   const [cloneError, setCloneError] = React.useState("");
   const [cloneBusy, setCloneBusy] = React.useState(false);
   const [deleteBusy, setDeleteBusy] = React.useState(false);
+  const [locating, setLocating] = React.useState(false);
+  const [locateError, setLocateError] = React.useState("");
   const { confirm, ConfirmHost } = useConfirm();
+  // Dec 2026 (real-use audit): a non-technical Owner has no practical way
+  // to know a branch's own lat/lng — raw numeric inputs defaulting to 0,0
+  // looked like real coordinates were already set. Reads the device's own
+  // GPS/network location via the standard browser Geolocation API and
+  // fills both fields; the Owner can still edit them by hand afterwards.
+  function useMyLocation(apply: (lat: string, lng: string) => void) {
+    if (!("geolocation" in navigator)) { setLocateError(uiText("Geolocation is not supported by this browser.", "Yeh browser geolocation support nahi karta.")); return; }
+    setLocating(true); setLocateError("");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => { apply(String(pos.coords.latitude), String(pos.coords.longitude)); setLocating(false); },
+      (err) => { setLocateError(err.message || uiText("Could not get your current location.", "Current location nahi mil saki.")); setLocating(false); },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  }
   React.useEffect(() => { setEditing(null); setMessage(""); setCloning(null); setCloneError(""); }, [actor.id, actor.role, actor.branchId]);
   function create() { setError(""); setMessage(""); setLogo(undefined); setEditing({ id: "", code: "", name: "", address: "", lat: "0", lng: "0", geofenceRadiusM: 50, vatRatePercent: null, operatingConcept: "FAST_FOOD", brandName: null, brandLogoUrl: null }); }
   function openClone() { setMessage(""); setCloneError(""); setCloning({ sourceBranchId: "", code: "", name: "", address: "", lat: "0", lng: "0", geofenceRadiusM: 50, operatingConcept: "FAST_FOOD" }); }

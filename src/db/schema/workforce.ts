@@ -20,6 +20,16 @@ export const workforceLeaves=pgTable('workforce_leaves',{
 },t=>[index('leaves_branch_idx').on(t.branchId),check('leave_dates',sql`${t.endDate} >= ${t.startDate}`),check('leave_approval_pay',sql`(${t.status}='APPROVED' and ${t.payType} is not null) or (${t.status}<>'APPROVED' and ${t.payType} is null)`)]);
 export const payrollRuns=pgTable('payroll_runs',{
  id:text('id').primaryKey(),branchId:text('branch_id').notNull().references(()=>branches.id),month:text('month').notNull(),finalizedById:text('finalized_by_id').notNull().references(()=>users.id),finalizedAt:timestamp('finalized_at',{withTimezone:true}).notNull().defaultNow(),
+ // Dec 2026 (Owner-requested): finalize was previously a permanent one-way
+ // door — no way to correct a wrong attendance/rate after the month closed.
+ // reversedAt/reversedById mirror the branchExpenses void convention (keep
+ // the original finalized record for audit, never delete/mutate it in place
+ // — see assertReturnNotSettled/voidExpenseChanges for the same shape).
+ // Owner-only (assertOwner); reversing reopens the month for attendance/rate
+ // correction (openInterval/payroll() both ignore a reversed run) and posts
+ // an exact reversing ledger entry (postPayrollReversalJournal) so the
+ // Balance Sheet never keeps a phantom salary expense for a voided run.
+ reversedAt:timestamp('reversed_at',{withTimezone:true}),reversedById:text('reversed_by_id').references(()=>users.id),
 },t=>[uniqueIndex('payroll_branch_month_unique').on(t.branchId,t.month)]);
 // This table contains FINAL snapshots only. P&L sums amount without a status filter.
 export const payrollSnapshots=pgTable('payroll_snapshots',{

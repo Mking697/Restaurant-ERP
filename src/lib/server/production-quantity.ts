@@ -17,12 +17,12 @@ export interface StockRecipeRow {
   rawMaterialId: string | null; componentMenuItemId: string | null; qtyPerUnit: string;
 }
 export interface Requirements { raw: Map<string, bigint>; semiFg: Map<string, bigint>; }
-export function directRequirements(branchId: string, rows: StockRecipeRow[], demands: { menuItemId: string; quantity: string }[]): Requirements {
+export function directRequirements(branchId: string, rows: StockRecipeRow[], demands: { menuItemId: string; quantity: string }[], itemNames?: Map<string, string>): Requirements {
   const raw = new Map<string, bigint>(), semiFg = new Map<string, bigint>();
   for (const demand of demands) {
     const output = quantity(demand.quantity);
     const recipe = rows.filter(row => row.menuItemId === demand.menuItemId);
-    if (!recipe.length) throw new HttpError(409, `Missing recipe for ${demand.menuItemId}`);
+    if (!recipe.length) throw new HttpError(409, `Missing recipe for ${itemNames?.get(demand.menuItemId) ?? demand.menuItemId}`);
     for (const row of recipe) {
       if (row.branchId !== branchId) throw new HttpError(409, "Recipe branch mismatch");
       const isRaw = row.componentType === "RAW_MATERIAL" && !!row.rawMaterialId && !row.componentMenuItemId;

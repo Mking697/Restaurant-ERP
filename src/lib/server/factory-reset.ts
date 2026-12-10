@@ -32,6 +32,13 @@ export const KEEP_TABLES = [
 ] as const;
 
 export const CONFIRMATION_PHRASE = "RESET EVERYTHING";
+// Dec 2026 (real-use audit): the selective-delete flow (a much smaller
+// blast radius — only checked tables + their FK cascade) previously
+// required typing this SAME "RESET EVERYTHING" phrase, which is confusing
+// wording mismatched to what actually happens. Selective delete now has
+// its own distinct confirmation phrase; "RESET EVERYTHING" stays reserved
+// for the real full wipe only.
+export const SELECTIVE_CONFIRMATION_PHRASE = "DELETE SELECTED";
 
 export async function listResettableTables(tx: Executor): Promise<string[]> {
   const result = await tx.execute(
@@ -150,9 +157,9 @@ export interface FactoryResetInput {
   reason: unknown;
 }
 
-export function validateFactoryResetInput(input: FactoryResetInput): { reason: string } {
-  if (input.confirmationPhrase !== CONFIRMATION_PHRASE) {
-    throw new HttpError(400, `Type the exact phrase "${CONFIRMATION_PHRASE}" to confirm`);
+export function validateFactoryResetInput(input: FactoryResetInput, expectedPhrase: string = CONFIRMATION_PHRASE): { reason: string } {
+  if (input.confirmationPhrase !== expectedPhrase) {
+    throw new HttpError(400, `Type the exact phrase "${expectedPhrase}" to confirm`);
   }
   if (typeof input.reason !== "string" || input.reason.trim().length < 10 || input.reason.trim().length > 500) {
     throw new HttpError(400, "Reason must be 10-500 characters — explain why this reset is happening");
@@ -228,7 +235,7 @@ export async function performSelectiveReset(
   backupFilePath: string
 ) {
   assertOwner(actor);
-  const { reason } = validateFactoryResetInput(input);
+  const { reason } = validateFactoryResetInput(input, SELECTIVE_CONFIRMATION_PHRASE);
   const resettable = await listResettableTables(tx);
   const requested = validateSelectedTableNames(input, resettable);
   const edges = await listForeignKeyEdges(tx);

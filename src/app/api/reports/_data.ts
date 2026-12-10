@@ -9,7 +9,7 @@ import { vendorRates } from "@/db/schema/vendors";
 import { HttpError, type Identity } from "@/lib/server/permissions";
 import { operationalOrderVisibility } from "@/lib/server/order-visibility";
 import { posSaleTime } from "@/lib/server/pos-reporting";
-import { allocateSaleRevenue, buildRecipeIndex, computeFoodCost, postedFoodCost, istDayKey, istMonthRange, sumMoneyInr, type SoldLine } from "./_aggregation";
+import { allocateSaleRevenue, buildRecipeIndex, computeFoodCost, postedFoodCost, istDayKey, istMonthRange, sumMoneyInr, toPaise, fromPaise, type SoldLine } from "./_aggregation";
 
 export async function reportBranches(scope: string | null) {
   const rows = await db.select({ id: branches.id, name: branches.name }).from(branches).where(scope ? eq(branches.id, scope) : undefined).orderBy(branches.name);
@@ -58,6 +58,26 @@ export async function branchFoodCost(actor: Identity, branchId: string, range: {
   // in this period priced completely at sale time.
   const { actualCogsInr, actualFoodCostPercent, actualReason } = postedFoodCost(orders);
   return { ...result, revenueInr, cogsInr: excludedOrders.length ? null : result.cogsInr, foodCostPercent: excludedOrders.length ? null : result.foodCostPercent, actualCogsInr, actualFoodCostPercent, actualReason, excludedOrders, reason, notes: [...result.notes, "Revenue is the completed invoice total (discounts and VAT included), allocated proportionally across POS lines; current recipes/rates are estimates, not historical posted COGS.", "Actual (Posted) COGS/food-cost% come from each order's own ingredient cost captured at sale time; shown only when every completed order in this period priced completely — otherwise withheld (null), never understated."] };
+}
+// Top-Selling Items report — reuses the exact same posOrders/posOrderLines
+// query pattern as branchFoodCost() above (completed orders in range,
+// operationalOrderVisibility, join menuItems), just without the BOM/vendor
+// -rate costing step: qty sold and raw line revenue (price x qty, no BOM
+// cost involved) ranked descending by qty sold, tie-broken by revenue.
+export interface BestSellerRow { menuItemId: string; name: string; qtySold: number; revenueInr: string; rank: number }
+export async function bestSellingItems(actor: Identity, scope: string | null, range: { start: Date; end: Date }): Promise<BestSellerRow[]> {
+  const orders = await db.select({ id: posOrders.id }).from(posOrders).where(and(scope ? eq(posOrders.branchId, scope) : undefined, inArray(posOrders.status, ["PAID", "COMPLETED"]), gte(posSaleTime, range.start), lt(posSaleTime, range.end), operationalOrderVisibility(actor)));
+  const lines = orders.length ? await db.select({ orderId: posOrderLines.orderId, menuItemId: posOrderLines.menuItemId, menuItemName: menuItems.name, price: posOrderLines.price, qty: posOrderLines.qty }).from(posOrderLines).innerJoin(menuItems, eq(menuItems.id, posOrderLines.menuItemId)).where(inArray(posOrderLines.orderId, orders.map((o) => o.id))) : [];
+  const byItem = new Map<string, { menuItemId: string; name: string; qtySold: number; revenueInr: string }>();
+  for (const line of lines) {
+    const lineRevenueInr = fromPaise(toPaise(line.price) * BigInt(line.qty));
+    const existing = byItem.get(line.menuItemId);
+    if (existing) { existing.qtySold += line.qty; existing.revenueInr = sumMoneyInr([existing.revenueInr, lineRevenueInr]); }
+    else byItem.set(line.menuItemId, { menuItemId: line.menuItemId, name: line.menuItemName, qtySold: line.qty, revenueInr: lineRevenueInr });
+  }
+  return [...byItem.values()]
+    .sort((a, b) => b.qtySold - a.qtySold || Number(b.revenueInr) - Number(a.revenueInr))
+    .map((item, i) => ({ ...item, rank: i + 1 }));
 }
 export async function closingCash(scope: string | null, range?: { start: Date; end: Date }) {
   // Read the variance persisted by endShiftAndHandover, never recompute it.

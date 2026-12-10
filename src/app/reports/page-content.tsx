@@ -19,6 +19,7 @@ import {
   Lock,
   ClipboardList,
   PackageCheck,
+  Flame,
   type LucideIcon,
 } from "lucide-react";
 
@@ -32,6 +33,7 @@ const REPORT_VISUALS: Record<ReportSlug, { icon: LucideIcon; accent: StatAccent 
   "eod-stock": { icon: Boxes, accent: "chart-3" },
   "indent-status": { icon: ClipboardList, accent: "chart-2" },
   "warehouse-purchase-status": { icon: PackageCheck, accent: "chart-4" },
+  "best-sellers": { icon: Flame, accent: "chart-5" },
 };
 
 export default function ReportsPage() {

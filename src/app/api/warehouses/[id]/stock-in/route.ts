@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json, string } from "@/lib/server/http";
@@ -61,7 +61,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         const name = string(input.name, "name");
         const unit = string(input.unit, "unit", 30);
         await assertValidUom(unit);
-        const [existing] = await tx.select().from(rawMaterials).where(eq(rawMaterials.name, name)).limit(1);
+        // Dec 2026 (GAP fix): trim+lower-case match, same convention as
+        // POST /api/inventory — "Tomato" reuses an existing "tomato" row.
+        const [existing] = await tx.select().from(rawMaterials).where(sql`lower(trim(${rawMaterials.name})) = lower(trim(${name}))`).limit(1);
         if (existing && existing.unit !== unit) throw new HttpError(409, "Material name already uses another unit");
         if (existing) rawMaterialId = existing.id;
         else { rawMaterialId = randomUUID(); await tx.insert(rawMaterials).values({ id: rawMaterialId, name, unit, sourceWarehouseType: warehouse.type }); }

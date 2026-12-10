@@ -171,6 +171,25 @@ export async function rejectCentralPurchaseRequest(tx: Executor, actor: Identity
   return row;
 }
 
+// Dec 2026 (Owner-requested gap fix: "no way to edit or cancel a PO/Indent
+// once created, even before any bill/GRN exists"). An Indent can be
+// cancelled by whoever could still act on it (that warehouse's own
+// manager, or Owner) as long as no PO has consumed it yet — PENDING_APPROVAL
+// or APPROVED are both fine; CONSUMED/REJECTED/CANCELLED are not. The row
+// is kept (status flip only) so it stays visible for audit.
+export async function cancelCentralPurchaseRequest(tx: Executor, actor: Identity, id: string) {
+  const [request] = await tx.select().from(centralPurchaseRequests).where(eq(centralPurchaseRequests.id, id)).limit(1);
+  if (!request) throw new HttpError(404, "Central purchase request not found");
+  const warehouse = await assertCentralWarehouse(tx, request.warehouseId);
+  assertWarehouseManagerAccess(actor, warehouse.type);
+  if (request.status !== "PENDING_APPROVAL" && request.status !== "APPROVED") {
+    throw new HttpError(409, `Cannot cancel an Indent that is already ${request.status}`);
+  }
+  await tx.update(centralPurchaseRequests).set({ status: "CANCELLED" }).where(eq(centralPurchaseRequests.id, id));
+  const [row] = await tx.select().from(centralPurchaseRequests).where(eq(centralPurchaseRequests.id, id));
+  return row;
+}
+
 // Dec 2026 (Owner-requested restructure: "no option to raise a single PO
 // with multiple indents"). Replaces the old exact-match linesEqual gate:
 // an Indent (now qty-only, no rate) is "consumable" by a PO as long as
@@ -242,6 +261,26 @@ export async function approveCentralPurchaseOrder(tx: Executor, actor: Identity,
   if (!po) throw new HttpError(404, "Central purchase order not found");
   if (po.status !== "PENDING_OWNER_APPROVAL") throw new HttpError(409, "This purchase order is not pending Owner approval");
   await tx.update(centralPurchaseOrders).set({ status: "CREATED", approvedById: actor.id, approvedAt: new Date() }).where(eq(centralPurchaseOrders.id, poId));
+  const [row] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, poId));
+  return row;
+}
+
+// Dec 2026 (Owner-requested gap fix: "no way to edit or cancel a PO/Indent
+// once created, even before any bill/GRN exists"). A PO can be cancelled
+// only while it is still a pure paper commitment — no bill uploaded and no
+// GRN/material received yet. The row (and its lines) stay for audit, never
+// deleted; any Indents it had consumed stay CONSUMED (they were real
+// quantity requests that were genuinely acted on, even if the PO itself is
+// now abandoned — re-raising a fresh Indent is the correct next step).
+export async function cancelCentralPurchaseOrder(tx: Executor, actor: Identity, poId: string) {
+  const [po] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, poId)).limit(1);
+  if (!po) throw new HttpError(404, "Central purchase order not found");
+  const warehouse = await assertCentralWarehouse(tx, po.warehouseId);
+  assertWarehouseManagerAccess(actor, warehouse.type);
+  if (po.status === "CANCELLED") throw new HttpError(409, "This purchase order is already cancelled");
+  if (po.status === "RECEIVED" || po.status === "CLOSED" || po.materialReceivedAt) throw new HttpError(409, "Cannot cancel a purchase order once material has been received");
+  assertCentralPoNotBilled(po.billUploadedAt);
+  await tx.update(centralPurchaseOrders).set({ status: "CANCELLED" }).where(eq(centralPurchaseOrders.id, poId));
   const [row] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, poId));
   return row;
 }
@@ -493,6 +532,78 @@ export async function approveCentralThreeWayPayment(tx: Executor, actor: Identit
   await tx.update(centralThreeWayMatch).set({ paymentStatus: "APPROVED", approvedById: actor.id, approvedAt: new Date() }).where(eq(centralThreeWayMatch.id, row.id));
   const [updated] = await tx.select().from(centralThreeWayMatch).where(eq(centralThreeWayMatch.id, row.id));
   return { match: updated };
+}
+
+// Dec 2026 (Owner-requested gap fix: "a THREE_WAY_LOCKED PO permanently
+// blocks payment with no documented or coded recovery path"). Lets the same
+// role that can approve/pay (ACCOUNTS_EXPENSES) correct the recorded
+// invoice amount/tax adjustment on a LOCKED match and re-run the exact same
+// 3-way comparison used at creation time — this is the real way out of a
+// stuck THREE_WAY_LOCKED PO (e.g. the invoice was mistyped, or the PO's own
+// rate was wrong — see this function's own worked example below). Only
+// ever usable while the match is actually THREE_WAY_LOCKED, never on an
+// already-PENDING/APPROVED/PAID one (those go through the normal payment
+// steps instead, never silently re-opened here).
+//
+// Worked example this unblocks: a PO line was created with rate "0" (bad
+// test data), so the GRN-accepted value computed to 0, but a real nonzero
+// vendor invoice amount was then recorded — the two numbers can never
+// match no matter how many times the invoice is retyped. The PO's own
+// locked line rate is NOT editable after the fact (rates are locked at
+// PO-creation time by design, see centralPurchaseOrderLines' own comment),
+// so the correct fix for THAT specific case is to re-record the invoice
+// amount to equal the real GRN-accepted value (0 or whatever it should
+// genuinely be) — the UI surfaces this explicitly rather than pretending
+// the invoice number was the mistake.
+export async function resubmitCentralVendorInvoice(tx: Executor, actor: Identity, poId: string, input: Record<string, unknown>) {
+  assertModule(actor, "ACCOUNTS_EXPENSES");
+  const [po] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, poId)).limit(1);
+  if (!po) throw new HttpError(404, "Central purchase order not found");
+  const warehouse = await assertCentralWarehouse(tx, po.warehouseId);
+  assertWarehouseManagerAccess(actor, warehouse.type);
+  const [invoice] = await tx.select().from(centralVendorInvoices).where(eq(centralVendorInvoices.poId, poId)).limit(1);
+  if (!invoice) throw new HttpError(404, "No invoice recorded for this purchase order yet");
+  const [match] = await tx.select().from(centralThreeWayMatch).where(eq(centralThreeWayMatch.poId, poId)).limit(1);
+  if (!match) throw new HttpError(404, "No 3-way match recorded for this purchase order");
+  if (match.paymentStatus !== "THREE_WAY_LOCKED") throw new HttpError(409, "This purchase order is not locked on a 3-way mismatch — nothing to correct");
+
+  const parsed = parseInvoiceInput(input);
+  const [grn] = await tx.select().from(centralGrns).where(eq(centralGrns.poId, poId)).limit(1);
+  if (!grn) throw new HttpError(409, "No GRN recorded for this purchase order");
+  const poLines = await tx.select({ qty: centralPurchaseOrderLines.qty, rate: centralPurchaseOrderLines.rate }).from(centralPurchaseOrderLines).where(eq(centralPurchaseOrderLines.poId, poId));
+  const grnLines = await tx.select({ qtyReceived: centralGrnLines.qtyReceived, qtyFailed: centralGrnLines.qtyFailed, rateOrdered: centralGrnLines.rateOrdered }).from(centralGrnLines).where(eq(centralGrnLines.grnId, grn.id));
+  const recomputed = computeThreeWayMatch({ poLines, grnLines, invoiceAmount: parsed.amount, taxAdjustmentInr: parsed.taxAdjustmentInr });
+
+  await tx.update(centralVendorInvoices).set({
+    invoiceNumber: parsed.invoiceNumber, amount: parsed.amount, taxAdjustmentInr: parsed.taxAdjustmentInr, taxAdjustmentNote: parsed.taxAdjustmentNote, submittedById: actor.id, uploadedAt: new Date(),
+  }).where(eq(centralVendorInvoices.id, invoice.id));
+  await tx.update(centralThreeWayMatch).set({
+    invoiceAdjustedTotalInr: recomputed.invoiceAdjustedTotalInr, matched: recomputed.matched, mismatchReason: recomputed.mismatchReason,
+    paymentStatus: recomputed.matched ? "PENDING" : "THREE_WAY_LOCKED", lockedAt: recomputed.matched ? null : new Date(),
+  }).where(eq(centralThreeWayMatch.id, match.id));
+
+  const [updatedInvoice] = await tx.select().from(centralVendorInvoices).where(eq(centralVendorInvoices.id, invoice.id));
+  const [updatedMatch] = await tx.select().from(centralThreeWayMatch).where(eq(centralThreeWayMatch.id, match.id));
+  return { invoice: updatedInvoice, match: updatedMatch };
+}
+
+// Dec 2026 (Owner-requested gap fix: "Mark resolved" has zero financial
+// linkage and can mislead Accounts into thinking money was recovered").
+// Renamed in spirit (and in the UI label) to an honest acknowledgement that
+// manual follow-up actually happened — resolutionType is now a REQUIRED
+// record of what that follow-up actually was. Still deliberately does NOT
+// post a ledger entry/offset (that full accounting linkage is out of scope
+// for this pass — a real future extension would debit a vendor-receivable
+// account here when resolutionType is CREDITED_NEXT_INVOICE).
+export async function acknowledgeCentralVendorClaim(tx: Executor, actor: Identity, claimId: string, resolutionType: "CREDITED_NEXT_INVOICE" | "WRITTEN_OFF" | "OTHER", resolutionNote: string) {
+  assertModule(actor, "PURCHASE_ORDER");
+  assertOwner(actor);
+  const [claim] = await tx.select().from(centralVendorClaims).where(eq(centralVendorClaims.id, claimId)).limit(1);
+  if (!claim) throw new HttpError(404, "Claim not found");
+  if (claim.resolvedAt) throw new HttpError(409, "Claim already acknowledged");
+  await tx.update(centralVendorClaims).set({ resolvedAt: new Date(), resolvedById: actor.id, resolutionType, resolutionNote }).where(eq(centralVendorClaims.id, claimId));
+  const [row] = await tx.select().from(centralVendorClaims).where(eq(centralVendorClaims.id, claimId));
+  return row;
 }
 
 // Single state-flip evidence (amount/date/method not separately captured in

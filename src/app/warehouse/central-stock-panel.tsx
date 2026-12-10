@@ -176,7 +176,7 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
 // something a Branch Manager would never notice. Same real behavior as
 // before — in-place rename (PATCH /api/raw-materials) and FK-guarded
 // delete (DELETE /api/raw-materials/[id]) — just surfaced differently.
-export function RawMaterialItemMasterPanel({ materials, warehouses, onChanged }: { materials: { id: string; name: string; unit: string; description?: string; brand?: string; price?: string | null }[]; warehouses?: { id: string; name: string }[]; onChanged?: () => void }) {
+export function RawMaterialItemMasterPanel({ materials, warehouses, onChanged }: { materials: { id: string; name: string; unit: string; description?: string; brand?: string; category?: string; price?: string | null }[]; warehouses?: { id: string; name: string }[]; onChanged?: () => void }) {
   const uiText = useUiCopy();
   const actor = useCurrentUser();
   // Dec 2026 (Owner-requested: "isme Min max or Qty in hand bhi dikho") —
@@ -255,6 +255,7 @@ export function RawMaterialItemMasterPanel({ materials, warehouses, onChanged }:
   const uomUnits = useUomUnitsLocal();
   const [newDescription, setNewDescription] = React.useState("");
   const [newBrand, setNewBrand] = React.useState("Generic");
+  const [newCategory, setNewCategory] = React.useState("");
   const [newPrice, setNewPrice] = React.useState("");
   const [createBusy, setCreateBusy] = React.useState(false);
   const [createError, setCreateError] = React.useState("");
@@ -263,8 +264,8 @@ export function RawMaterialItemMasterPanel({ materials, warehouses, onChanged }:
     if (createBusy || !newName.trim()) return;
     setCreateBusy(true); setCreateError("");
     try {
-      await requestJson("/api/raw-materials", { method: "POST", body: JSON.stringify({ name: newName.trim(), unit: newUnit, description: newDescription.trim(), brand: newBrand.trim() || "Generic", ...(newPrice.trim() ? { price: newPrice.trim() } : {}) }) });
-      setNewName(""); setNewUnit("kg"); setNewDescription(""); setNewBrand("Generic"); setNewPrice(""); setCreateOpen(false);
+      await requestJson("/api/raw-materials", { method: "POST", body: JSON.stringify({ name: newName.trim(), unit: newUnit, description: newDescription.trim(), brand: newBrand.trim() || "Generic", category: newCategory.trim(), ...(newPrice.trim() ? { price: newPrice.trim() } : {}) }) });
+      setNewName(""); setNewUnit("kg"); setNewDescription(""); setNewBrand("Generic"); setNewCategory(""); setNewPrice(""); setCreateOpen(false);
       onChanged?.();
     } catch (err) { setCreateError(err instanceof Error ? err.message : uiText("Could not add item — the name may already be in use.")); }
     finally { setCreateBusy(false); }
@@ -275,6 +276,7 @@ export function RawMaterialItemMasterPanel({ materials, warehouses, onChanged }:
   const [detailTargetId, setDetailTargetId] = React.useState("");
   const [detailDescription, setDetailDescription] = React.useState("");
   const [detailBrand, setDetailBrand] = React.useState("Generic");
+  const [detailCategory, setDetailCategory] = React.useState("");
   const [detailPrice, setDetailPrice] = React.useState("");
   const [detailBusy, setDetailBusy] = React.useState(false);
   const [detailError, setDetailError] = React.useState("");
@@ -282,7 +284,7 @@ export function RawMaterialItemMasterPanel({ materials, warehouses, onChanged }:
     e.preventDefault(); if (detailBusy || !detailTargetId) return;
     setDetailBusy(true); setDetailError("");
     try {
-      await requestJson("/api/raw-materials", { method: "PATCH", body: JSON.stringify({ id: detailTargetId, description: detailDescription.trim(), brand: detailBrand.trim() || "Generic", price: detailPrice.trim() || null }) });
+      await requestJson("/api/raw-materials", { method: "PATCH", body: JSON.stringify({ id: detailTargetId, description: detailDescription.trim(), brand: detailBrand.trim() || "Generic", category: detailCategory.trim(), price: detailPrice.trim() || null }) });
       setDetailTargetId("");
       onChanged?.();
     } catch (err) { setDetailError(err instanceof Error ? err.message : uiText("Save failed")); }
@@ -299,6 +301,7 @@ export function RawMaterialItemMasterPanel({ materials, warehouses, onChanged }:
           <label className="block space-y-1 text-xs font-medium"><span>{uiText("Unit")}</span><Select aria-label={uiText("New item unit")} value={newUnit} onChange={e => setNewUnit(e.target.value)}>{uomUnits.map(u => <option key={u} value={u}>{u}</option>)}</Select></label>
           <label className="block space-y-1 text-xs font-medium"><span>{uiText("Description")}</span><Input aria-label={uiText("New item description")} value={newDescription} onChange={e => setNewDescription(e.target.value)} /></label>
           <label className="block space-y-1 text-xs font-medium"><span>{uiText("Brand")}</span><Input aria-label={uiText("New item brand")} value={newBrand} onChange={e => setNewBrand(e.target.value)} /></label>
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Category")}</span><Input aria-label={uiText("New item category")} value={newCategory} onChange={e => setNewCategory(e.target.value)} /></label>
           <label className="block space-y-1 text-xs font-medium"><span>{uiText("Price (reference only)", "Price (sirf reference ke liye)")}</span><Input aria-label={uiText("New item price")} type="number" min="0" step="0.01" value={newPrice} onChange={e => setNewPrice(e.target.value)} /></label>
           <Button type="submit" size="sm" disabled={createBusy || !newName.trim()}>{createBusy ? uiText("Adding…", "Jod rahe hain…") : uiText("Add item")}</Button>
           <Button type="button" size="sm" variant="outline" disabled={createBusy} onClick={() => { setCreateOpen(false); setNewName(""); setCreateError(""); }}>{uiText("Cancel")}</Button>
@@ -320,7 +323,7 @@ export function RawMaterialItemMasterPanel({ materials, warehouses, onChanged }:
         <TableCell>{!stockWarehouseId ? "—" : stock ? `${stock.minStockLevel} / ${stock.maxStockLevel} ${m.unit}` : "—"}</TableCell>
         <TableCell className="flex flex-wrap gap-1">
           {stockWarehouseId && <Button size="sm" variant="outline" onClick={() => { setEditTarget({ rawMaterialId: m.id, minStockLevel: stock?.minStockLevel ?? "0", maxStockLevel: stock?.maxStockLevel ?? "0" }); setEditMin(stock?.minStockLevel ?? "0"); setEditMax(stock?.maxStockLevel ?? "0"); setEditError(""); }}>{uiText("Edit Min/Max")}</Button>}
-          <Button size="sm" variant="outline" onClick={() => { setDetailTargetId(m.id); setDetailDescription(m.description ?? ""); setDetailBrand(m.brand || "Generic"); setDetailPrice(m.price ?? ""); setDetailError(""); }}>{uiText("Edit details")}</Button>
+          <Button size="sm" variant="outline" onClick={() => { setDetailTargetId(m.id); setDetailDescription(m.description ?? ""); setDetailBrand(m.brand || "Generic"); setDetailCategory(m.category ?? ""); setDetailPrice(m.price ?? ""); setDetailError(""); }}>{uiText("Edit details")}</Button>
           {renameTargetId === m.id
             ? <>
                 <Button size="sm" disabled={renameBusy || !renameValue.trim()} onClick={() => saveRename(m.id)}>{renameBusy ? uiText("Saving…") : uiText("Save")}</Button>
@@ -339,6 +342,7 @@ export function RawMaterialItemMasterPanel({ materials, warehouses, onChanged }:
         {detailError && <p role="alert" className="text-destructive">{uiText(detailError)}</p>}
         <label className="block space-y-1 text-xs font-medium"><span>{uiText("Description")}</span><Input value={detailDescription} onChange={e => setDetailDescription(e.target.value)} /></label>
         <label className="block space-y-1 text-xs font-medium"><span>{uiText("Brand")}</span><Input value={detailBrand} onChange={e => setDetailBrand(e.target.value)} /></label>
+        <label className="block space-y-1 text-xs font-medium"><span>{uiText("Category")}</span><Input value={detailCategory} onChange={e => setDetailCategory(e.target.value)} /></label>
         <label className="block space-y-1 text-xs font-medium"><span>{uiText("Price (reference only)", "Price (sirf reference ke liye)")}</span><Input type="number" min="0" step="0.01" value={detailPrice} onChange={e => setDetailPrice(e.target.value)} /></label>
         <DialogFooter><Button type="button" variant="outline" onClick={() => setDetailTargetId("")}>{uiText("Cancel")}</Button><Button type="submit">{detailBusy ? uiText("Saving…") : uiText("Save")}</Button></DialogFooter>
       </fieldset></form>

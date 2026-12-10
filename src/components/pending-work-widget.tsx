@@ -24,11 +24,13 @@ const LABELS: Record<string, [string, string]> = {
   central_grn_quality: ["Central/Base Kitchen GRN(s) waiting for quality check", "Central/Base Kitchen GRN(s) ka quality check baaki hai"],
   central_invoice_approval: ["Central/Base Kitchen vendor invoice(s) matched, waiting for approval", "Central/Base Kitchen vendor invoice(s) match ho gaye, approval baaki hai"],
   central_invoice_payment: ["Central/Base Kitchen vendor invoice(s) approved, waiting for payment", "Central/Base Kitchen vendor invoice(s) approve ho gaye, payment baaki hai"],
+  low_stock: ["branch item(s) below minimum stock", "branch item(s) minimum stock se neeche hain"],
+  central_low_stock: ["Central/Base Kitchen item(s) below minimum stock", "Central/Base Kitchen item(s) minimum stock se neeche hain"],
 };
 
 // Money/approval-gating items get a stronger (destructive-red) accent than
 // routine to-dos (amber) — purely visual grouping, same data/order as before.
-const STRONG_TYPES = new Set(["invoice_approval", "invoice_payment", "central_invoice_approval", "central_invoice_payment", "ho_cash_dispatch", "central_purchase_approval"]);
+const STRONG_TYPES = new Set(["invoice_approval", "invoice_payment", "central_invoice_approval", "central_invoice_payment", "ho_cash_dispatch", "central_purchase_approval", "low_stock", "central_low_stock"]);
 
 /**
  * Compact "what's waiting on you" banner. Federated read across existing

@@ -58,7 +58,7 @@ function ReportView({ slug, branch }: { slug: ReportSlug; branch: string }) {
   const [days, setDays] = React.useState("14");
   const [from, setFrom] = React.useState(() => slug === "eod-stock" ? latestCompletedEodDate() : istDate(new Date(Date.now() - 30 * 86400000)));
   const [to, setTo] = React.useState(() => istDate(new Date()));
-  const period = ["food-cost", "aggregator-recon"].includes(slug) ? month : slug === "sales-trend" ? days : slug === "eod-stock" ? from : `${from}:${to}`;
+  const period = ["food-cost", "aggregator-recon", "best-sellers"].includes(slug) ? month : slug === "sales-trend" ? days : slug === "eod-stock" ? from : `${from}:${to}`;
   const fieldClass = "mt-1 block rounded-md border border-input bg-background px-3 py-2 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   const labelClass = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
   return <AppShell activeHref="/reports">
@@ -69,7 +69,7 @@ function ReportView({ slug, branch }: { slug: ReportSlug; branch: string }) {
           <CalendarRange className="h-4 w-4" />
           <span className="text-xs font-semibold uppercase tracking-wide">{t("Filters")}</span>
         </div>
-        {["food-cost", "aggregator-recon"].includes(slug) ? <label className={labelClass}>{t("Month (EAT)")}<input className={fieldClass} aria-label="Month" type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
+        {["food-cost", "aggregator-recon", "best-sellers"].includes(slug) ? <label className={labelClass}>{t("Month (EAT)")}<input className={fieldClass} aria-label="Month" type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></label>
         : slug === "sales-trend" ? <label className={labelClass}>{t("Days (1–90)")}<input className={fieldClass} aria-label="Days" type="number" min="1" max="90" value={days} onChange={(e) => setDays(e.target.value)} /></label>
         : slug === "eod-stock" ? <label className={labelClass}>{t("Report date (EAT)")}<input className={fieldClass} aria-label="Report date" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         : <><label className={labelClass}>{t("From (EAT)")}<input className={fieldClass} aria-label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label><label className={labelClass}>{t("To (EAT, inclusive)")}<input className={fieldClass} aria-label="To" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label></>}
@@ -127,6 +127,11 @@ function LoadedReport({ slug, branch, month, days, from, to }: { slug: ReportSlu
         summaries = [{ Warehouse: "ALL (compiled)", Type: "—", PurchasedCount: data.totals.purchasedCount, PurchasedValueTSh: data.totals.purchasedValueTsh, Received: data.totals.receivedCount, Pending: data.totals.pendingCount, ShortReceivedCount: data.totals.shortReceivedCount, ShortReceivedQty: data.totals.shortReceivedQty }, ...data.warehouses.map((w) => ({ Warehouse: w.warehouseName, Type: w.warehouseType, PurchasedCount: w.purchasedCount, PurchasedValueTSh: w.purchasedValueTsh, Received: w.receivedCount, Pending: w.pendingCount, ShortReceivedCount: w.shortReceivedCount, ShortReceivedQty: w.shortReceivedQty }))];
         next = data.shortageLines.map((l) => ({ PO: l.poNumber, Warehouse: l.warehouseName, Material: l.material, Ordered: l.qtyOrdered, Received: l.qtyReceived, Short: l.qtyShort, QualityResult: l.qualityResult }));
         messages = ["Pending = purchase order bought but material not yet marked received. Short received = GRN quality check found less than ordered actually arrived (a real, counted deficit, not an estimate)."];
+      } else if (slug === "best-sellers") {
+        params.set("month", month);
+        const data = await get<{ items: { menuItemId: string; name: string; qtySold: number; revenueInr: string; rank: number }[]; notes: string[] }>("/api/reports/best-sellers");
+        next = data.items.map((r) => ({ Rank: r.rank, MenuItem: r.name, QtySold: r.qtySold, RevenueTSh: Number(r.revenueInr) }));
+        messages = data.notes;
       } else {
         params.set("from", from); params.set("to", to);
         const data = await get<{ entries: { branchId: string; branchName: string; rawMaterialName: string; shiftDate: string; theoreticalQty: string; physicalQty: string; varianceValueInr: string; flaggedPilferage: boolean }[]; wastage: { branchName: string; rawMaterialName: string; unit: string; qty: string; reason: string; loggedByName: string; loggedAt: string }[]; summary: { totalVarianceValueInr: string; pilferageFlagCount: number; wastageCount: number; wastageValueReason: string } }>("/api/inventory/variance");

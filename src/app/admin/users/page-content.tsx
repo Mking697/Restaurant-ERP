@@ -65,6 +65,22 @@ const MODULE_LABELS: Record<ModuleKey, string> = {
   LEAVE_SELF: "Apply for own leave",
   SHIFT_MANAGEMENT: "Cash shift windows & handover",
 };
+// Dec 2026 (real-use audit): a brand-new staff member picked from a raw
+// 30-item checklist with zero guidance on what their own role actually
+// needs on-screen. These are sensible STARTING defaults per role, read off
+// what each role's own screens require (e.g. Cashier needs POS billing +
+// the blind cash drop entry it immediately triggers) — applied only once,
+// the moment a NEW user's Role is picked; the Owner can still tick/untick
+// any box afterwards, this never locks anything.
+const ROLE_MODULE_PRESETS: Record<string, ModuleKey[]> = {
+  SUPER_ADMIN: [...MODULE_KEYS],
+  CENTRAL_STORE_MGR: ["WAREHOUSE_TRANSFER", "PURCHASE_ORDER", "VENDOR_RATES", "PURCHASE_INDENT", "HO_STOCK_REVIEW", "REPORTS"],
+  BASE_KITCHEN_MGR: ["WAREHOUSE_TRANSFER", "PURCHASE_ORDER", "MENU_BOM", "PURCHASE_INDENT"],
+  BRANCH_MANAGER: ["DASHBOARD_OWNER", "INVENTORY", "PURCHASE_INDENT", "TASKS_RECURRING", "TASKS_DELEGATION", "CHECKLISTS", "REPORTS", "MIS_PERFORMANCE", "ATTENDANCE", "LEAVE_APPROVAL", "SHIFT_MANAGEMENT", "ACCOUNTS_EXPENSES", "PETTY_CASH"],
+  CASHIER: ["POS_CASHIER", "CASH_DROP"],
+  KITCHEN_STAFF: ["POS_KITCHEN"],
+  ACCOUNTANT: ["ACCOUNTS_EXPENSES", "PAYROLL", "OFFICIAL_SALES_REPORTS", "REPORTS", "VENDOR_REFUNDS"],
+};
 const inputClass = "w-full rounded-md border border-input bg-card px-3 py-2 text-sm";
 function statusPill(label: string, active: boolean) {
   return <Badge variant={active ? "success" : "secondary"}>{label}</Badge>;
@@ -141,9 +157,9 @@ export default function UsersAdminPage() {
             <Field label={t("Email (used to sign in)", "Email (login ke liye)")}><Input required type="email" maxLength={254} value={editing.email} onChange={event => setEditing({ ...editing, email: event.target.value })} /></Field>
             <Field label={t("Mobile number (optional — WhatsApp reminders only, not used to sign in)", "Mobile number (optional — sirf WhatsApp reminders ke liye, login ke liye nahi)")}><Input type="tel" pattern="([67][0-9]{8})|(0[67][0-9]{8})|(\+[1-9][0-9]{7,14})" minLength={9} maxLength={16} value={editing.phoneE164} onChange={event => setEditing({ ...editing, phoneE164: event.target.value })} /></Field>
             <Field label={editing.id ? uiText("New password (blank keeps existing)") : uiText("Password (at least 12 characters)")}><PasswordField autoComplete="new-password" required={!editing.id} minLength={12} className={inputClass} value={password} onChange={event => setPassword(event.target.value)} /></Field>
-            <Field label={uiText("Role")}><Select value={editing.role} onChange={event => { const role = event.target.value; setEditing({ ...editing, role, branchId: ["SUPER_ADMIN", "CENTRAL_STORE_MGR", "BASE_KITCHEN_MGR"].includes(role) ? null : owner ? "" : actor.branchId }); }}>{ROLES.filter(role => owner || !["SUPER_ADMIN", "CENTRAL_STORE_MGR", "BASE_KITCHEN_MGR"].includes(role)).map(role => <option key={role} value={role}>{ROLE_LABELS[role] ?? role}</option>)}</Select></Field>
+            <Field label={uiText("Role")}><Select value={editing.role} onChange={event => { const role = event.target.value; const isNew = !editing.id; setEditing({ ...editing, role, branchId: ["SUPER_ADMIN", "CENTRAL_STORE_MGR", "BASE_KITCHEN_MGR"].includes(role) ? null : owner ? "" : actor.branchId, moduleAccess: isNew && ROLE_MODULE_PRESETS[role] ? ROLE_MODULE_PRESETS[role].filter(key => grants.includes(key)) : editing.moduleAccess }); }}>{ROLES.filter(role => owner || !["SUPER_ADMIN", "CENTRAL_STORE_MGR", "BASE_KITCHEN_MGR"].includes(role)).map(role => <option key={role} value={role}>{ROLE_LABELS[role] ?? role}</option>)}</Select>{!editing.id && <p className="mt-1 text-[11px] text-muted-foreground">{uiText("Picking a Role auto-checks a sensible starting set of grants below for that role — tick/untick to fine-tune.")}</p>}</Field>
             <Field label={uiText("Branch")}><Select required={!hq} disabled={!!hq || !owner} value={editing.branchId ?? ""} onChange={event => setEditing({ ...editing, branchId: event.target.value })}><option value="">{hq ? uiText("HQ — no branch") : uiText("Select branch")}</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.code} — {branch.name}</option>)}</Select></Field>
-            <Field label={uiText("Module grants")} icon={ShieldCheck}><div className="grid max-h-56 gap-2 overflow-y-auto rounded-md border bg-muted/30 p-2">{grants.map(key => <label key={key} className="flex items-center gap-2 rounded-sm px-1.5 py-1 text-xs transition-colors hover:bg-muted"><input type="checkbox" checked={editing.moduleAccess.includes(key)} onChange={event => setEditing({ ...editing, moduleAccess: event.target.checked ? [...editing.moduleAccess, key] : editing.moduleAccess.filter(grant => grant !== key) })} />{MODULE_LABELS[key] ?? key.replace(/_/g, " ")}</label>)}</div></Field>
+            <Field label={uiText("Module grants")} icon={ShieldCheck}><div className="grid max-h-56 gap-2 overflow-y-auto rounded-md border bg-muted/30 p-2">{grants.map(key => <React.Fragment key={key}><label className="flex items-center gap-2 rounded-sm px-1.5 py-1 text-xs transition-colors hover:bg-muted"><input type="checkbox" checked={editing.moduleAccess.includes(key)} onChange={event => setEditing({ ...editing, moduleAccess: event.target.checked ? [...editing.moduleAccess, key] : editing.moduleAccess.filter(grant => grant !== key) })} />{MODULE_LABELS[key] ?? key.replace(/_/g, " ")}</label>{key === "REPORTS" && <p className="ml-6 text-[11px] text-muted-foreground">{uiText("Unlocks the Reports page and most report cards. 5 of 9 report cards need a SEPARATE grant too: Performance scorecards (MIS_PERFORMANCE), Inventory Variance & End-of-Day Stock (INVENTORY), Aggregator Reconciliation (AGGREGATOR_RECON), Indent Status (PURCHASE_INDENT), Warehouse/Base Kitchen Purchase Status (PURCHASE_ORDER).")}</p>}</React.Fragment>)}</div></Field>
             <Field label={uiText("Status")}><Select value={editing.status} onChange={event => setEditing({ ...editing, status: event.target.value as UserRow["status"] })}><option value="Active">{uiText("Active")}</option><option value="Inactive">{uiText("Inactive")}</option></Select></Field>
             <div className="flex gap-2"><Button type="submit" disabled={busy}>{busy ? uiText("Saving…") : uiText("Save")}</Button><Button type="button" variant="outline" onClick={() => { setEditing(null); setPassword(""); }}>{uiText("Cancel")}</Button></div>
           </fieldset></form>

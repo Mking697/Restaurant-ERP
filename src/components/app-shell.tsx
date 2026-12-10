@@ -65,6 +65,22 @@ export function AppShell({ children, activeHref }: { children: React.ReactNode; 
   const [error, setError] = React.useState("");
   const [loggingOut, setLoggingOut] = React.useState(false);
   const { sidebarCollapsed, setPreferences } = usePreferences();
+  // Dec 2026 (real-use audit): no app-wide connectivity indicator existed --
+  // a cashier mid-payment on a flaky connection had no warning before
+  // tapping "Payment Received". navigator.onLine plus the online/offline
+  // window events is the standard best-effort signal (it can be a false
+  // positive on a captive portal, but a false negative — reporting online
+  // while truly offline — never happens, so this never blocks a genuinely
+  // working connection).
+  const [isOnline, setIsOnline] = React.useState(() => typeof navigator === "undefined" || navigator.onLine);
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const goOnline = () => setIsOnline(true);
+    const goOffline = () => setIsOnline(false);
+    window.addEventListener("online", goOnline);
+    window.addEventListener("offline", goOffline);
+    return () => { window.removeEventListener("online", goOnline); window.removeEventListener("offline", goOffline); };
+  }, []);
   React.useEffect(() => {
     // Login handles first-owner setup; do not block on a second setup fetch.
     if (user.ready && !user.authenticated && !user.error) router.replace("/login");
@@ -118,6 +134,7 @@ export function AppShell({ children, activeHref }: { children: React.ReactNode; 
           <PreferencesControls /><span className="hidden items-center gap-1.5 rounded-full bg-secondary px-3 py-1 font-medium text-secondary-foreground sm:inline-flex">{user.name}</span><Link href="/account/change-password" className="flex items-center gap-1 text-muted-foreground transition-colors hover:text-primary"><KeyRound className="size-4" />{t("Change password", "Password badlein")}</Link><Link href="/guide" className="flex items-center gap-1 text-muted-foreground transition-colors hover:text-primary"><BookOpenCheck className="size-4" />{t("Guide", "Guide")}</Link><Button variant="outline" size="sm" disabled={loggingOut} onClick={logout}>{t("Log out", "Logout karein")}</Button></div>
       </header>
       {(error || branchError) && <p role="alert" className="p-3 text-sm text-destructive">{error || branchError}</p>}
+      {!isOnline && <p role="alert" className="flex items-center gap-2 bg-destructive px-3 py-2 text-sm font-medium text-destructive-foreground">{t("No internet connection — wait before taking payment.", "Internet connection nahi hai — payment lene se pehle wait karein.")}</p>}
       <main className="flex-1 overflow-x-hidden bg-background p-3 sm:p-4 md:p-6">{children}</main>
     </div>
     <AppCommandPalette />

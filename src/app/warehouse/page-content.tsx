@@ -32,7 +32,7 @@ import { ExportButton } from "@/components/export-button";
 interface WarehouseRow { id: string; type: "CENTRAL" | "BRANCH" | "BASE_KITCHEN"; branchId: string | null; name: string; address?: string; createdAt: string; }
 interface Allocation { id: string; batchNo: string; expiryDate: string | null; expiryStatus: string; qtyDispatched: string; qtyReceived: string | null; }
 interface TransferRow { allocations: Allocation[]; id: string; fromWarehouseId: string; toWarehouseId: string; rawMaterialId: string; qtyDispatched: string; qtyReceived: string | null; status: "DISPATCHED" | "RECEIVED" | "CANCELLED"; dispatchedAt: string; receivedAt: string | null; }
-interface RawMaterialRow { id: string; name: string; unit: string; sourceWarehouseType?: "CENTRAL" | "BASE_KITCHEN"; description?: string; brand?: string; price?: string | null; }
+interface RawMaterialRow { id: string; name: string; unit: string; sourceWarehouseType?: "CENTRAL" | "BASE_KITCHEN"; description?: string; brand?: string; category?: string; price?: string | null; }
 interface PendingRequirementRow { kind: "INDENT" | "REQUISITION"; lineId: string; branchId: string; branchName: string; rawMaterialId: string; materialName: string; unit: string; qtyRequested: string; qtyIssued: string; qtyRemaining: string; raisedAt: string; }
 
 const STATUS_VARIANT: Record<string, "warning" | "success" | "destructive"> = { DISPATCHED: "warning", RECEIVED: "success", CANCELLED: "destructive" };

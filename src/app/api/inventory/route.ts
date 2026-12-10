@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { inventoryStock } from "@/db/schema/inventory";
 import { rawMaterials } from "@/db/schema/menu";
@@ -45,7 +45,10 @@ export async function POST(request: Request) { return api(async () => {
       }
       // Catalog is global by existing schema; stock and par levels remain branch-local.
       // Reusing a catalog name never edits the shared catalog or another branch.
-      const [existing] = await tx.select().from(rawMaterials).where(eq(rawMaterials.name, name)).limit(1);
+      // Dec 2026 (GAP fix): matched on trim+lower-case so "Tomato" reuses the
+      // same catalog row as an existing "tomato" instead of silently creating
+      // a duplicate that only differs by case/whitespace.
+      const [existing] = await tx.select().from(rawMaterials).where(sql`lower(trim(${rawMaterials.name})) = lower(trim(${name}))`).limit(1);
       if (existing && existing.unit !== unit) throw new HttpError(409, "Material name already uses another unit");
       if (existing) rawMaterialId = existing.id;
       else { rawMaterialId = randomUUID(); await tx.insert(rawMaterials).values({ id: rawMaterialId, name, unit, sourceWarehouseType }); }

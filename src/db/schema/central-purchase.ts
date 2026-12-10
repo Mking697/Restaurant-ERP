@@ -39,7 +39,12 @@ import { paymentMethodEnum } from "./purchase";
 // real PO then consumes exactly one APPROVED, not-yet-consumed request.
 // ---------------------------------------------------------------------------
 
-export const centralPurchaseRequestStatusEnum = pgEnum("central_purchase_request_status", ["PENDING_APPROVAL", "APPROVED", "REJECTED", "CONSUMED"]);
+// Dec 2026 (Owner-requested gap fix: "no way to edit or cancel a PO/Indent
+// once created, even before any bill/GRN exists"). CANCELLED is a new
+// terminal status — the row is kept for audit, never deleted. Only an
+// Indent with no PO yet can be cancelled (see cancelCentralPurchaseRequest);
+// a CONSUMED Indent (already used by a PO) cannot.
+export const centralPurchaseRequestStatusEnum = pgEnum("central_purchase_request_status", ["PENDING_APPROVAL", "APPROVED", "REJECTED", "CONSUMED", "CANCELLED"]);
 
 export const centralPurchaseRequests = pgTable(
   "central_purchase_requests",
@@ -65,7 +70,11 @@ export const centralPurchaseRequests = pgTable(
 // the pre-Dec-2026 comment). The Owner's value-threshold approval instead
 // now applies at PO-creation time, once a real vendor+rate exist — see
 // centralPoStatusEnum's PENDING_OWNER_APPROVAL and createCentralPurchaseOrder.
-export const centralPoStatusEnum = pgEnum("central_po_status", ["CREATED", "PENDING_OWNER_APPROVAL", "RECEIVED", "CLOSED"]);
+// Dec 2026 (Owner-requested gap fix): CANCELLED is a new terminal status for
+// a PO that turns out to be unwanted before any real commitment exists —
+// gated to only before a bill is uploaded AND before any GRN exists (see
+// cancelCentralPurchaseOrder). The row stays for audit, never deleted.
+export const centralPoStatusEnum = pgEnum("central_po_status", ["CREATED", "PENDING_OWNER_APPROVAL", "RECEIVED", "CLOSED", "CANCELLED"]);
 
 export const centralPurchaseOrders = pgTable(
   "central_purchase_orders",
@@ -244,6 +253,14 @@ export const centralThreeWayMatch = pgTable(
 // inside a qtyFailed column nobody is reminded to look at. It does not
 // touch payment/invoice amounts itself (that stays a manual follow-up with
 // the vendor) — resolvedAt is just Accounts ticking it off once settled.
+// Dec 2026 (Owner-requested gap fix: "Mark resolved" had zero financial
+// linkage and could mislead Accounts into thinking money was actually
+// recovered). resolutionType is now a REQUIRED choice at resolve time so
+// there is at least a clear record of what actually happened — still no
+// ledger posting/amount offset (that stays a deferred item; see the
+// server-side acknowledgeCentralVendorClaim comment).
+export const centralVendorClaimResolutionTypeEnum = pgEnum("central_vendor_claim_resolution_type", ["CREDITED_NEXT_INVOICE", "WRITTEN_OFF", "OTHER"]);
+
 export const centralVendorClaims = pgTable(
   "central_vendor_claims",
   {
@@ -259,6 +276,10 @@ export const centralVendorClaims = pgTable(
     resolvedAt: timestamp("resolved_at", { withTimezone: true }),
     resolvedById: text("resolved_by_id").references(() => users.id),
     resolutionNote: text("resolution_note").notNull().default(""),
+    // Nullable only for backward compatibility with any claim resolved
+    // before this column existed; every NEW acknowledgement requires it
+    // (see acknowledgeCentralVendorClaim).
+    resolutionType: centralVendorClaimResolutionTypeEnum("resolution_type"),
   },
   (table) => [index("central_vendor_claims_vendor_id_idx").on(table.vendorId)]
 );

@@ -13,6 +13,7 @@ import { MenuTilePicker } from "@/app/pos/menu-tile-picker";
 import { PwaInstall } from "@/components/pwa-install";
 import { PendingWorkWidget } from "@/components/pending-work-widget";
 import { useToast } from "@/components/toast";
+import { useOrderWriteGuard } from "@/lib/order-write-guard";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
@@ -60,7 +61,10 @@ function WaiterScreen() {
   const [error, setError] = React.useState("");
   const [result, setResult] = React.useState<SendResult | null>(null);
   const [boardRefresh, setBoardRefresh] = React.useState(0);
-  const attempt = React.useRef<{ key: string; payload: Record<string, unknown>; targetOrderId: string; hadUnknown?: boolean } | null>(null);
+  const writeGuard = useOrderWriteGuard<{ key: string; payload: Record<string, unknown>; targetOrderId: string; hadUnknown?: boolean }>(`waiter:${actor.id}:${branchId}`, restored => {
+    setTargetOrderId(restored.targetOrderId); setError(uiText("Connection lost before — tap Send to Kitchen to confirm (safe, no double send).", "Pehle connection lost hua tha — Send to Kitchen tap karo confirm karne ke liye (safe hai)."));
+  });
+  const attempt = writeGuard.ref;
   const mounted = React.useRef(true);
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -99,18 +103,18 @@ function WaiterScreen() {
     try {
       const isAdd = !!targetOrderId;
       const payload = attempt.current?.payload ?? (isAdd ? { lines, idempotencyKey: newKey() } : { branchId, channel: "DINE_IN", tableNo: tableNo.trim(), customerName: customerName.trim(), customerPhone: customerPhone.trim(), lines, idempotencyKey: newKey() });
-      attempt.current ??= { key: String(payload.idempotencyKey), payload, targetOrderId };
+      if (!attempt.current) writeGuard.persist({ key: String(payload.idempotencyKey), payload, targetOrderId });
       const url = isAdd ? `/api/pos/orders/${encodeURIComponent(targetOrderId)}/lines` : "/api/pos/orders";
       const data = await requestJson<SendResult>(url, { method: "POST", body: JSON.stringify(payload) });
-      attempt.current = null;
+      writeGuard.clear();
       setResult({ order: { orderNumber: data.order.orderNumber, tableNo: isAdd ? openOrders.find(o => o.id === targetOrderId)?.tableNo : tableNo.trim(), status: data.order.status }, tickets: data.tickets, kot: data.kot });
       setLines([]); setTableNo(""); setTargetOrderId(""); setCustomerName(""); setCustomerPhone("");
       await reloadOpenOrders();
       setBoardRefresh(n => n + 1);
       notify(uiText("Sent to kitchen.", "Kitchen ko bhej diya."));
     } catch (err) {
-      if (err instanceof RequestJsonError && err.outcome === "rejected" && !attempt.current?.hadUnknown) attempt.current = null;
-      else if (attempt.current) attempt.current.hadUnknown = true;
+      if (err instanceof RequestJsonError && err.outcome === "rejected" && !attempt.current?.hadUnknown) writeGuard.clear();
+      else if (attempt.current) { attempt.current.hadUnknown = true; writeGuard.persist(attempt.current); }
       const message = attempt.current ? uiText("Send outcome unknown. Replay the exact request below; do not send again.", "Send ka result pata nahi. Neeche wahi exact request replay karo; dobara mat bhejna.") : err instanceof Error ? err.message : "Send failed";
       setError(message); notifyError(message);
     } finally { setBusy(false); }

@@ -40,9 +40,13 @@ function tender(value: unknown) {
   return value;
 }
 
-// Nov 2026 (Bill-Split, real-use audit): same POS_CASHIER permission as
-// Discount (user's explicit decision — not Owner/Branch-Manager-only).
-// Validates the cashier's manual split entries against the ACTUAL amount
+// Nov 2026 (Bill-Split, real-use audit): originally the same POS_CASHIER
+// permission as Discount (owner's explicit decision at the time — not
+// Owner/Branch-Manager-only). Dec 2026 (TRUST/FRAUD fix): a split-tender
+// bill now ALSO requires Branch-Manager/Owner authorization regardless of
+// amount — see assertDiscountOrSplitAuthority in pos-orders.ts, called
+// from both createPosOrder and settlePosOrder once a split is confirmed
+// valid here. Validates the cashier's manual split entries against the ACTUAL amount
 // due (post-discount): 2-6 portions, each a real tender type + a positive
 // amount, and the portions must sum to EXACTLY totalAmount in paise — not
 // "close enough", since this is the money the drawer/bank must reconcile
@@ -167,6 +171,30 @@ async function maybeAlertHighDiscount(tx: Executor, branchId: string, orderId: s
   await tx.insert(posAlerts).values({ id: randomUUID(), orderId, branchId, alertType: "HIGH_DISCOUNT", reason: discount.discountReason, sentToOwner: false });
 }
 
+// Dec 2026 (TRUST/FRAUD fix, real-use audit): a >15% discount (already
+// flagged by isHighDiscount above for a HIGH_DISCOUNT owner alert) and any
+// split-tender bill were both previously reachable by ANY Cashier with
+// nothing more than a free-text reason — no manager/owner approval at all,
+// despite being exactly the two levers a dishonest cashier would use to
+// mask till skimming (comp most of a real bill "for a reason", then pocket
+// cash; or split a bill across tenders to hide a short cash drawer). This
+// mirrors the existing Void role gate's pattern (assertVoidAuthority in
+// pos-order-reversals.ts: role check -> HttpError(403)), reusing the SAME
+// HIGH_DISCOUNT_THRESHOLD_PERCENT the codebase already treats as the
+// boundary between "ordinary till discretion" and "needs real oversight" —
+// a discount at or below the threshold, with no split, stays exactly as
+// fast as before (no new approval step for a normal staff-meal/birthday
+// comp). Above the threshold, or any split (which has no "small" variant),
+// now requires the actor actually performing this request to hold
+// Branch-Manager (own branch, already enforced earlier by branchScope) or
+// Owner — never satisfiable by a plain Cashier, same as Void.
+function assertDiscountOrSplitAuthority(actor: Identity, opts: { isHighDiscount: boolean; isSplit: boolean }) {
+  if (!opts.isHighDiscount && !opts.isSplit) return;
+  if (actor.role === "SUPER_ADMIN" || actor.role === "BRANCH_MANAGER") return;
+  const reasons = [opts.isHighDiscount ? `a discount above ${HIGH_DISCOUNT_THRESHOLD_PERCENT}%` : null, opts.isSplit ? "a split-tender bill" : null].filter((v): v is string => !!v).join(" and ");
+  throw new HttpError(403, `Manager or Owner authorization is required for ${reasons}`);
+}
+
 function bill(lines: InputLine[], itemById: Map<string, Item>, branchVatOverride: string | null) {
   const snapshots = lines.map(line => {
     const item = itemById.get(line.menuItemId)!;
@@ -247,12 +275,13 @@ export async function createPosOrder(tx: Executor, actor: Identity, branchId: st
   // billed until settlePosOrder, which has its own discount support.
   if (flow !== "PAYMENT_FIRST" && (input.discountPercent !== undefined || input.discountAmount !== undefined)) throw new HttpError(400, "A discount can only be applied when the order is actually being paid — settle this table's bill instead");
   const discount = flow === "PAYMENT_FIRST" ? applyOrderDiscount(billing.subtotal, billing.taxAmount, input) : { subtotal: billing.subtotal, taxAmount: billing.taxAmount, totalAmount: billing.totalAmount, discountPercent: "0.00", discountAmount: "0.00", discountReason: "", isHighDiscount: false };
+  assertDiscountOrSplitAuthority(actor, { isHighDiscount: discount.isHighDiscount, isSplit: false });
   const payment = flow === "PAYMENT_FIRST" ? await currency(tx, input.tenderCurrencyCode, discount.totalAmount) : { tenderCurrencyCode: "INR", fxRateToInr: "1.000000", tenderCurrencyAmount: "0.00" };
   const tenderType = flow === "PAYMENT_FIRST" ? tender(input.tenderType) : "";
   const orderId = randomUUID();
   const { shiftRunId } = await requireOperableShift(tx, branchId);
   const recipeRows = await readStockRecipe(tx, branchId, [...itemById.keys()]);
-  const required = directRequirements(branchId, recipeRows, lines.map(line => ({ menuItemId: line.menuItemId, quantity: String(line.qty) })));
+  const required = directRequirements(branchId, recipeRows, lines.map(line => ({ menuItemId: line.menuItemId, quantity: String(line.qty) })), new Map([...itemById].map(([id, item]) => [id, item.name])));
   const deductions = await deductStock(tx, branchId, required, { type: "POS_ORDER", id: orderId, actorId: actor.id });
   // Cost belongs to this dispatch, including an unpaid conventional table.
   // Discount never changes COGS — it only reduces the selling price.
@@ -312,7 +341,7 @@ export async function addPosOrderLines(tx: Executor, actor: Identity, orderId: s
   await requireOperableShift(tx, order.branchId);
   const billing = bill(lines, itemById, branch.vatRatePercent);
   const recipeRows = await readStockRecipe(tx, order.branchId, [...itemById.keys()]);
-  const required = directRequirements(order.branchId, recipeRows, lines.map(line => ({ menuItemId: line.menuItemId, quantity: String(line.qty) })));
+  const required = directRequirements(order.branchId, recipeRows, lines.map(line => ({ menuItemId: line.menuItemId, quantity: String(line.qty) })), new Map([...itemById].map(([id, item]) => [id, item.name])));
   const deductions = await deductStock(tx, order.branchId, required, { type: "POS_ORDER", id: orderId, eventId: `${orderId}:ADD_LINES:${key}`, actorId: actor.id });
   const cogs = await computeOrderCogs(tx, order.branchId, lines);
   const tickets = await insertLinesAndTickets(tx, orderId, order.branchId, lines, itemById, branch.vatRatePercent);
@@ -364,6 +393,7 @@ export async function settlePosOrder(tx: Executor, actor: Identity, orderId: str
   // cashier gets a clear error instead of a silently-ignored currency.
   const split = splitTenders(input.splitPayments, discount.totalAmount);
   if (split && input.tenderCurrencyCode !== undefined) throw new HttpError(400, "A split bill cannot also use a foreign tenderCurrencyCode");
+  assertDiscountOrSplitAuthority(actor, { isHighDiscount: discount.isHighDiscount, isSplit: !!split });
   const tenderType = split ? "SPLIT" : tender(input.tenderType);
   const payment = await currency(tx, input.tenderCurrencyCode, discount.totalAmount);
   const savedLines = await tx.select({ id: posOrderLines.id, menuItemId: posOrderLines.menuItemId, qty: posOrderLines.qty, price: posOrderLines.price, vatRatePercent: posOrderLines.vatRatePercent, nameSnapshot: posOrderLines.nameSnapshot, productCodeSnapshot: posOrderLines.productCodeSnapshot, name: menuItems.name, productCode: menuItems.productCode }).from(posOrderLines).innerJoin(menuItems, eq(menuItems.id, posOrderLines.menuItemId)).where(eq(posOrderLines.orderId, orderId));

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { rawMaterials } from "@/db/schema/menu";
 import { mutate, requireIdentity } from "@/lib/server/auth";
@@ -33,15 +33,19 @@ export async function POST(request: Request) {
       // convention as every other free-text catalog field in this codebase.
       const description = input.description === undefined || input.description === null ? "" : String(input.description).slice(0, 1000);
       const brand = input.brand === undefined || input.brand === null || String(input.brand).trim() === "" ? "Generic" : String(input.brand).slice(0, 200);
+      const category = input.category === undefined || input.category === null ? "" : String(input.category).slice(0, 100);
       let price: string | null = null;
       if (input.price !== undefined && input.price !== null && input.price !== "") {
         price = String(input.price);
         if (!/^\d{1,10}(\.\d{1,2})?$/.test(price)) throw new HttpError(400, "Invalid price");
       }
-      const [existing] = await tx.select({ id: rawMaterials.id }).from(rawMaterials).where(eq(rawMaterials.name, name)).limit(1);
-      if (existing) throw new HttpError(409, "A raw material with this name already exists");
+      // Dec 2026 (GAP fix): trim+lower-case match so "Tomato" is recognized
+      // as a duplicate of an existing "tomato" row instead of silently
+      // creating a second catalog entry that only differs by case/whitespace.
+      const [existing] = await tx.select({ id: rawMaterials.id, name: rawMaterials.name }).from(rawMaterials).where(sql`lower(trim(${rawMaterials.name})) = lower(trim(${name}))`).limit(1);
+      if (existing) throw new HttpError(409, `A raw material with this name already exists ("${existing.name}")`);
       const id = randomUUID();
-      await tx.insert(rawMaterials).values({ id, name, unit, description, brand, price });
+      await tx.insert(rawMaterials).values({ id, name, unit, description, brand, category, price });
       const [row] = await tx.select({ id: rawMaterials.id, name: rawMaterials.name, unit: rawMaterials.unit, category: rawMaterials.category, sourceWarehouseType: rawMaterials.sourceWarehouseType, description: rawMaterials.description, brand: rawMaterials.brand, price: rawMaterials.price }).from(rawMaterials).where(eq(rawMaterials.id, id));
       return row;
     });
@@ -79,7 +83,7 @@ export async function PATCH(request: Request) {
       assertOwner(actor);
       const input = await body(request);
       const id = string(input.id, "id");
-      const patch: { sourceWarehouseType?: "CENTRAL" | "BASE_KITCHEN"; name?: string; description?: string; brand?: string; price?: string | null } = {};
+      const patch: { sourceWarehouseType?: "CENTRAL" | "BASE_KITCHEN"; name?: string; description?: string; brand?: string; category?: string; price?: string | null } = {};
       if (input.sourceWarehouseType !== undefined) {
         const sourceWarehouseType = string(input.sourceWarehouseType, "sourceWarehouseType");
         if (sourceWarehouseType !== "CENTRAL" && sourceWarehouseType !== "BASE_KITCHEN") throw new HttpError(400, "sourceWarehouseType must be CENTRAL or BASE_KITCHEN");
@@ -88,11 +92,12 @@ export async function PATCH(request: Request) {
       if (input.name !== undefined) patch.name = string(input.name, "name");
       if (input.description !== undefined) patch.description = String(input.description).slice(0, 1000);
       if (input.brand !== undefined) patch.brand = String(input.brand).trim() === "" ? "Generic" : String(input.brand).slice(0, 200);
+      if (input.category !== undefined) patch.category = String(input.category).slice(0, 100);
       if (input.price !== undefined) {
         if (input.price === null || input.price === "") patch.price = null;
         else { const price = String(input.price); if (!/^\d{1,10}(\.\d{1,2})?$/.test(price)) throw new HttpError(400, "Invalid price"); patch.price = price; }
       }
-      if (!Object.keys(patch).length) throw new HttpError(400, "sourceWarehouseType, name, description, brand or price is required");
+      if (!Object.keys(patch).length) throw new HttpError(400, "sourceWarehouseType, name, description, brand, category or price is required");
       const [existing] = await tx.select({ id: rawMaterials.id }).from(rawMaterials).where(eq(rawMaterials.id, id)).limit(1);
       if (!existing) throw new HttpError(404, "Raw material not found");
       await tx.update(rawMaterials).set(patch).where(eq(rawMaterials.id, id));

@@ -9,6 +9,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Select } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CentralPurchasePanel } from "../warehouse/central-purchase-panel";
 import { ShoppingCart } from "lucide-react";
 
@@ -78,25 +80,37 @@ export default function PurchasingPage() {
 interface ClaimRow {
   id: string; poId: string; poNumber: string; vendor: string; materialName: string; unit: string;
   qtyFailed: string; valueTsh: string; reason: string; createdAt: string; resolvedAt: string | null; resolutionNote: string;
+  resolutionType: "CREDITED_NEXT_INVOICE" | "WRITTEN_OFF" | "OTHER" | null;
 }
 
 // Dec 2026 (Owner-requested improvement: "FAIL/PARTIAL quality → vendor
 // refund claim — auto-trigger"). Lists every auto-logged claim so Accounts
 // actually sees "vendor owes us for this" instead of it sitting unseen in
-// a qtyFailed column; Owner can mark one resolved once settled.
+// a qtyFailed column. Dec 2026 (Owner-requested gap fix: "Mark resolved"
+// had zero financial linkage and could mislead Accounts into thinking
+// money was actually recovered") — this is now an honest ACKNOWLEDGEMENT
+// that manual follow-up happened, with a required resolutionType record.
+const RESOLUTION_TYPE_LABEL: Record<string, string> = { CREDITED_NEXT_INVOICE: "Credited by vendor next invoice", WRITTEN_OFF: "Written off", OTHER: "Other" };
 function VendorClaimsCard({ uiText, isOwner }: { uiText: (en: string, hi?: string) => string; isOwner: boolean }) {
   const [rows, setRows] = React.useState<ClaimRow[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
+  const [ackFor, setAckFor] = React.useState<ClaimRow | null>(null);
+  const [resolutionType, setResolutionType] = React.useState<"CREDITED_NEXT_INVOICE" | "WRITTEN_OFF" | "OTHER">("CREDITED_NEXT_INVOICE");
+  const [resolutionNote, setResolutionNote] = React.useState("");
 
   const load = React.useCallback(async () => {
     try { const data = await requestJson<{ claims: ClaimRow[] }>("/api/central-purchase/vendor-claims"); setRows(data.claims); } catch { /* best-effort */ } finally { setLoading(false); }
   }, []);
   React.useEffect(() => { void load(); }, [load]);
 
-  async function resolve(claimId: string) {
-    if (busy) return; setBusy(true);
-    try { await requestJson("/api/central-purchase/vendor-claims", { method: "PATCH", body: JSON.stringify({ claimId }) }); await load(); }
+  function openAck(row: ClaimRow) { setAckFor(row); setResolutionType("CREDITED_NEXT_INVOICE"); setResolutionNote(""); }
+
+  async function submitAck(e: React.FormEvent) {
+    e.preventDefault(); if (busy || !ackFor) return;
+    if (resolutionType === "OTHER" && !resolutionNote.trim()) return;
+    setBusy(true);
+    try { await requestJson("/api/central-purchase/vendor-claims", { method: "PATCH", body: JSON.stringify({ claimId: ackFor.id, resolutionType, resolutionNote: resolutionNote.trim() }) }); setAckFor(null); await load(); }
     catch { /* surfaced via row staying unresolved */ }
     finally { setBusy(false); }
   }
@@ -113,11 +127,26 @@ function VendorClaimsCard({ uiText, isOwner }: { uiText: (en: string, hi?: strin
         {rows.map((r) => <TableRow key={r.id}>
           <TableCell>{r.poNumber}</TableCell><TableCell>{r.vendor}</TableCell><TableCell>{r.materialName} ({r.unit})</TableCell>
           <TableCell>{r.qtyFailed}</TableCell><TableCell>{r.valueTsh}</TableCell><TableCell>{r.reason}</TableCell>
-          <TableCell>{r.resolvedAt ? uiText("Resolved") : uiText("Open")}</TableCell>
-          <TableCell>{!r.resolvedAt && isOwner && <Button size="sm" variant="outline" disabled={busy} onClick={() => resolve(r.id)}>{uiText("Mark resolved")}</Button>}</TableCell>
+          <TableCell>{r.resolvedAt ? `${uiText("Acknowledged")} — ${RESOLUTION_TYPE_LABEL[r.resolutionType ?? ""] ?? r.resolutionType ?? ""}` : uiText("Open")}</TableCell>
+          <TableCell>{!r.resolvedAt && isOwner && <Button size="sm" variant="outline" disabled={busy} onClick={() => openAck(r)}>{uiText("Acknowledge (manual follow-up needed)", "Acknowledge (manual follow-up zaroori hai)")}</Button>}</TableCell>
         </TableRow>)}
       </TableBody></Table>
     </CardContent>
+    <Dialog open={!!ackFor} onOpenChange={(v) => { if (!busy && !v) setAckFor(null); }}><DialogContent><DialogHeader><DialogTitle>{uiText("Acknowledge vendor claim")}</DialogTitle><DialogDescription>{uiText("This only records that you've followed up with the vendor — it does NOT post any ledger entry or financial offset yet. Pick what actually happened.", "Ye sirf record karta hai ki aapne vendor se follow-up kiya — abhi koi ledger entry ya financial offset post nahi hota. Jo actually hua wo chunein.")}</DialogDescription></DialogHeader>
+      {ackFor && <form onSubmit={submitAck} className="space-y-3">
+        <label className="block space-y-1 text-xs font-medium"><span>{uiText("Resolution type")}</span>
+          <Select required value={resolutionType} onChange={(e) => setResolutionType(e.target.value as typeof resolutionType)}>
+            <option value="CREDITED_NEXT_INVOICE">{uiText("Credited by vendor next invoice")}</option>
+            <option value="WRITTEN_OFF">{uiText("Written off")}</option>
+            <option value="OTHER">{uiText("Other")}</option>
+          </Select>
+        </label>
+        <label className="block space-y-1 text-xs font-medium"><span>{uiText("Note")} {resolutionType === "OTHER" && uiText("(required)")}</span>
+          <Input required={resolutionType === "OTHER"} value={resolutionNote} onChange={(e) => setResolutionNote(e.target.value)} />
+        </label>
+        <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setAckFor(null)}>{uiText("Cancel")}</Button><Button type="submit" disabled={busy}>{busy ? uiText("Saving…") : uiText("Acknowledge")}</Button></DialogFooter>
+      </form>}
+    </DialogContent></Dialog>
   </Card>;
 }
 

@@ -23,6 +23,9 @@ type Props = {
 };
 const inputClass = "w-full rounded-md border bg-card px-3 py-2 text-sm";
 const buttonClass = "rounded-md border px-3 py-2 text-sm disabled:opacity-50";
+// Dec 2026 (UX): common cancellation reasons as one-tap presets -- still a
+// free-text field underneath, a chip only pre-fills it (fully editable).
+const CANCEL_REASON_PRESETS = ["Wrong item", "Customer complaint", "Staff meal", "Duplicate order"];
 const freshPayload = (): DraftPayload => ({ channel: "DINE_IN", tableNo: "", counterNo: "COUNTER_1", lines: [] });
 // Dec 2026 (Owner-requested: "ye sb kya likh kr aa rha hia, aasan samajh
 // me aana chahiye"): plain-language labels for channel/action codes shown
@@ -221,7 +224,9 @@ export function PosLifecyclePanel(props: Props) {
     {data && cancelling && <div className="space-y-2 rounded border p-3">
       <h3>Cancel {cancelling.kind.toLowerCase()} {cancelling.id} / revision {cancelling.revision}</h3>
       <p role="alert">{cancelling.kind === "ORDER" ? "This preserves original lines, amounts, costs and history, cancels tickets and marks the unpaid order VOIDED/CANCELLED: no restock and no automatic refund." : "Cancel only this persisted draft. No stock, COGS, revenue, tickets or receipts were posted."}</p>
-      <label>Cancellation reason (3–500 characters)<textarea className={inputClass} minLength={3} maxLength={500} disabled={frozen || !ready} value={reason} onChange={event => setReason(event.target.value)} /></label>
+      <label>Cancellation reason (3–500 characters)
+        <div className="flex flex-wrap gap-1.5 pb-1">{CANCEL_REASON_PRESETS.map(preset => <button key={preset} type="button" className={buttonClass} disabled={frozen || !ready} onClick={() => setReason(preset)}>{preset}</button>)}</div>
+        <textarea className={inputClass} minLength={3} maxLength={500} disabled={frozen || !ready} value={reason} onChange={event => setReason(event.target.value)} /></label>
       <button className={buttonClass} disabled={frozen || !ready || reason.trim().length < 3 || reason.trim().length > 500} onClick={cancel}>Confirm cancellation</button>
       <button className={buttonClass} disabled={frozen} onClick={() => setCancelling(null)}>Dismiss cancellation</button>
     </div>}

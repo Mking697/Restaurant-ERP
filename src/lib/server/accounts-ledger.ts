@@ -368,6 +368,22 @@ export async function postPayrollFinalizeJournal(tx: Executor, actor: Identity, 
   const salary = requireAccount(byCode, "5500"), payable = requireAccount(byCode, "2000");
   return postJournalLeg(tx, { branchId: run.branchId, description: "Payroll finalized", debitAccountId: salary, creditAccountId: payable, amount: totalAmount, referenceType: "PAYROLL_RUN", referenceId: run.id, createdById: actor.id });
 }
+/** Dec 2026 (Owner-requested): the matching reversal for an Owner-reversed
+ * payroll finalization (see workforce.ts's reversePayrollFinalization) —
+ * an EXACT reversing entry (debit/credit swapped vs the original
+ * postPayrollFinalizeJournal posting), keyed as a separate reference type
+ * ("PAYROLL_RUN_REVERSAL") against the same run id — the original
+ * PAYROLL_RUN journal row is never mutated or deleted (immutable audit
+ * trail, same convention as postExpenseVoidJournal). A run with no original
+ * journal leg (e.g. the chart of accounts wasn't seeded when it was
+ * finalized) reverses nothing rather than inventing a swap that never
+ * existed. */
+export async function postPayrollReversalJournal(tx: Executor, actor: Identity, run: { id: string; branchId: string }) {
+  const [original] = await tx.select().from(journalEntries)
+    .where(and(eq(journalEntries.referenceType, "PAYROLL_RUN"), eq(journalEntries.referenceId, run.id), eq(journalEntries.leg, 0))).limit(1);
+  if (!original) return null;
+  return postJournalLeg(tx, { branchId: original.branchId, description: "Payroll finalization reversed", debitAccountId: original.creditAccountId, creditAccountId: original.debitAccountId, amount: original.amount, referenceType: "PAYROLL_RUN_REVERSAL", referenceId: run.id, createdById: actor.id });
+}
 
 /** Vendor refund/credit claim (material_returns, created from a FAIL/PARTIAL
  * GRN quality decision — see src/lib/server/vendor-returns.ts): Debit

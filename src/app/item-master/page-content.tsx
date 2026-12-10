@@ -60,10 +60,10 @@ export default function ItemMasterPage() {
   return (
     <AppShell activeHref="/item-master">
       <PageHeader
-        title={uiText("All Items (Item Master)", "All Items (Item Master)")}
+        title={uiText("Item Catalog (All) — Read-Only", "Item Catalog (All) — Read-Only")}
         description={uiText(
-          "Read-only combined list of Raw Material and Base Kitchen Semi-Finished catalog items. Menu Items are branch-specific and are not merged here — see them on the Menu page. To edit an item, go to its own screen (Warehouse > Item Master, or Warehouse > Base Kitchen > Catalog & Production).",
-          "Raw Material aur Base Kitchen Semi-Finished items ki read-only combined list. Menu Items branch-specific hain isliye yahan shaamil nahi — unhe Menu page par dekhein. Item edit karne ke liye uski apni screen par jaayein (Warehouse > Item Master, ya Warehouse > Base Kitchen > Catalog & Production).",
+          "Read-only combined list of Raw Material and Base Kitchen Semi-Finished catalog items, for reference only — this page cannot create or edit anything. Menu Items are branch-specific and are not merged here — see them on the Menu page. To create or edit an item, go to its own screen (Warehouse > Item Master, or Warehouse > Base Kitchen > Catalog & Production).",
+          "Raw Material aur Base Kitchen Semi-Finished items ki read-only combined list, sirf dekhne ke liye — is page se kuch bhi create ya edit nahi hota. Menu Items branch-specific hain isliye yahan shaamil nahi — unhe Menu page par dekhein. Item create ya edit karne ke liye uski apni screen par jaayein (Warehouse > Item Master, ya Warehouse > Base Kitchen > Catalog & Production).",
         )}
       />
       {!allowed ? <p role="alert">{uiText("Warehouse & Transfers access required.", "Warehouse & Transfers access chahiye.")}</p> : loading ? <p role="status">{uiText("Loading…", "Load ho raha hai…")}</p> : <>

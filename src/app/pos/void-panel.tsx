@@ -4,6 +4,7 @@ import { hasCurrentModule, requestJson, RequestJsonError, useCurrentUser } from 
 import type { PaymentOrderSummary } from "@/lib/pos-payments";
 import type { OrderReversal } from "@/lib/pos-order-reversals";
 import { DateRangeFilter } from "@/components/date-range-filter";
+import { useOrderWriteGuard } from "@/lib/order-write-guard";
 
 import { PackageCheck, Trash2, Receipt, ShieldAlert } from "lucide-react";
 
@@ -12,6 +13,10 @@ type VoidAck = { order: { id: string; status: "VOIDED" }; reversal: OrderReversa
 type Props = { branchId: string; branchName: string; identity: string; allowed: boolean; refreshToken?: number; onVoided?: () => void };
 const buttonClass = "rounded-md border px-3 py-2 text-sm transition-colors hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50";
 const dangerButtonClass = "rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-50";
+const chipClass = "rounded-full border px-3 py-1 text-xs transition-colors hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50";
+// Dec 2026 (UX): common void reasons as one-tap presets -- still a free-text
+// field underneath, a chip only pre-fills it (fully editable afterward).
+const VOID_REASON_PRESETS = ["Wrong item", "Customer complaint", "Staff meal", "Duplicate order"];
 const nonempty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 
 function validReversal(reversal: OrderReversal, orderId: string): boolean {
@@ -31,7 +36,10 @@ export function PosVoidPanel(props: Props) {
   const [loading, setLoading] = React.useState(true), [error, setError] = React.useState("");
   const [voidTargetId, setVoidTargetId] = React.useState<string | null>(null);
   const [voidReasonText, setVoidReasonText] = React.useState("");
-  const voidAttempt = React.useRef<{ orderId: string; reason: string; hadUnknown?: boolean } | null>(null);
+  const voidGuard = useOrderWriteGuard<{ orderId: string; reason: string; hadUnknown?: boolean }>(`pos-void:${actor.id}:${props.branchId}`, restored => {
+    setVoidTargetId(restored.orderId); setVoidReasonText(restored.reason);
+  });
+  const voidAttempt = voidGuard.ref;
   const [voidBusy, setVoidBusy] = React.useState(false), [voidMessage, setVoidMessage] = React.useState("");
   const [recentReversals, setRecentReversals] = React.useState<OrderReversal[]>([]);
   const [range, setRange] = React.useState<{ from: string; to: string } | null>(null);
@@ -52,7 +60,7 @@ export function PosVoidPanel(props: Props) {
     } catch (err) { if (current() && version === generation.current) setError(err instanceof Error ? err.message : "Order list unavailable."); return false; }
     finally { if (current() && version === generation.current) setLoading(false); }
   }, [context, allowed, props.branchId, range]);
-  React.useEffect(() => { setRecentReversals([]); setVoidTargetId(null); setVoidReasonText(""); voidAttempt.current = null; void reload(); return () => { generation.current++; }; }, [reload, props.refreshToken]);
+  React.useEffect(() => { setRecentReversals([]); setVoidTargetId(null); setVoidReasonText(""); voidGuard.clear(); void reload(); return () => { generation.current++; }; }, [reload, props.refreshToken]);
 
   const eligible = data?.orders.filter(order => ["PAID", "COMPLETED"].includes(order.status)) ?? [];
 
@@ -60,13 +68,13 @@ export function PosVoidPanel(props: Props) {
     if (!current() || !canVoid || voidBusy || !voidTargetId) return;
     const attempt = voidAttempt.current?.orderId === voidTargetId ? voidAttempt.current : { orderId: voidTargetId, reason: voidReasonText.trim() };
     if (attempt.reason.length < 3 || attempt.reason.length > 500) { setVoidMessage("Reason must be 3-500 characters."); return; }
-    voidAttempt.current = attempt;
+    voidGuard.persist(attempt);
     setVoidBusy(true); setVoidMessage("");
     try {
       const result = await requestJson<VoidAck>(`/api/pos/orders/${encodeURIComponent(attempt.orderId)}/void`, { method: "POST", body: JSON.stringify({ reason: attempt.reason }) });
       if (!current() || voidAttempt.current !== attempt) return;
       if (result.order?.status !== "VOIDED" || result.order.id !== attempt.orderId || !validReversal(result.reversal, attempt.orderId)) throw new Error("Unverified void acknowledgment.");
-      voidAttempt.current = null; setVoidTargetId(null); setVoidReasonText("");
+      voidGuard.clear(); setVoidTargetId(null); setVoidReasonText("");
       setRecentReversals(current => [result.reversal, ...current]);
       setVoidMessage(`Order voided. ${result.reversal.restockedLines.length} line(s) restocked; ${result.reversal.wastedLines.length} line(s) recorded as waste${result.reversal.refundLiabilityAmount ? `; refund liability TZS ${result.reversal.refundLiabilityAmount}` : ""}.`);
       const refreshed = await reload();
@@ -74,8 +82,8 @@ export function PosVoidPanel(props: Props) {
       props.onVoided?.();
     } catch (err) {
       if (!current() || voidAttempt.current !== attempt) return;
-      if (err instanceof RequestJsonError && err.outcome === "rejected" && !attempt.hadUnknown) { voidAttempt.current = null; setVoidMessage(err.message); }
-      else { attempt.hadUnknown = true; setVoidMessage("Void outcome unknown. Press Retry void to replay the exact same reason; do not change the wording or void again separately."); }
+      if (err instanceof RequestJsonError && err.outcome === "rejected" && !attempt.hadUnknown) { voidGuard.clear(); setVoidMessage(err.message); }
+      else { attempt.hadUnknown = true; voidGuard.persist(attempt); setVoidMessage("Void outcome unknown. Press Retry void to replay the exact same reason; do not change the wording or void again separately."); }
     } finally { if (current()) setVoidBusy(false); }
   }
 
@@ -99,6 +107,7 @@ export function PosVoidPanel(props: Props) {
       {canVoid && voidTargetId !== order.id && <button className={dangerButtonClass} disabled={voidBusy || !!voidAttempt.current} onClick={() => { setVoidTargetId(order.id); setVoidReasonText(""); setVoidMessage(""); }}>Void order</button>}
       {canVoid && voidTargetId === order.id && <div className="space-y-2 rounded-md border border-destructive/30 bg-destructive/5 p-3">
         <label className="block space-y-1 text-xs font-medium"><span>Void reason (3-500 characters)</span>
+          <div className="flex flex-wrap gap-1.5 pb-1">{VOID_REASON_PRESETS.map(preset => <button key={preset} type="button" className={chipClass} disabled={voidBusy || !!voidAttempt.current?.hadUnknown} onClick={() => setVoidReasonText(preset)}>{preset}</button>)}</div>
           <textarea className="w-full rounded-md border border-input bg-card px-3 py-2 text-sm" minLength={3} maxLength={500} disabled={voidBusy || !!voidAttempt.current?.hadUnknown} value={voidAttempt.current?.hadUnknown ? voidAttempt.current.reason : voidReasonText} onChange={event => setVoidReasonText(event.target.value)} />
         </label>
         <div className="flex gap-2">

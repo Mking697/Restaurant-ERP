@@ -41,6 +41,9 @@ const CHANNEL_VARIANT: Record<string, "default" | "secondary" | "warning" | "des
 const inputClass = "w-full rounded-md border border-input bg-card px-3 py-2 text-sm";
 const newAttemptKey = () => `pos-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 type MutationLock = { kind: "legacy" | "lifecycle" | "documents"; identity: string } | null;
+// Dec 2026 (UX): common reasons as one-tap presets for the discount/void/
+// cancel free-text fields -- the field stays fully editable after a tap.
+const REASON_PRESETS = ["Wrong item", "Customer complaint", "Staff meal", "Duplicate order"];
 
 export default function PosPage() {
   const actor = useCurrentUser();
@@ -557,7 +560,9 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
                 <label className="space-y-1 text-xs"><span>{uiText("Discount (optional — staff meal, birthday, complaint comp)", "Discount (optional — staff meal, birthday, complaint comp)")}</span><Select value={discountMode} onChange={event => { setDiscountMode(event.target.value as "NONE" | "PERCENT" | "AMOUNT"); setDiscountValue(""); }}><option value="NONE">{uiText("No discount", "Koi discount nahi")}</option><option value="PERCENT">{uiText("Percent off", "Percent off")}</option><option value="AMOUNT">{uiText("Flat TSh off", "Flat TSh off")}</option></Select></label>
                 {discountMode !== "NONE" && <div className="grid grid-cols-2 gap-2">
                   <label className="space-y-1 text-xs"><span>{discountMode === "PERCENT" ? uiText("Discount %") : uiText("Discount (TSh)")}</span><Input type="number" min="0" max={discountMode === "PERCENT" ? "100" : undefined} step="0.01" value={discountValue} onChange={event => setDiscountValue(event.target.value)} /></label>
-                  <label className="space-y-1 text-xs"><span>{uiText("Reason (required)", "Reason (zaroori hai)")}</span><Input maxLength={200} value={discountReason} onChange={event => setDiscountReason(event.target.value)} placeholder={uiText("e.g. staff meal", "jaise staff meal")} /></label>
+                  <label className="space-y-1 text-xs"><span>{uiText("Reason (required)", "Reason (zaroori hai)")}</span>
+                    <div className="flex flex-wrap gap-1.5 pb-1">{REASON_PRESETS.map(preset => <button key={preset} type="button" className="rounded-full border px-2.5 py-0.5 text-[11px] transition-colors hover:bg-accent hover:text-accent-foreground" onClick={() => setDiscountReason(preset)}>{preset}</button>)}</div>
+                    <Input maxLength={200} value={discountReason} onChange={event => setDiscountReason(event.target.value)} placeholder={uiText("e.g. staff meal", "jaise staff meal")} /></label>
                 </div>}
               </div>
               {/* Nov 2026 (Bill-Split, real-use audit): any Cashier can split a
@@ -568,7 +573,21 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
                 {splitOn && <div className="space-y-2">
                   {splitPortions.map((portion, index) => <div key={index} className="flex gap-2">
                     <Select value={portion.tenderType} onChange={event => setSplitPortions(current => current.map((row, i) => i === index ? { ...row, tenderType: event.target.value } : row))}><option value="CASH">{uiText("Cash")}</option><option value="UPI">{uiText("Mobile Money")}</option><option value="CREDIT_CARD">{uiText("Credit Card")}</option><option value="DEBIT_CARD">{uiText("Debit Card")}</option></Select>
-                    <Input type="number" min="0" step="0.01" placeholder={uiText("Amount (TSh)")} value={portion.amount} onChange={event => setSplitPortions(current => current.map((row, i) => i === index ? { ...row, amount: event.target.value } : row))} />
+                    <Input type="number" min="0" step="0.01" placeholder={uiText("Amount (TSh)")} value={portion.amount} onChange={event => setSplitPortions(current => {
+                      const updated = current.map((row, i) => i === index ? { ...row, amount: event.target.value } : row);
+                      // Dec 2026 (UX): once every portion but one has an amount
+                      // typed in, auto-compute the exact remainder for that
+                      // last portion instead of making the cashier do mental
+                      // math -- it stays a normal, editable Input afterward.
+                      const emptyIndexes = updated.map((row, i) => row.amount.trim() === "" ? i : -1).filter(i => i >= 0);
+                      if (emptyIndexes.length === 1 && emptyIndexes[0] !== index) {
+                        const remainderIndex = emptyIndexes[0];
+                        const totalCents = Math.round(splitTargetTotal * 100);
+                        const filledCents = updated.reduce((sum, row, i) => i === remainderIndex ? sum : sum + Math.round((Number(row.amount) || 0) * 100), 0);
+                        updated[remainderIndex] = { ...updated[remainderIndex], amount: ((totalCents - filledCents) / 100).toFixed(2) };
+                      }
+                      return updated;
+                    })} />
                     {splitPortions.length > 2 && <Button variant="outline" onClick={() => setSplitPortions(current => current.filter((_, i) => i !== index))}>{uiText("Remove")}</Button>}
                   </div>)}
                   <div className="flex gap-2">

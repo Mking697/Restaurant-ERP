@@ -39,6 +39,7 @@ import {
   Building2,
   MessageCircle,
   SlidersHorizontal,
+  Search,
   type LucideIcon,
 } from "lucide-react";
 
@@ -103,13 +104,30 @@ export default function GuideBookPage() {
   const { t, language } = useTranslation();
   const user = useCurrentUser();
   const [openKey, setOpenKey] = React.useState<number | null>(null);
+  const [query, setQuery] = React.useState("");
 
-  const visible = getGuideModules(t)
+  const visibleAll = getGuideModules(t)
     .filter((m) => canNavigate(user, m.route, m.module))
     .sort((a, b) => navRank(a.route) - navRank(b.route));
+  // Dec 2026 (Owner-requested): simple client-side chapter filter — matches
+  // against BOTH languages (English + Hinglish) regardless of the currently
+  // selected UI language, by reusing the raw bilingual GUIDE_MODULES data
+  // (not just the already-translated `visibleAll` strings), so switching
+  // language never hides a chapter that still matches the typed text.
+  const needle = query.trim().toLocaleLowerCase();
+  const visible = needle
+    ? visibleAll.filter((m) => {
+        const source = GUIDE_MODULES.find((g) => g.module === m.module && g.route === m.route);
+        const haystack = [m.title, m.short, m.what, source?.title, source?.short, source?.what, source?.hinglish.title, source?.hinglish.short, source?.hinglish.what]
+          .filter((v): v is string => !!v)
+          .join(" ")
+          .toLocaleLowerCase();
+        return haystack.includes(needle);
+      })
+    : visibleAll;
   const open = openKey !== null ? visible[openKey] : undefined;
   const walkthrough = open ? getGuideExample(open.exampleKey ?? open.route, language) : undefined;
-  const hiddenCount = GUIDE_MODULES.length - visible.length;
+  const hiddenCount = GUIDE_MODULES.length - visibleAll.length;
   const OpenIcon = open ? moduleIcon(open) : BookOpenCheck;
 
   return (
@@ -154,6 +172,29 @@ export default function GuideBookPage() {
         <EmptyState
           icon={Lock}
           title={uiText(" Aapke role mein abhi koi module access nahi hai. Admin se Users & Access mein apna Module Access set karwao. ")}
+        />
+      )}
+
+      {visibleAll.length > 0 && (
+        <div className="mb-4 max-w-md">
+          <label className="relative block">
+            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("Search chapters (title or description)…", "Chapter khojein (title ya description)…")}
+              aria-label={t("Search Guide Book chapters", "Guide Book chapters khojein")}
+              className="w-full rounded-md border border-input bg-background py-2 pl-9 pr-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+            />
+          </label>
+        </div>
+      )}
+
+      {visibleAll.length > 0 && visible.length === 0 && (
+        <EmptyState
+          icon={Search}
+          title={t("No chapters match that search.", "Koi chapter match nahi hua.")}
         />
       )}
 

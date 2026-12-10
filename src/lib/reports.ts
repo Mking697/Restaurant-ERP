@@ -8,6 +8,7 @@ export const REPORT_DEFS = [
   { slug: "eod-stock", title: "End-of-Day Stock & Reorder", description: "Historical RAW movement, Prepared/expiry counts, and captured inbound/reorder status by branch and EAT business date." },
   { slug: "indent-status", title: "Indent Status & Fulfillment", description: "Total indents raised vs fulfilled/short/pending, per branch, with the exact shortage lines." },
   { slug: "warehouse-purchase-status", title: "Warehouse / Base Kitchen Purchase Status", description: "What Central Warehouse / Base Kitchen purchased, received, still pending, and received short at GRN quality check." },
+  { slug: "best-sellers", title: "Top-Selling Items", description: "Menu items ranked by quantity sold and revenue, from real completed POS order lines." },
 ] as const;
 
 export type ReportSlug = (typeof REPORT_DEFS)[number]["slug"];

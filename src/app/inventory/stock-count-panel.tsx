@@ -113,7 +113,10 @@ export function StockCountPanel({ branchId, refreshToken = 0 }: { branchId: stri
     {error && <p role="alert">{uiText(error)}</p>}
 
     {starting && <form onSubmit={startCount}><fieldset disabled={busy} className="space-y-3 rounded-xl border bg-card p-4 sm:p-5">
-      <h3>{uiText("Select raw materials to count")}</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3>{uiText("Select raw materials to count")}</h3>
+        <Button type="button" size="sm" variant="outline" disabled={!materials.length} onClick={() => setPicked(new Set(materials.map((material) => material.id)))}>{uiText("Select all active materials", "Sabhi active materials chunein")}</Button>
+      </div>
       <div className="grid gap-1" role="group" aria-label={uiText("Raw materials to count")}>
         {materials.map((material) => <label key={material.id} className="flex items-center gap-2">
           <input type="checkbox" checked={picked.has(material.id)} onChange={(e) => setPicked((prev) => { const next = new Set(prev); if (e.target.checked) next.add(material.id); else next.delete(material.id); return next; })} />

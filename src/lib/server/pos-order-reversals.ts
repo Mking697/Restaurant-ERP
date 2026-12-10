@@ -120,7 +120,7 @@ export async function voidPosOrder(tx: Executor, actor: Identity, orderId: strin
       await lockRecipeStock(tx, order.branchId);
       const demands = restockable.map(line => ({ menuItemId: line.menuItemId, quantity: String(line.qty) }));
       const recipeRows = await readStockRecipe(tx, order.branchId, [...new Set(demands.map(d => d.menuItemId))]);
-      const required = directRequirements(order.branchId, recipeRows, demands);
+      const required = directRequirements(order.branchId, recipeRows, demands, names);
       for (const [rawMaterialId, amount] of required.raw) {
         await tx.update(inventoryStock).set({ qtyOnHand: sql`${inventoryStock.qtyOnHand} + ${decimal(amount)}::numeric` }).where(and(eq(inventoryStock.branchId, order.branchId), eq(inventoryStock.rawMaterialId, rawMaterialId)));
         await postStockMovement(tx, { branchId: order.branchId, rawMaterialId, qtyDelta: amount, movementType: "ORDER_VOID_RESTOCK", sourceType: "POS_ORDER_VOID", sourceId: orderId, actorId: actor.id });
