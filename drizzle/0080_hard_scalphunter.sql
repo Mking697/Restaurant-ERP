@@ -1,0 +1,4 @@
+ALTER TABLE "central_grn_lines" ADD COLUMN "warehouse_id" text;--> statement-breakpoint
+ALTER TABLE "central_purchase_order_lines" ADD COLUMN "warehouse_id" text;--> statement-breakpoint
+ALTER TABLE "central_grn_lines" ADD CONSTRAINT "central_grn_lines_warehouse_id_warehouses_id_fk" FOREIGN KEY ("warehouse_id") REFERENCES "public"."warehouses"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "central_purchase_order_lines" ADD CONSTRAINT "central_purchase_order_lines_warehouse_id_warehouses_id_fk" FOREIGN KEY ("warehouse_id") REFERENCES "public"."warehouses"("id") ON DELETE no action ON UPDATE no action;

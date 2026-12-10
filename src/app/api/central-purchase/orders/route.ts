@@ -44,7 +44,7 @@ export async function GET(request: Request) {
       .orderBy(centralPurchaseOrders.createdAt)
       .limit(200);
     if (!rows.length) return json({ centralPurchaseOrders: [] });
-    const allLines = await db.select({ poId: centralPurchaseOrderLines.poId, rawMaterialId: centralPurchaseOrderLines.rawMaterialId, qty: centralPurchaseOrderLines.qty, rate: centralPurchaseOrderLines.rate, vatPercent: centralPurchaseOrderLines.vatPercent, batchNoHint: centralPurchaseOrderLines.batchNoHint }).from(centralPurchaseOrderLines);
+    const allLines = await db.select({ poId: centralPurchaseOrderLines.poId, rawMaterialId: centralPurchaseOrderLines.rawMaterialId, qty: centralPurchaseOrderLines.qty, rate: centralPurchaseOrderLines.rate, vatPercent: centralPurchaseOrderLines.vatPercent, batchNoHint: centralPurchaseOrderLines.batchNoHint, warehouseId: centralPurchaseOrderLines.warehouseId }).from(centralPurchaseOrderLines);
     const byPo = new Map<string, typeof allLines>();
     for (const line of allLines) { const bucket = byPo.get(line.poId) ?? []; bucket.push(line); byPo.set(line.poId, bucket); }
     return json({ centralPurchaseOrders: rows.map((r) => ({ ...r, lines: byPo.get(r.id) ?? [] })) });

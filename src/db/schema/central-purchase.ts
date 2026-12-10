@@ -104,6 +104,16 @@ export const centralPurchaseOrderLines = pgTable(
     // This is purely informational, shown on the PO document so the vendor
     // knows what batch label to expect, never read by any stock logic.
     batchNoHint: text("batch_no_hint").notNull().default(""),
+    // Dec 2026 (Owner-requested: "ek hi PO me dono location ke liye
+    // purchasing ho sake, item select karte hi decide ho jaaye ki Central
+    // Warehouse ya Base Kitchen ke liye hai"). Each LINE now carries its own
+    // real destination, independent of the PO header's own warehouseId —
+    // one PO/vendor-bill/payment can mix items for both locations. Nullable
+    // only so any PO line created before this column existed still reads
+    // (falls back to its PO's own warehouseId, see central-purchase.ts);
+    // every new line from submitCentralPurchaseRequest onward always has
+    // this populated (never relies on the fallback going forward).
+    warehouseId: text("warehouse_id").references(() => warehouses.id),
   },
   (table) => [index("central_purchase_order_lines_po_id_idx").on(table.poId)]
 );
@@ -146,6 +156,11 @@ export const centralGrnLines = pgTable(
     // application layer (see parseGrnReceiveLines).
     batchNo: text("batch_no").notNull().default(""),
     note: text("note").notNull().default(""),
+    // Dec 2026 (mixed-destination PO follow-up): copied straight from the
+    // matching PO line's own warehouseId at receive time — see that
+    // column's comment in centralPurchaseOrderLines. Nullable for the same
+    // pre-existing-row reason; falls back to this GRN's own warehouseId.
+    warehouseId: text("warehouse_id").references(() => warehouses.id),
   },
   (table) => [index("central_grn_lines_grn_id_idx").on(table.grnId)]
 );

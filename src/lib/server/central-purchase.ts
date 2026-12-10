@@ -19,7 +19,7 @@ import { postCentralGrnAcceptedJournal, postCentralVendorPaymentJournal } from "
 // but kept as its own self-contained, simpler module (see the schema file's
 // comment for the exact list of deliberate v1 simplifications).
 
-export interface CentralLineInput { rawMaterialId: string; qty: string; rate: string }
+export interface CentralLineInput { rawMaterialId: string; qty: string; rate: string; warehouseId?: string }
 export const CENTRAL_PO_LINE_MAX = 50;
 
 export function parseCentralLines(value: unknown): CentralLineInput[] {
@@ -29,13 +29,21 @@ export function parseCentralLines(value: unknown): CentralLineInput[] {
   return value.map((raw, i) => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new HttpError(400, `Invalid line ${i + 1}`);
     const line = raw as Record<string, unknown>;
-    allowedFields(line, ["rawMaterialId", "qty", "rate"]);
+    // Dec 2026 (Owner-requested: "ek hi PO me dono location ke liye
+    // purchasing ho sake, item select karte hi decide ho jaaye ki Central
+    // Warehouse ya Base Kitchen ke liye hai"). warehouseId here is an
+    // OPTIONAL per-line destination override — omit it and the line falls
+    // back to whichever warehouse the Indent/PO header itself uses (the
+    // original, single-destination behaviour, unchanged). See
+    // resolveAndAuthorizeDestinations below for the real resolve+access gate.
+    allowedFields(line, ["rawMaterialId", "qty", "rate", "warehouseId"]);
     const rawMaterialId = string(line.rawMaterialId, `line ${i + 1} rawMaterialId`);
     const qty = numeric(line.qty, `line ${i + 1} qty`);
     if (Number(qty) <= 0) throw new HttpError(400, `Line ${i + 1} qty must be greater than zero`);
     const rate = numeric(line.rate, `line ${i + 1} rate`);
     if (Number(rate) <= 0) throw new HttpError(400, `Line ${i + 1} rate must be greater than zero`);
-    return { rawMaterialId, qty, rate };
+    const warehouseId = line.warehouseId === undefined || line.warehouseId === null || line.warehouseId === "" ? undefined : string(line.warehouseId, `line ${i + 1} warehouseId`);
+    return warehouseId ? { rawMaterialId, qty, rate, warehouseId } : { rawMaterialId, qty, rate };
   });
 }
 
@@ -61,7 +69,35 @@ export function appliesCentralValueGate(valueTsh: string, thresholdTsh: string |
 
 function linesEqual(a: CentralLineInput[], b: CentralLineInput[]): boolean {
   if (a.length !== b.length) return false;
-  return a.every((lineA, i) => { const lineB = b[i]; return lineA.rawMaterialId === lineB.rawMaterialId && lineA.qty === lineB.qty && lineA.rate === lineB.rate; });
+  // Dec 2026: also compares the resolved warehouseId (undefined treated as
+  // "falls back to the header" so it still compares equal if both sides
+  // agree on that) — prevents a line's destination being swapped between
+  // Request approval and PO creation without invalidating the match.
+  return a.every((lineA, i) => { const lineB = b[i]; return lineA.rawMaterialId === lineB.rawMaterialId && lineA.qty === lineB.qty && lineA.rate === lineB.rate && (lineA.warehouseId ?? "") === (lineB.warehouseId ?? ""); });
+}
+
+// Dec 2026 (Owner-requested: "ek hi PO me dono location ke liye purchasing
+// ho sake, item select karte hi decide ho jaaye ki Central Warehouse ya
+// Base Kitchen ke liye hai"). Resolves every line's real destination
+// (its own warehouseId override, or the header's if the line didn't set
+// one) and asserts the actor has manager access to EVERY distinct
+// warehouse TYPE actually used — not just the header's. A CENTRAL_STORE_MGR
+// therefore still cannot sneak a Base-Kitchen-destined line into their own
+// Indent; only Owner (who passes every type check) can genuinely mix both
+// in one request/PO. Returns the lines with warehouseId always populated
+// (never left undefined), ready to persist.
+async function resolveAndAuthorizeDestinations(tx: Executor, actor: Identity, headerWarehouseId: string, lines: CentralLineInput[]): Promise<CentralLineInput[]> {
+  const typeCache = new Map<string, "CENTRAL" | "BASE_KITCHEN">();
+  const checkedTypes = new Set<string>();
+  const resolved: CentralLineInput[] = [];
+  for (const line of lines) {
+    const whId = line.warehouseId || headerWarehouseId;
+    let type = typeCache.get(whId);
+    if (!type) { const wh = await assertCentralWarehouse(tx, whId); type = wh.type; typeCache.set(whId, type); }
+    if (!checkedTypes.has(type)) { assertWarehouseManagerAccess(actor, type); checkedTypes.add(type); }
+    resolved.push({ ...line, warehouseId: whId });
+  }
+  return resolved;
 }
 
 // --- Dec 2026 (Owner-requested purchase-flow spec addition): per-line VAT%
@@ -100,12 +136,13 @@ export function parseCentralPoLineExtras(value: unknown, lines: CentralLineInput
 export async function submitCentralPurchaseRequest(tx: Executor, actor: Identity, warehouseId: string, vendorId: string, lines: CentralLineInput[], thresholdTsh: string | null) {
   const warehouse = await assertCentralWarehouse(tx, warehouseId);
   assertWarehouseManagerAccess(actor, warehouse.type);
+  const resolvedLines = await resolveAndAuthorizeDestinations(tx, actor, warehouseId, lines);
   await assertCentralVendorEligible(tx, vendorId);
-  const valueTsh = computeCentralPurchaseValueTsh(lines);
+  const valueTsh = computeCentralPurchaseValueTsh(resolvedLines);
   const gated = appliesCentralValueGate(valueTsh, thresholdTsh);
   const id = randomUUID();
   await tx.insert(centralPurchaseRequests).values({
-    id, warehouseId, requestedById: actor.id, vendorId, linesJson: lines, valueTsh,
+    id, warehouseId, requestedById: actor.id, vendorId, linesJson: resolvedLines, valueTsh,
     status: gated ? "PENDING_APPROVAL" : "APPROVED",
     approvedById: gated ? null : actor.id,
     approvedAt: gated ? null : new Date(),
@@ -149,18 +186,19 @@ export async function createCentralPurchaseOrder(tx: Executor, actor: Identity, 
   const warehouse = await assertCentralWarehouse(tx, warehouseId);
   assertWarehouseManagerAccess(actor, warehouse.type);
   assertModule(actor, "PURCHASE_ORDER");
-  const valueTsh = computeCentralPurchaseValueTsh(lines);
-  await assertRequestConsumable(tx, requestId, warehouseId, vendorId, lines, valueTsh);
+  const resolvedLines = await resolveAndAuthorizeDestinations(tx, actor, warehouseId, lines);
+  const valueTsh = computeCentralPurchaseValueTsh(resolvedLines);
+  await assertRequestConsumable(tx, requestId, warehouseId, vendorId, resolvedLines, valueTsh);
 
   const id = randomUUID();
   const poNumber = await generatePoNumber(tx);
   await tx.insert(centralPurchaseOrders).values({ id, poNumber, warehouseId, vendorId, requestId, createdById: actor.id, status: "CREATED", boughtAt: new Date() });
-  await tx.insert(centralPurchaseOrderLines).values(lines.map((l) => {
+  await tx.insert(centralPurchaseOrderLines).values(resolvedLines.map((l) => {
     const extra = lineExtras?.get(l.rawMaterialId);
-    return { id: randomUUID(), poId: id, rawMaterialId: l.rawMaterialId, qty: l.qty, rate: l.rate, vatPercent: extra?.vatPercent ?? "18", batchNoHint: extra?.batchNoHint ?? "" };
+    return { id: randomUUID(), poId: id, rawMaterialId: l.rawMaterialId, qty: l.qty, rate: l.rate, vatPercent: extra?.vatPercent ?? "18", batchNoHint: extra?.batchNoHint ?? "", warehouseId: l.warehouseId ?? warehouseId };
   }));
   const [row] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, id));
-  return { purchaseOrder: row, lines };
+  return { purchaseOrder: row, lines: resolvedLines };
 }
 
 export function assertCentralPoNotBilled(billUploadedAt: Date | null) {
@@ -217,12 +255,16 @@ export async function receiveCentralPo(tx: Executor, actor: Identity, poId: stri
   const lines = await tx.select().from(centralPurchaseOrderLines).where(eq(centralPurchaseOrderLines.poId, poId));
   if (!lines.length) throw new Error("Central purchase order has no lines");
   for (const l of lines) if (!receiveLines.has(l.rawMaterialId)) throw new HttpError(400, "Every purchase order line needs a receive entry");
+  // Dec 2026 (mixed-destination PO): a PO's lines may each target a
+  // different warehouse (Central vs Base Kitchen) — re-check access per
+  // distinct type actually present before letting this receive proceed.
+  await resolveAndAuthorizeDestinations(tx, actor, po.warehouseId, lines.map((l) => ({ rawMaterialId: l.rawMaterialId, qty: l.qty, rate: l.rate, warehouseId: l.warehouseId ?? undefined })));
 
   const grnId = randomUUID();
   await tx.insert(centralGrns).values({ id: grnId, poId, warehouseId: po.warehouseId, receivedById: actor.id, qualityResult: "PENDING" });
   await tx.insert(centralGrnLines).values(lines.map((l) => {
     const receive = receiveLines.get(l.rawMaterialId)!;
-    return { id: randomUUID(), grnId, rawMaterialId: l.rawMaterialId, qtyOrdered: l.qty, qtyReceived: receive.qtyReceived, rateOrdered: l.rate, batchNo: receive.batchNo, note: receive.note };
+    return { id: randomUUID(), grnId, rawMaterialId: l.rawMaterialId, qtyOrdered: l.qty, qtyReceived: receive.qtyReceived, rateOrdered: l.rate, batchNo: receive.batchNo, note: receive.note, warehouseId: l.warehouseId ?? po.warehouseId };
   }));
   await tx.update(centralPurchaseOrders).set({ materialReceivedAt: new Date(), status: "RECEIVED" }).where(eq(centralPurchaseOrders.id, poId));
 
@@ -243,6 +285,10 @@ export async function recordCentralGrnQuality(tx: Executor, actor: Identity, grn
   assertWarehouseManagerAccess(actor, warehouse.type);
   if (grn.qualityResult !== "PENDING") throw new HttpError(409, "Quality already recorded for this GRN");
   const lines = await tx.select().from(centralGrnLines).where(eq(centralGrnLines.grnId, grnId));
+  // Dec 2026 (mixed-destination PO): re-check access per distinct
+  // destination type among this GRN's own lines before crediting stock —
+  // the manager recording quality might differ from whoever received it.
+  await resolveAndAuthorizeDestinations(tx, actor, grn.warehouseId, lines.map((l) => ({ rawMaterialId: l.rawMaterialId, qty: l.qtyOrdered, rate: l.rateOrdered, warehouseId: l.warehouseId ?? undefined })));
   if (result !== "PASS" && !failedLines.length) throw new HttpError(400, "FAIL/PARTIAL requires at least one failed line");
   if (result === "PASS" && failedLines.length) throw new HttpError(400, "PASS cannot have failed lines");
 
@@ -274,8 +320,12 @@ export async function recordCentralGrnQuality(tx: Executor, actor: Identity, grn
     const qtyFailed = failedByLine.get(line.id) ?? "0";
     const accepted = quantity(line.qtyReceived, true) - quantity(qtyFailed, true);
     if (accepted > 0n) {
-      await creditWarehouseStock(tx, grn.warehouseId, line.rawMaterialId, decimal(accepted));
-      await creditLocatedBatch(tx, { warehouseId: grn.warehouseId }, line.rawMaterialId, decimal(accepted), parseBatchInput(line.batchNo ? { batchNo: line.batchNo } : {}, false), { actorId: actor.id, sourceType: "CENTRAL_GRN", sourceId: grnId }, { unitCostTsh: line.rateOrdered });
+      // Dec 2026 (mixed-destination PO): credit THIS line's own destination,
+      // not blindly the GRN header's warehouseId — a single GRN can now
+      // contain lines bound for both Central Warehouse and Base Kitchen.
+      const destWarehouseId = line.warehouseId ?? grn.warehouseId;
+      await creditWarehouseStock(tx, destWarehouseId, line.rawMaterialId, decimal(accepted));
+      await creditLocatedBatch(tx, { warehouseId: destWarehouseId }, line.rawMaterialId, decimal(accepted), parseBatchInput(line.batchNo ? { batchNo: line.batchNo } : {}, false), { actorId: actor.id, sourceType: "CENTRAL_GRN", sourceId: grnId }, { unitCostTsh: line.rateOrdered });
     }
   }
 

@@ -46,7 +46,7 @@ export async function GET(request: Request) {
     const lines = await db.select({
       id: centralGrnLines.id, grnId: centralGrnLines.grnId, rawMaterialId: centralGrnLines.rawMaterialId, name: rawMaterials.name, unit: rawMaterials.unit,
       qtyOrdered: centralGrnLines.qtyOrdered, qtyReceived: centralGrnLines.qtyReceived, qtyFailed: centralGrnLines.qtyFailed, rateOrdered: centralGrnLines.rateOrdered,
-      batchNo: centralGrnLines.batchNo, note: centralGrnLines.note,
+      batchNo: centralGrnLines.batchNo, note: centralGrnLines.note, warehouseId: centralGrnLines.warehouseId,
     }).from(centralGrnLines).innerJoin(rawMaterials, eq(rawMaterials.id, centralGrnLines.rawMaterialId));
     const byGrn = new Map<string, typeof lines>();
     for (const line of lines) { const bucket = byGrn.get(line.grnId) ?? []; bucket.push(line); byGrn.set(line.grnId, bucket); }

@@ -23,10 +23,10 @@ const PIPELINE_STEPS = [
 
 interface Vendor { id: string; name: string; phoneE164: string; status: "DRAFT" | "APPROVED" | "SUSPENDED"; scope: "CENTRAL" | "STORE"; contactPerson?: string; address?: string; vrn?: string; currency?: "TZS" | "USD" | "EUR"; paymentTerms?: string; bankDetails?: string; email?: string; tin?: string }
 interface Material { id: string; name: string; unit: string }
-interface LineInput { rawMaterialId: string; qty: string; rate: string }
+interface LineInput { rawMaterialId: string; qty: string; rate: string; warehouseId?: string }
 interface RequestRow { id: string; warehouseId: string; requestedBy: string; vendor: string; vendorId: string; linesJson: LineInput[]; valueTsh: string; status: string; createdAt: string }
-interface PoRow { id: string; poNumber: string; vendorId: string; vendor: string; status: string; billUploadedAt: string | null; materialReceivedAt: string | null; warehouseAddress?: string; lines: { rawMaterialId: string; qty: string; rate: string; vatPercent?: string; batchNoHint?: string }[] }
-interface GrnLine { id: string; rawMaterialId: string; name: string; unit: string; qtyOrdered: string; qtyReceived: string; qtyFailed: string; batchNo?: string; note?: string }
+interface PoRow { id: string; poNumber: string; vendorId: string; vendor: string; status: string; billUploadedAt: string | null; materialReceivedAt: string | null; warehouseAddress?: string; lines: { rawMaterialId: string; qty: string; rate: string; vatPercent?: string; batchNoHint?: string; warehouseId?: string }[] }
+interface GrnLine { id: string; rawMaterialId: string; name: string; unit: string; qtyOrdered: string; qtyReceived: string; qtyFailed: string; batchNo?: string; note?: string; warehouseId?: string }
 interface GrnRow { id: string; poId: string; qualityResult: string; receivedBy: string; lines: GrnLine[] }
 
 // GAP: Central Warehouse Purchase Pipeline (Owner-requested, Nov 2026).
@@ -62,7 +62,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
   const [busy, setBusy] = React.useState(false);
 
   const [vendorId, setVendorId] = React.useState("");
-  const [lines, setLines] = React.useState<LineInput[]>([{ rawMaterialId: "", qty: "", rate: "" }]);
+  const [lines, setLines] = React.useState<LineInput[]>([{ rawMaterialId: "", qty: "", rate: "", warehouseId: "" }]);
   // Dec 2026 (Owner-requested purchase-flow spec: "Before we input quantity
   // here, the system should display the current quantity for all
   // locations"). Fetched on demand per selected material, cached by
@@ -157,21 +157,29 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     if (!allowed || !warehouseId) return;
     setLoading(true);
     try {
+      // Dec 2026 (mixed-destination PO follow-up): Owner sees every request/
+      // PO/GRN regardless of which single warehouse is top-picked (the
+      // picker still decides a new Indent's header + default line
+      // destination, but no longer hides already-existing mixed-destination
+      // documents from the Owner's view). A non-Owner single-type manager
+      // still only ever sees their own warehouse's own documents, unchanged.
+      const whParam = isOwner ? "" : `?warehouseId=${encodeURIComponent(warehouseId)}`;
       const [v, r, o, g] = await Promise.all([
         requestJson<{ vendors: Vendor[] }>("/api/purchase/vendors?scope=CENTRAL"),
-        requestJson<{ centralPurchaseRequests: RequestRow[] }>(`/api/central-purchase/requests?warehouseId=${encodeURIComponent(warehouseId)}`),
-        requestJson<{ centralPurchaseOrders: PoRow[] }>(`/api/central-purchase/orders?warehouseId=${encodeURIComponent(warehouseId)}`),
-        requestJson<{ centralGrns: GrnRow[] }>(`/api/central-purchase/grns?warehouseId=${encodeURIComponent(warehouseId)}`),
+        requestJson<{ centralPurchaseRequests: RequestRow[] }>(`/api/central-purchase/requests${whParam}`),
+        requestJson<{ centralPurchaseOrders: PoRow[] }>(`/api/central-purchase/orders${whParam}`),
+        requestJson<{ centralGrns: GrnRow[] }>(`/api/central-purchase/grns${whParam}`),
       ]);
       setVendors(v.vendors); setRequests(r.centralPurchaseRequests); setOrders(o.centralPurchaseOrders); setGrns(g.centralGrns);
     } catch (err) { setError(err instanceof Error ? err.message : "Load failed"); }
     finally { setLoading(false); }
-  }, [allowed, warehouseId]);
+  }, [allowed, warehouseId, isOwner]);
 
   React.useEffect(() => { setError(""); void load(); }, [load]);
 
   const materialLabel = (id: string) => { const m = materials.find((x) => x.id === id); return m ? `${m.name} (${m.unit})` : id; };
-  const addLine = () => setLines((prev) => [...prev, { rawMaterialId: "", qty: "", rate: "" }]);
+  const warehouseLabel = (id?: string) => { if (!id) return ""; const w = warehouses.find((x) => x.id === id); return w ? `${w.name}${w.type ? ` (${w.type === "CENTRAL" ? uiText("Central Warehouse") : uiText("Base Kitchen")})` : ""}` : id; };
+  const addLine = () => setLines((prev) => [...prev, { rawMaterialId: "", qty: "", rate: "", warehouseId }]);
   const updateLine = (i: number, patch: Partial<LineInput>) => setLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
   const removeLine = (i: number) => setLines((prev) => prev.filter((_, idx) => idx !== i));
 
@@ -218,7 +226,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     try {
       const result = await requestJson<{ gated: boolean }>("/api/central-purchase/requests", { method: "POST", body: JSON.stringify({ warehouseId, vendorId, lines: cleanLines }) });
       notify(uiText(result.gated ? "Request sent for Owner approval." : "Request auto-approved (below threshold) — you can now create the Purchase Order."));
-      setLines([{ rawMaterialId: "", qty: "", rate: "" }]); setVendorId("");
+      setLines([{ rawMaterialId: "", qty: "", rate: "", warehouseId: "" }]); setVendorId("");
       await load();
     } catch (err) { const msg = err instanceof Error ? err.message : "Request failed"; setError(msg); notifyError(msg); }
     finally { setBusy(false); }
@@ -386,15 +394,19 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
             <Select required value={vendorId} onChange={(e) => setVendorId(e.target.value)}><option value="">{uiText("Select vendor")}</option>{vendors.filter((v) => v.status === "APPROVED").map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</Select>
           </label>
           {lines.map((line, i) => <div key={i} className="space-y-1">
-            <div className="grid grid-cols-[2fr_1fr_1fr_auto] gap-2">
+            <div className="grid grid-cols-[2fr_1fr_1fr_1.4fr_auto] gap-2">
               <Select required value={line.rawMaterialId} onChange={(e) => { updateLine(i, { rawMaterialId: e.target.value }); void loadLocations(e.target.value); }}><option value="">{uiText("Material")}</option>{materials.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select>
               <Input required type="number" min="0.001" step="0.001" placeholder={uiText("Qty")} value={line.qty} onChange={(e) => updateLine(i, { qty: e.target.value })} />
               <Input required type="number" min="0.01" step="0.01" placeholder={uiText("Rate (TSh)")} value={line.rate} onChange={(e) => updateLine(i, { rate: e.target.value })} />
+              <Select aria-label={uiText("Destination — Central Warehouse or Base Kitchen", "Destination — Central Warehouse ya Base Kitchen")} value={line.warehouseId || warehouseId} onChange={(e) => updateLine(i, { warehouseId: e.target.value })}>
+                {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}{w.type ? ` (${w.type === "CENTRAL" ? uiText("Central Warehouse") : uiText("Base Kitchen")})` : ""}</option>)}
+              </Select>
               <Button type="button" variant="outline" size="sm" onClick={() => removeLine(i)} disabled={lines.length === 1}>{uiText("✕")}</Button>
             </div>
             {line.rawMaterialId && <p className="text-xs text-muted-foreground">{locationsSummary(line.rawMaterialId, uiText)}</p>}
           </div>)}
           <Button type="button" variant="outline" size="sm" onClick={addLine}>{uiText("+ Add line")}</Button>
+          <p className="text-xs text-muted-foreground">{uiText("Each line's own Destination decides whether that item is for Central Warehouse or Base Kitchen — one Indent/PO can mix both.", "Har line ki apni Destination decide karti hai ki wo item Central Warehouse ke liye hai ya Base Kitchen ke liye — ek Indent/PO me dono mix ho sakte hain.")}</p>
           <div><Button type="submit" disabled={busy}>{busy ? uiText("Submitting…") : uiText("Submit Indent")}</Button></div>
         </fieldset></form>
       </CardContent>
@@ -405,7 +417,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
       <CardContent><Table><TableHeader><TableRow><TableHead>{uiText("Vendor")}</TableHead><TableHead>{uiText("Requested by")}</TableHead><TableHead>{uiText("Value (TSh)")}</TableHead><TableHead>{uiText("Lines")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
         {pendingApproval.map((r) => <TableRow key={r.id}>
           <TableCell>{r.vendor}</TableCell><TableCell>{r.requestedBy}</TableCell><TableCell>{r.valueTsh}</TableCell>
-          <TableCell>{r.linesJson.map((l) => materialLabel(l.rawMaterialId)).join(", ")}</TableCell>
+          <TableCell>{r.linesJson.map((l) => `${materialLabel(l.rawMaterialId)} → ${warehouseLabel(l.warehouseId) || warehouseLabel(r.warehouseId)}`).join(", ")}</TableCell>
           <TableCell className="flex gap-2"><Button size="sm" disabled={busy} onClick={() => decideRequest(r.id, "approve")}>{uiText("Approve")}</Button><Button size="sm" variant="destructive" disabled={busy} onClick={() => decideRequest(r.id, "reject")}>{uiText("Reject")}</Button></TableCell>
         </TableRow>)}
       </TableBody></Table></CardContent>
@@ -418,7 +430,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
           <Table><TableHeader><TableRow><TableHead>{uiText("Vendor")}</TableHead><TableHead>{uiText("Value (TSh)")}</TableHead><TableHead>{uiText("Lines")}</TableHead><TableHead></TableHead></TableRow></TableHeader><TableBody>
             {approvedUnconsumed.map((r) => <TableRow key={r.id}>
               <TableCell>{r.vendor}</TableCell><TableCell>{r.valueTsh}</TableCell>
-              <TableCell>{r.linesJson.map((l) => materialLabel(l.rawMaterialId)).join(", ")}</TableCell>
+              <TableCell>{r.linesJson.map((l) => `${materialLabel(l.rawMaterialId)} → ${warehouseLabel(l.warehouseId) || warehouseLabel(r.warehouseId)}`).join(", ")}</TableCell>
               <TableCell><Button size="sm" disabled={busy} onClick={() => openPoExtrasDialog(r)}>{uiText("Create PO")}</Button></TableCell>
             </TableRow>)}
           </TableBody></Table>}
@@ -427,9 +439,9 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
 
     <Dialog open={!!poExtrasFor} onOpenChange={(v) => { if (!poExtrasBusy && !v) setPoExtrasFor(null); }}><DialogContent><DialogHeader><DialogTitle>{uiText("Create Purchase Order — VAT & batch")}</DialogTitle><DialogDescription>{uiText("VAT defaults to 18% (Tanzania standard) — change to 0 for a zero-rated/exempt item. Batch number here is only a placeholder for the vendor; the real, binding batch number is still entered at GRN (Receive Material).", "VAT default 18% hai (Tanzania ka standard rate) — zero-rated/exempt item ke liye 0 kar dein. Yahan batch number sirf vendor ke liye ek placeholder hai; asli batch number GRN (Receive Material) pe hi daalna hoga.")}</DialogDescription></DialogHeader>
       {poExtrasFor && <div className="space-y-3">
-        <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Qty")}</TableHead><TableHead>{uiText("Rate (excl. VAT)")}</TableHead><TableHead>{uiText("VAT %")}</TableHead><TableHead>{uiText("Batch placeholder")}</TableHead></TableRow></TableHeader><TableBody>
+        <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Destination")}</TableHead><TableHead>{uiText("Qty")}</TableHead><TableHead>{uiText("Rate (excl. VAT)")}</TableHead><TableHead>{uiText("VAT %")}</TableHead><TableHead>{uiText("Batch placeholder")}</TableHead></TableRow></TableHeader><TableBody>
           {poExtrasFor.linesJson.map((l, i) => <TableRow key={l.rawMaterialId}>
-            <TableCell>{materialLabel(l.rawMaterialId)}</TableCell><TableCell>{l.qty}</TableCell><TableCell>{l.rate}</TableCell>
+            <TableCell>{materialLabel(l.rawMaterialId)}</TableCell><TableCell>{warehouseLabel(l.warehouseId) || warehouseLabel(poExtrasFor.warehouseId)}</TableCell><TableCell>{l.qty}</TableCell><TableCell>{l.rate}</TableCell>
             <TableCell><Select aria-label={uiText("VAT percent")} value={poExtras[i]?.vatPercent ?? "18"} onChange={(e) => setPoExtras((prev) => prev.map((x, idx) => (idx === i ? { ...x, vatPercent: e.target.value } : x)))}><option value="18">18%</option><option value="0">0%</option></Select></TableCell>
             <TableCell><Input aria-label={uiText("Batch placeholder")} placeholder={uiText("Optional")} value={poExtras[i]?.batchNoHint ?? ""} onChange={(e) => setPoExtras((prev) => prev.map((x, idx) => (idx === i ? { ...x, batchNoHint: e.target.value } : x)))} /></TableCell>
           </TableRow>)}
@@ -451,8 +463,8 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
           </TableRow>
           {expandedPoId === o.id && <TableRow><TableCell colSpan={6}>
             <p className="mb-1 text-xs text-muted-foreground">{uiText("Delivery address")}: {o.warehouseAddress || uiText("not set", "set nahi hai")}</p>
-            <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Qty")}</TableHead><TableHead>{uiText("Rate (excl. VAT)")}</TableHead><TableHead>{uiText("VAT %")}</TableHead><TableHead>{uiText("Batch placeholder")}</TableHead></TableRow></TableHeader><TableBody>
-              {o.lines.map((l, i) => <TableRow key={i}><TableCell>{materialLabel(l.rawMaterialId)}</TableCell><TableCell>{l.qty}</TableCell><TableCell>{l.rate}</TableCell><TableCell>{l.vatPercent ?? "18"}%</TableCell><TableCell>{l.batchNoHint || "—"}</TableCell></TableRow>)}
+            <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Qty")}</TableHead><TableHead>{uiText("Rate (excl. VAT)")}</TableHead><TableHead>{uiText("VAT %")}</TableHead><TableHead>{uiText("Batch placeholder")}</TableHead><TableHead>{uiText("Destination")}</TableHead></TableRow></TableHeader><TableBody>
+              {o.lines.map((l, i) => <TableRow key={i}><TableCell>{materialLabel(l.rawMaterialId)}</TableCell><TableCell>{l.qty}</TableCell><TableCell>{l.rate}</TableCell><TableCell>{l.vatPercent ?? "18"}%</TableCell><TableCell>{l.batchNoHint || "—"}</TableCell><TableCell>{warehouseLabel(l.warehouseId)}</TableCell></TableRow>)}
             </TableBody></Table>
           </TableCell></TableRow>}
           </React.Fragment>)}
@@ -463,9 +475,9 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
 
     <Dialog open={!!receiveFor} onOpenChange={(v) => { if (!busy && !v) setReceiveFor(null); }}><DialogContent><DialogHeader><DialogTitle>{uiText("Receive Material — verify actual qty")}</DialogTitle><DialogDescription>{uiText("Enter what actually arrived for each line, not just what was ordered. A real batch number is mandatory for any line with a received qty above zero. Notes are optional.", "Har line ke liye jo asal me aaya hai wo likho, sirf order ki hui qty nahi. Jis line me kuch bhi received qty ho (zero se zyada) usme asli batch number dena zaroori hai. Notes optional hain.")}</DialogDescription></DialogHeader>
       {receiveFor && <div className="space-y-3">
-        <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Ordered qty")}</TableHead><TableHead>{uiText("Actually received qty")}</TableHead><TableHead>{uiText("Batch number")}</TableHead><TableHead>{uiText("Notes")}</TableHead></TableRow></TableHeader><TableBody>
+        <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Destination")}</TableHead><TableHead>{uiText("Ordered qty")}</TableHead><TableHead>{uiText("Actually received qty")}</TableHead><TableHead>{uiText("Batch number")}</TableHead><TableHead>{uiText("Notes")}</TableHead></TableRow></TableHeader><TableBody>
           {receiveFor.lines.map((l, i) => <TableRow key={l.rawMaterialId}>
-            <TableCell>{materialLabel(l.rawMaterialId)}</TableCell><TableCell>{l.qty}</TableCell>
+            <TableCell>{materialLabel(l.rawMaterialId)}</TableCell><TableCell>{warehouseLabel(l.warehouseId)}</TableCell><TableCell>{l.qty}</TableCell>
             <TableCell><Input required aria-label={uiText("Actually received qty")} value={receiveLines[i]?.qtyReceived ?? ""} onChange={(e) => setReceiveLines((prev) => prev.map((x, idx) => (idx === i ? { ...x, qtyReceived: e.target.value } : x)))} /></TableCell>
             <TableCell><Input required={Number(receiveLines[i]?.qtyReceived || 0) > 0} aria-label={uiText("Batch number")} value={receiveLines[i]?.batchNo ?? ""} onChange={(e) => setReceiveLines((prev) => prev.map((x, idx) => (idx === i ? { ...x, batchNo: e.target.value } : x)))} /></TableCell>
             <TableCell><Input aria-label={uiText("Notes")} placeholder={uiText("Optional")} value={receiveLines[i]?.note ?? ""} onChange={(e) => setReceiveLines((prev) => prev.map((x, idx) => (idx === i ? { ...x, note: e.target.value } : x)))} /></TableCell>
@@ -481,7 +493,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
       <CardContent>
         {openGrns.map((g) => <div key={g.id} className="mb-3 rounded border p-3">
           <p className="mb-2 text-sm font-medium">{uiText("Received by")}: {g.receivedBy}</p>
-          <ul className="mb-2 text-sm text-muted-foreground">{g.lines.map((l) => <li key={l.id}>{l.name} ({l.unit}) — {uiText("ordered")} {l.qtyOrdered}, {uiText("received")} {l.qtyReceived}{l.batchNo ? ` — ${uiText("batch")} ${l.batchNo}` : ""}{l.note ? ` — ${uiText("note")}: ${l.note}` : ""}</li>)}</ul>
+          <ul className="mb-2 text-sm text-muted-foreground">{g.lines.map((l) => <li key={l.id}>{l.name} ({l.unit}) → {warehouseLabel(l.warehouseId)} — {uiText("ordered")} {l.qtyOrdered}, {uiText("received")} {l.qtyReceived}{l.batchNo ? ` — ${uiText("batch")} ${l.batchNo}` : ""}{l.note ? ` — ${uiText("note")}: ${l.note}` : ""}</li>)}</ul>
           <Button size="sm" disabled={busy} onClick={() => openQualityDialog(g)}>{uiText("Record quality decision")}</Button>
         </div>)}
       </CardContent>
