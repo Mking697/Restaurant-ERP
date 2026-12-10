@@ -22,7 +22,8 @@ function harness() {
   };
   for (const [file, names] of Object.entries({ '@/components/app-shell':['AppShell'], '@/components/page-header':['PageHeader'], '@/components/ui/button':['Button'], '@/components/ui/card':['Card','CardContent','CardHeader','CardTitle'], '@/components/ui/table':['Table','TableBody','TableCell','TableHead','TableHeader','TableRow'], '@/components/ui/skeleton': ['TableSkeleton','Skeleton'], '@/components/ui/dialog':['Dialog','DialogContent','DialogDescription','DialogHeader','DialogTitle'], '@/components/ui/input': ['Input'], '@/components/ui/select': ['Select'], '@/components/ui/badge': ['Badge'], '@/components/ui/empty-state': ['EmptyState'], '@/components/dashboard/enhanced-cards': ['StatCard'] })) deps[file] = Object.fromEntries(names.map(name => [name,name]));
   deps['@/components/confirm-dialog'] = { useConfirm: () => ({ confirm: async () => true, ConfirmHost: () => null }) };
-  deps['lucide-react'] = { Trash2: 'Trash2', Building2: 'Building2', MapPin: 'MapPin', Percent: 'Percent', UtensilsCrossed: 'UtensilsCrossed', Store: 'Store' };
+  deps['lucide-react'] = { Trash2: 'Trash2', Building2: 'Building2', MapPin: 'MapPin', Percent: 'Percent', UtensilsCrossed: 'UtensilsCrossed', Store: 'Store', Crosshair: 'Crosshair', CheckCircle2: 'CheckCircle2', Circle: 'Circle', ListChecks: 'ListChecks' };
+  deps['next/link'] = { default: ({ href, children, ...rest }) => React.createElement('a', { href, ...rest }, children) };
   const module = { exports:{} };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/app/admin/branches/page-content.tsx','utf8'), { compilerOptions:{ module:ts.ModuleKind.CommonJS, target:ts.ScriptTarget.ES2022, jsx:ts.JsxEmit.ReactJSX } }).outputText, { module, exports:module.exports, require:name => { assert.ok(deps[name], name); return deps[name]; }, AbortController, Error, Set });
   function expand(node, path = 'root') {

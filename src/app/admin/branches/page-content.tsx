@@ -17,7 +17,8 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatCard } from "@/components/dashboard/enhanced-cards";
-import { Trash2, Building2, MapPin, Percent, UtensilsCrossed, Store, Crosshair } from "lucide-react";
+import { Trash2, Building2, MapPin, Percent, UtensilsCrossed, Store, Crosshair, CheckCircle2, Circle, ListChecks } from "lucide-react";
+import Link from "next/link";
 export default function BranchesAdminPage() {
   const uiText = useUiCopy();
   const actor = useCurrentUser();
@@ -93,7 +94,16 @@ export default function BranchesAdminPage() {
       const { id, brandLogoUrl, ...fields } = editing;
       const data = await requestJson<{ branch: BranchRecord }>(id ? `/api/branches/${encodeURIComponent(id)}` : "/api/branches", { method: id ? "PATCH" : "POST", body: JSON.stringify({ ...fields, ...(logo === undefined ? {} : { logo }) }) });
       await requestJson(`/api/branches/${encodeURIComponent(data.branch.id)}`);
-      notifyBranchesChanged(); setEditing(null); setLogo(undefined); setMessage("Branch saved and read back from database.");
+      notifyBranchesChanged();
+      // Dec 2026 (GAP fix: branch setup used to span 4+ disconnected screens
+      // with no guidance). A brand-new branch now stays open on this SAME
+      // dialog, switched into "edit" on the just-created branch, so the
+      // Guided Setup checklist below shows immediately with direct links to
+      // the next real steps — instead of closing and leaving the Owner to
+      // remember where to go next.
+      setLogo(undefined);
+      if (!id) { setEditing({ ...data.branch }); setMessage(uiText("Branch created — follow Guided setup below for the next steps.", "Branch ban gayi — agle steps ke liye neeche Guided setup dekho.")); }
+      else { setEditing(null); setMessage(uiText("Branch saved and read back from database.", "Branch save hui aur database se read back hui.")); }
     } catch (err) { setError(err instanceof Error ? err.message : "Save failed"); }
     finally { setBusy(false); }
   }
@@ -133,6 +143,7 @@ export default function BranchesAdminPage() {
             finally { setLogoReading(false); }
           }} className="block w-full min-w-0 text-sm" /></label>}
         {owner && (() => { const preview = logo ? `data:${logo.type};base64,${logo.data}` : logo === null ? null : editing.brandLogoUrl; return preview ? <div className="flex items-center gap-3"><img src={preview} alt={uiText("Logo preview", "Logo ka preview")} className="size-16 rounded border object-contain" /><button type="button" disabled={logoReading} className="text-sm underline" onClick={() => setLogo(null)}>{uiText("Remove override (use global logo)", "Override hatayein (global logo use hoga)")}</button></div> : null; })()}
+        {allowed && owner && editing.id && <GuidedBranchSetup key={editing.id} branchId={editing.id} branchName={editing.name} />}
         {allowed && owner && editing.id && !loading && !loadError && branches.some(branch => branch.id === editing.id) && <DeletionReadiness key={JSON.stringify([actor.id, actor.role, actor.branchId, actor.moduleAccess, editing.id])} branchId={editing.id} />}
         {owner && editing.id && <Button type="button" variant="destructive" disabled={busy || deleteBusy} onClick={() => deleteBranch(editing)}><Trash2 className="size-4" /> {deleteBusy ? uiText("Deleting…") : uiText("Delete branch")}</Button>}
         <div className="flex gap-2"><Button type="submit">{busy ? uiText("Saving…") : uiText("Save")}</Button><Button type="button" variant="outline" onClick={() => setEditing(null)}>{uiText("Cancel")}</Button></div>
@@ -158,6 +169,63 @@ export default function BranchesAdminPage() {
   </AppShell>;
 }
 type Readiness = { branchId: string; canDelete: boolean; dependencies: { group: string; count: number }[] };
+// Dec 2026 (GAP fix: real-use audit — "taking a branch from created to can
+// actually take an order spans 4+ disconnected screens with no linear
+// guidance"). This is a per-branch counterpart to the Dashboard's own
+// GLOBAL "Getting started" checklist (which is already fully done the
+// moment branch #1 exists, so it gives zero guidance for branch #2, #3...).
+// Every step here is computed from REAL per-branch data via
+// /api/onboarding/branch-status — never a client-side guess — and links
+// straight to the exact screen that step needs. Vendor rates and chart of
+// accounts are deliberately NOT repeated here: they are shared HQ-level
+// data, not something that differs per branch.
+interface BranchOnboardingStatus { branchId: string; branchName: string; hasMenuItems: boolean; hasStaff: boolean; hasShiftConfig: boolean }
+function GuidedBranchSetup({ branchId, branchName }: { branchId: string; branchName: string }) {
+  const uiText = useUiCopy();
+  const [state, setState] = React.useState<{ status: "idle" | "loading" | "error" | "done"; result?: BranchOnboardingStatus }>({ status: "idle" });
+  const lifecycle = React.useRef({ active: true, sequence: 0 });
+  React.useEffect(() => { const current = lifecycle.current; current.active = true; return () => { current.active = false; current.sequence++; }; }, []);
+  // Dec 2026: deliberately lazy (click-to-check), same convention as
+  // DeletionReadiness just below — opening the Edit dialog must never fire
+  // a network request by itself.
+  async function check() {
+    const current = lifecycle.current; if (!current.active) return;
+    const sequence = ++current.sequence;
+    setState({ status: "loading" });
+    try {
+      const result = await requestJson<BranchOnboardingStatus>(`/api/onboarding/branch-status?branchId=${encodeURIComponent(branchId)}`);
+      if (!current.active || sequence !== current.sequence) return;
+      setState({ status: "done", result });
+    } catch { if (current.active && sequence === current.sequence) setState({ status: "error" }); }
+  }
+  const status = state.result;
+  const steps: { done: boolean; label: string; hrefLabel: string; href: string }[] = status ? [
+    { done: status.hasMenuItems, label: uiText("Add menu items for this branch (or Clone Branch from an existing one)", "Is branch ke liye menu items add karein (ya Clone Branch se ek existing se lein)"), hrefLabel: uiText("Menu"), href: "/menu" },
+    { done: status.hasStaff, label: uiText("Add staff accounts for this branch (cashier, waiter, manager...)", "Is branch ke liye staff accounts add karein (cashier, waiter, manager...)"), hrefLabel: uiText("Admin → Users"), href: "/admin/users" },
+    { done: status.hasShiftConfig, label: uiText("Configure this branch's shift windows (must cover a full 24h, no gaps)", "Is branch ke shift windows configure karein (pura 24h cover ho, koi gap nahi)"), hrefLabel: uiText("Admin → Settings → Shifts"), href: "/admin/settings/shifts" },
+  ] : [];
+  const doneCount = steps.filter(s => s.done).length;
+  return (
+    <section className="space-y-2 rounded-md border p-3 text-sm">
+      <p className="flex items-center gap-2 font-medium"><ListChecks className="size-4 shrink-0" aria-hidden="true" />{uiText(`Guided setup for "${branchName}"`, `"${branchName}" ke liye Guided setup`)}{status && <span className="text-xs font-normal text-muted-foreground">({doneCount}/{steps.length})</span>}</p>
+      <p className="text-xs text-muted-foreground">{uiText("A read-only snapshot of this branch's own real setup progress — Vendor rates and the chart of accounts are shared across all branches, so they are not repeated here.", "Is branch ki apni real setup progress ka read-only snapshot — Vendor rates aur chart of accounts saari branches mein shared hain, isliye yahan repeat nahi hote.")}</p>
+      <Button type="button" variant="outline" size="sm" disabled={state.status === "loading"} onClick={check}>{state.status === "loading" ? uiText("Checking…", "Check ho raha hai…") : state.status === "error" ? uiText("Retry guided setup check", "Guided setup check dobara karein") : uiText("Check guided setup", "Guided setup check karein")}</Button>
+      {state.status === "error" && <p role="alert" className="text-destructive text-xs">{uiText("Could not load this branch's setup status. Retry.", "Is branch ka setup status load nahi hua. Dobara try karein.")}</p>}
+      {status && <ul className="space-y-1.5">
+        {steps.map(step => (
+          <li key={step.href} className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2">
+              {step.done ? <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden="true" /> : <Circle className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+              <span className={step.done ? "text-muted-foreground line-through" : ""}>{step.label}</span>
+            </span>
+            {!step.done && <Link href={step.href} className="shrink-0 text-xs font-medium underline">{step.hrefLabel}</Link>}
+          </li>
+        ))}
+      </ul>}
+      {status && doneCount === steps.length && <p className="text-xs font-medium text-success">{uiText("All real setup steps are done for this branch.", "Is branch ke saare real setup steps ho chuke hain.")}</p>}
+    </section>
+  );
+}
 function DeletionReadiness({ branchId }: { branchId: string }) {
   const uiText = useUiCopy();
   const [state, setState] = React.useState<{ status: "idle" | "loading" | "error" | "done"; result?: Readiness }>({ status: "idle" });
