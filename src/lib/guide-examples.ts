@@ -49,6 +49,50 @@ export const GUIDE_EXAMPLES: Record<string, { en: GuideExample; hinglish: GuideE
     "result": "Har vendor field, Name/Phone/TIN bhi, kabhi bhi editable rehta hai. Vendor sirf tabhi delete ho sakta hai jab system me kahin bhi uska zero real purchase/invoice/payment/debit-note history ho."
   }
 },
+  "/admin/settings/business-policy": {
+  "en": {
+    "scenario": "Practice setting the Owner-only Indent HO-approval threshold and confirm the Coming-soon field stays inert, only on a disposable test value.",
+    "steps": [
+      "Open Business Policy Settings as Owner \u2014 confirm any other role sees Owner access required instead of the form.",
+      "Type a test TSh amount into Indent HO-approval value threshold and Save, then clear it back to blank and Save again.",
+      "Try typing into Cost/yield variance tolerance (%) \u2014 confirm the input is disabled with a Coming soon badge and nothing can be typed.",
+      "Edit the Units of Measure comma-separated list, Save, then check a raw-material unit dropdown elsewhere reflects the updated list."
+    ],
+    "result": "The Indent threshold genuinely gates big-value or unknown-rate Indents toward Owner/HO approval once set, and is fully inert when blank. The Cost/yield field never accepts input and changes no behavior anywhere \u2014 it is visibly a future, not-yet-wired field, never a silent no-op disguised as a working one."
+  },
+  "hinglish": {
+    "scenario": "Owner-only Indent HO-approval threshold set karna aur confirm karna ki Coming-soon field kaam nahi karti, sirf ek disposable test value ke saath practice karo.",
+    "steps": [
+      "Owner ki tarah Business Policy Settings kholo \u2014 confirm karo koi aur role form ki jagah Owner access required dekhta hai.",
+      "Indent HO-approval value threshold mein ek test TSh amount daalo aur Save karo, phir use wapas khali kar ke dobara Save karo.",
+      "Cost/yield variance tolerance (%) mein type karne ki koshish karo \u2014 confirm karo input disabled hai Coming soon badge ke saath aur kuch type nahi ho sakta.",
+      "Units of Measure ki comma-separated list edit karo, Save karo, phir kahin aur raw-material unit dropdown mein updated list dikhti hai ye check karo."
+    ],
+    "result": "Set hone par Indent threshold genuinely bade-value ya unknown-rate Indents ko Owner/HO approval ki taraf gate karta hai, aur khali hone par poori tarah inert hai. Cost/yield field kabhi input accept nahi karti aur kahin bhi behavior nahi badalti \u2014 ye visibly ek future, abhi-tak-wire-na-hui field hai, kabhi silently no-op working field ki tarah disguise nahi hoti."
+  }
+},
+  "/admin/settings/factory-reset": {
+  "en": {
+    "scenario": "Practice the selective-delete flow (not the full wipe) only on a disposable test table/value, confirming the correct confirmation phrase is required.",
+    "steps": [
+      "Open Factory Reset as Owner \u2014 tick only one low-risk table (e.g. customers) for selective delete, never the full Reset Everything option.",
+      "Check the live row-count preview for that table before confirming anything.",
+      "Type RESET EVERYTHING into the selective-delete confirmation box and confirm it is REJECTED \u2014 the selective flow requires DELETE SELECTED specifically.",
+      "Type DELETE SELECTED, provide a reason (10-500 chars), and confirm \u2014 then check the audit history shows this exact action with your reason, and a pre-delete backup exists."
+    ],
+    "result": "Selective delete only removes the ticked tables, gated by a DIFFERENT confirmation phrase (DELETE SELECTED) than the full wipe (RESET EVERYTHING), so the required wording always matches the actual blast radius. A mandatory reason, live row-count preview, automatic pre-delete backup and permanent audit entry apply to both flows."
+  },
+  "hinglish": {
+    "scenario": "Selective-delete flow (poora wipe nahi) sirf ek disposable test table/value par practice karo, confirm karo sahi confirmation phrase zaroori hai.",
+    "steps": [
+      "Owner ki tarah Factory Reset kholo \u2014 selective delete ke liye sirf ek low-risk table tick karo (jaise customers), kabhi poora Reset Everything option nahi.",
+      "Confirm karne se pehle us table ka live row-count preview check karo.",
+      "Selective-delete confirmation box mein RESET EVERYTHING type karo aur confirm karo ki ye REJECT ho jaata hai \u2014 selective flow ko specifically DELETE SELECTED chahiye.",
+      "DELETE SELECTED type karo, ek reason do (10-500 characters), aur confirm karo \u2014 phir check karo audit history mein yahi exact action tumhare reason ke saath dikhti hai, aur ek pre-delete backup bhi bana hai."
+    ],
+    "result": "Selective delete sirf ticked tables hatata hai, aur iske liye poore wipe (RESET EVERYTHING) se ALAG confirmation phrase (DELETE SELECTED) chahiye hoti hai, isliye required wording hamesha actual blast radius se match karti hai. Dono flows mein mandatory reason, live row-count preview, automatic pre-delete backup aur permanent audit entry hoti hai."
+  }
+},
   "/kitchen": {
   "en": {
     "scenario": "Practice the Kitchen/Bar ticket flow only on a disposable QA branch.",
