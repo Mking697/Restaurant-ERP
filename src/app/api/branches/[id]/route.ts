@@ -7,6 +7,7 @@ import { checkBranchDeletion } from "@/lib/server/branch-deletion";
 import { api, body, json } from "@/lib/server/http";
 import { assertBranchAdmin, assertOwner, branchScope, HttpError } from "@/lib/server/permissions";
 import { brandLogoUrl } from "@/lib/server/branches-branding";
+import { actorSnapshot, recordAdminAudit } from "@/lib/server/admin-audit-log";
 type Context = { params: Promise<{ id: string }> };
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,7 +22,10 @@ export async function PATCH(request: Request, context: Context) { return api(asy
   if (actor.role !== "SUPER_ADMIN" && values.code !== existing.code) throw new HttpError(403, "Only owner may change branch code");
   if (actor.role !== "SUPER_ADMIN" && values.operatingConcept !== existing.operatingConcept) throw new HttpError(403, "Only owner may change operating concept");
   if (actor.role !== "SUPER_ADMIN" && (brandLogo !== undefined || values.brandName !== existing.brandName)) throw new HttpError(403, "Only owner may change brand name/logo");
-  const [row] = await tx.update(branches).set({ ...values, ...(brandLogo === undefined ? {} : { brandLogo }), updatedAt: new Date() }).where(eq(branches.id, id)).returning(); return row;
+  const [row] = await tx.update(branches).set({ ...values, ...(brandLogo === undefined ? {} : { brandLogo }), updatedAt: new Date() }).where(eq(branches.id, id)).returning();
+  const { brandLogo: existingLogo, ...existingSnapshot } = existing; const { brandLogo: rowLogo, ...rowSnapshot } = row;
+  await recordAdminAudit(tx, { ...actorSnapshot(actor), action: "branch.updated", entityType: "branch", entityId: id, branchId: id, before: existingSnapshot, after: rowSnapshot });
+  return row;
 }); const { brandLogo: savedLogo, ...rest } = branch; return json({ branch: { ...rest, brandLogoUrl: brandLogoUrl(rest.id, savedLogo) } }); }); }
 export async function DELETE(request: Request, context: Context) { return api(async () => { const { id } = await context.params; await mutate(request, async (tx, actor) => {
   assertOwner(actor);
@@ -29,6 +33,8 @@ export async function DELETE(request: Request, context: Context) { return api(as
   if (!check.canDelete) throw new HttpError(409, "Linked records prevent deletion of this branch. No records were removed or reassigned. Check deletion readiness for dependency counts.");
   // Readiness is never a client authorization token. Recheck in this mutation;
   // the unchanged foreign keys remain final protection against concurrent links.
+  const [existing] = await tx.select().from(branches).where(eq(branches.id, id)).limit(1);
   const rows = await tx.delete(branches).where(eq(branches.id, id)).returning({ id: branches.id });
   if (!rows.length) throw new HttpError(404, "Branch not found");
+  if (existing) { const { brandLogo, ...existingSnapshot } = existing; await recordAdminAudit(tx, { ...actorSnapshot(actor), action: "branch.deleted", entityType: "branch", entityId: id, branchId: null, before: existingSnapshot, after: null }); }
 }); return json({ ok: true }); }); }

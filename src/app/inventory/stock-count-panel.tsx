@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ClipboardList, ClipboardCheck } from "lucide-react";
 
-type CountLine = { id: string; rawMaterialId: string; name: string; unit: string; expectedQty: string | null; physicalQty: string | null };
+type CountLine = { id: string; rawMaterialId: string; name: string; unit: string; expectedQty: string | null; physicalQty: string | null; varianceReason: string | null };
 type CountDetail = { id: string; branchId: string; countNumber: string; status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED"; startedById: string; submittedById: string | null; approvedById: string | null; reviewNote: string; lines: CountLine[] };
 type CountSummary = { id: string; branchId: string; status: CountDetail["status"]; startedAt: string; submittedAt: string | null; approvedAt: string | null };
 type RawMaterial = { id: string; name: string; unit: string };
@@ -30,6 +30,7 @@ export function StockCountPanel({ branchId, refreshToken = 0 }: { branchId: stri
   const [picked, setPicked] = React.useState<Set<string>>(new Set());
   const [physical, setPhysical] = React.useState<Record<string, string>>({});
   const [reviewNote, setReviewNote] = React.useState("");
+  const [varianceReasons, setVarianceReasons] = React.useState<Record<string, string>>({});
   const [rejecting, setRejecting] = React.useState(false);
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -60,6 +61,7 @@ export function StockCountPanel({ branchId, refreshToken = 0 }: { branchId: stri
       setDetail(response.stockCount);
       setPhysical(Object.fromEntries(response.stockCount.lines.map((line) => [line.id, line.physicalQty ?? ""])));
       setReviewNote(""); setRejecting(false);
+      setVarianceReasons(Object.fromEntries(response.stockCount.lines.map((line) => [line.rawMaterialId, line.varianceReason ?? ""])));
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Could not load this count"); }
   }
 
@@ -92,7 +94,10 @@ export function StockCountPanel({ branchId, refreshToken = 0 }: { branchId: stri
     if (!current() || busy || !detail) return;
     setBusy(true); setError("");
     try {
-      const response = await requestJson<{ stockCount: CountDetail }>(`/api/inventory/counts/${detail.id}/${action}`, { method: "POST", body: action === "reject" ? JSON.stringify({ reviewNote }) : undefined });
+      const payload = action === "reject"
+        ? JSON.stringify({ reviewNote })
+        : JSON.stringify({ varianceReasons: Object.fromEntries(Object.entries(varianceReasons).filter(([, value]) => value.trim())) });
+      const response = await requestJson<{ stockCount: CountDetail }>(`/api/inventory/counts/${detail.id}/${action}`, { method: "POST", body: payload });
       if (!current()) return;
       setDetail(response.stockCount); await loadList();
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Review unconfirmed. Reload and check before retrying."); }
@@ -150,6 +155,12 @@ export function StockCountPanel({ branchId, refreshToken = 0 }: { branchId: stri
         {detail.lines.map((line) => <p key={line.id}>{line.name}: {uiText("expected")} {line.expectedQty ?? uiText("hidden")}, {uiText("physical")} {line.physicalQty ?? "—"}</p>)}
         {detail.status === "REJECTED" && detail.reviewNote && <p>{uiText("Review note")}: {detail.reviewNote}</p>}
         {canApproveThis && <div className="space-y-2">
+          <div className="grid gap-1" role="group" aria-label={uiText("Variance reason per line (optional)")}>
+            {detail.lines.map((line) => <label key={line.id} className="flex items-center justify-between gap-2">
+              {line.name} {uiText("variance reason (optional)")}
+              <input type="text" aria-label={`Variance reason for ${line.name}`} className="w-48 rounded border p-1" value={varianceReasons[line.rawMaterialId] ?? ""} onChange={(e) => setVarianceReasons((prev) => ({ ...prev, [line.rawMaterialId]: e.target.value }))} />
+            </label>)}
+          </div>
           <Button onClick={() => void review("approve")} disabled={busy}>{uiText("Approve")}</Button>
           <label className="block">{uiText("Rejection reason (required to reject)")}<textarea aria-label="Review rejection reason" className={inputClass} value={reviewNote} onChange={(e) => setReviewNote(e.target.value)} /></label>
           <Button variant="outline" disabled={busy || reviewNote.trim().length < 3} onClick={() => void review("reject")}>{uiText("Reject")}</Button>

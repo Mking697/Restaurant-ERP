@@ -25,6 +25,7 @@ export const NAV_ITEMS = [
   { href: "/admin/settings/business-policy", label: "Business Policy Settings", icon: "SlidersHorizontal", module: "USER_ADMIN" },
   { href: "/admin/settings/restaurant", label: "Restaurant Settings", icon: "Building2", module: "USER_ADMIN" },
   { href: "/admin/settings/factory-reset", label: "Factory Reset", icon: "AlertTriangle", module: "USER_ADMIN" },
+  { href: "/admin/audit-log", label: "Audit Log", icon: "ListChecks", module: "USER_ADMIN" },
 ] as const;
 
 export const BRANCHES = [

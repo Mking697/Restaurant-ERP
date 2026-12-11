@@ -10,6 +10,7 @@ const originalLoad = Module._load;
 Module._load = function(request, parent, main) { return originalLoad.call(this, request.startsWith('@/') ? path.join(__dirname, '../src', request.slice(2)) : request, parent, main); };
 const { HttpError } = require('../src/lib/server/permissions.ts');
 const { branches } = require('../src/db/schema/platform.ts');
+const { adminAuditLog } = require('../src/db/schema/admin-audit-log.ts');
 const { is } = require('drizzle-orm');
 const { PgTable, PgDialect, getTableConfig, pgTable, text, foreignKey } = require('drizzle-orm/pg-core');
 const dialect = new PgDialect();
@@ -24,6 +25,7 @@ function executor({ exists = true, linked = {} } = {}) {
   return { calls, writes, select(fields) { calls.push({ fields }); return { from(table) { calls.at(-1).table = table; return this; }, where(condition) { calls.at(-1).query = dialect.sqlToQuery(condition); return this; }, async limit() { return exists ? [{ id: 'a' }] : []; } }; },
     async execute(query) { calls.push({ aggregate: dialect.sqlToQuery(query) }); return { rows: helper().branchDependencies.map(({ group }) => ({ group, count: String(linked[group] || 0) })) }; },
     delete(table) { writes.push(table); return { where() { return this; }, async returning() { return exists ? [{ id: 'a' }] : []; } }; },
+    insert(table) { return { values(values) { writes.push(table); return { returning: async () => [{ id: 'audit-row', ...values }] }; } }; },
   };
 }
 test('schema-derived registry covers every direct branch FK across every schema file, nullable and unusual references', () => {
@@ -56,6 +58,7 @@ function route(actor, tx, check = false) {
     '@/lib/server/branch-deletion': helper(), '@/lib/server/branches': {},
     '@/lib/server/branches-branding': require('../src/lib/server/branches-branding.ts'),
     '@/lib/server/http': require('../src/lib/server/http.ts'), '@/lib/server/permissions': require('../src/lib/server/permissions.ts'),
+    '@/lib/server/admin-audit-log': require('../src/lib/server/admin-audit-log.ts'),
   };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { module, exports: module.exports, require: name => { assert.ok(dependencies[name], name); return dependencies[name]; }, URL });
   return { call: (method = 'GET', query = '', id = 'a') => module.exports[method](new Request('http://localhost/api/branches/' + id + (check ? '/deletion-check' : '') + query, { method }), { params: Promise.resolve({ id }) }), mutations: () => mutations };
@@ -79,7 +82,7 @@ test('DELETE recomputes inside mutate, linked/missing/unauthorized are no-write;
     assert.equal(response.status, status); assert.equal(tx.writes.length, 0); assert.equal(r.mutations(), 1);
     if (status === 409) assert.match((await response.json()).error, /linked records.*prevent deletion/i);
   }
-  const tx = executor(); const r = route(owner, tx); assert.equal((await r.call('DELETE')).status, 200); assert.deepEqual(tx.writes, [branches]); assert.equal(tx.calls.length, 2);
+  const tx = executor(); const r = route(owner, tx); assert.equal((await r.call('DELETE')).status, 200); assert.deepEqual(tx.writes, [branches, adminAuditLog]); assert.equal(tx.calls.length, 3);
   const race = executor(); race.delete = () => ({ where() { return this; }, async returning() { throw Object.assign(new Error('foreign key'), { code: '23503' }); } });
   assert.equal((await route(owner, race).call('DELETE')).status, 409);
   const changed = executor(); assert.equal((await route(owner, changed, true).call()).status, 200);

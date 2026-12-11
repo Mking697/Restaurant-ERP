@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { centralPurchaseRequests, centralPurchaseOrders, centralPurchaseOrderLines, centralGrns, centralGrnLines, centralVendorInvoices, centralThreeWayMatch, centralVendorClaims } from "../../db/schema/central-purchase";
+import { vendorInvoices, purchaseOrders } from "../../db/schema/purchase";
 import type { Executor } from "./auth";
 import { assertModule, assertOwner, assertWarehouseManagerAccess, HttpError, type Identity } from "./permissions";
 import { assertCentralWarehouse, creditWarehouseStock } from "./warehouse-stock";
@@ -464,6 +465,39 @@ export async function recordCentralGrnQuality(tx: Executor, actor: Identity, grn
 // --- Vendor invoice + 3-way match ------------------------------------------
 
 export interface CreateCentralInvoiceDocument { blobPathname: string; contentType: string }
+// Dec 2026 (Owner-requested trust/accountability fix): see
+// assertVendorInvoiceNumberNotDuplicated's twin in vendor-invoices.ts for the
+// full rationale. This is the Central Warehouse pipeline's own mirror —
+// checks the Central table first, then the branch table, since a vendor can
+// have POs under either pipeline. Deliberately a separate, duplicated
+// function (not a shared import) — same "complete isolation, never share
+// server logic across the two pipelines" convention as the rest of this file.
+async function findDuplicateCentralVendorInvoiceNumber(tx: Executor, vendorId: string, invoiceNumber: string) {
+  const [centralHit] = await tx.select({ poId: centralVendorInvoices.poId, uploadedAt: centralVendorInvoices.uploadedAt })
+    .from(centralVendorInvoices)
+    .where(and(eq(centralVendorInvoices.vendorId, vendorId), eq(centralVendorInvoices.invoiceNumber, invoiceNumber)))
+    .limit(1);
+  if (centralHit) {
+    const [po] = await tx.select({ poNumber: centralPurchaseOrders.poNumber }).from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, centralHit.poId)).limit(1);
+    return { poNumber: po?.poNumber ?? centralHit.poId, recordedAt: centralHit.uploadedAt };
+  }
+  const [branchHit] = await tx.select({ poId: vendorInvoices.poId, uploadedAt: vendorInvoices.uploadedAt })
+    .from(vendorInvoices)
+    .where(and(eq(vendorInvoices.vendorId, vendorId), eq(vendorInvoices.invoiceNumber, invoiceNumber)))
+    .limit(1);
+  if (branchHit) {
+    const [po] = await tx.select({ poNumber: purchaseOrders.poNumber }).from(purchaseOrders).where(eq(purchaseOrders.id, branchHit.poId)).limit(1);
+    return { poNumber: po?.poNumber ?? branchHit.poId, recordedAt: branchHit.uploadedAt };
+  }
+  return null;
+}
+export async function assertCentralVendorInvoiceNumberNotDuplicated(tx: Executor, vendorId: string, invoiceNumber: string) {
+  const dup = await findDuplicateCentralVendorInvoiceNumber(tx, vendorId, invoiceNumber);
+  if (dup) {
+    const date = new Date(dup.recordedAt).toISOString().slice(0, 10);
+    throw new HttpError(409, `Invoice ${invoiceNumber} was already recorded for this vendor against a different PO (${dup.poNumber}) on ${date} — check it is not a duplicate before continuing.`);
+  }
+}
 export async function createCentralVendorInvoice(tx: Executor, actor: Identity, poId: string, input: Record<string, unknown>, document: CreateCentralInvoiceDocument) {
   assertModule(actor, "PURCHASE_ORDER");
   const [po] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, poId)).limit(1);
@@ -477,6 +511,7 @@ export async function createCentralVendorInvoice(tx: Executor, actor: Identity, 
   if (existing) throw new HttpError(409, "An invoice is already recorded for this purchase order");
 
   const parsed = parseInvoiceInput(input);
+  await assertCentralVendorInvoiceNumberNotDuplicated(tx, po.vendorId, parsed.invoiceNumber);
   const poLines = await tx.select({ qty: centralPurchaseOrderLines.qty, rate: centralPurchaseOrderLines.rate }).from(centralPurchaseOrderLines).where(eq(centralPurchaseOrderLines.poId, poId));
   const grnLines = await tx.select({ qtyReceived: centralGrnLines.qtyReceived, qtyFailed: centralGrnLines.qtyFailed, rateOrdered: centralGrnLines.rateOrdered }).from(centralGrnLines).where(eq(centralGrnLines.grnId, grn.id));
   const match = computeThreeWayMatch({ poLines, grnLines, invoiceAmount: parsed.amount, taxAdjustmentInr: parsed.taxAdjustmentInr });

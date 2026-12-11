@@ -589,6 +589,20 @@
       "when": 1796913789282,
       "tag": "0083_central_purchase_cancel_and_claim_resolution",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796967844431,
+      "tag": "0084_right_photon",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1796967933479,
+      "tag": "0085_ancient_ender_wiggin",
+      "breakpoints": true
     }
   ]
 }

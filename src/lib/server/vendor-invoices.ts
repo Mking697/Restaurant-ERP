@@ -1,9 +1,49 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import { grnLines, grns, purchaseOrderLines, purchaseOrders, threeWayMatch, threeWayMatchGrns, vendorInvoices } from "../../db/schema/purchase";
+import { centralPurchaseOrders, centralVendorInvoices } from "../../db/schema/central-purchase";
 import type { Executor } from "./auth";
 import { assertModule, branchScope, HttpError, type Identity } from "./permissions";
 import { computeThreeWayMatch, parseInvoiceInput } from "./purchase";
+
+// Dec 2026 (Owner-requested trust/accountability fix: "same vendor invoice
+// number recorded twice against two DIFFERENT POs goes undetected"). The
+// pre-existing per-PO guard in loadPoAndGrnsForInvoice only ever blocked a
+// SECOND invoice against the SAME po_id — it never looked at whether this
+// vendor's invoiceNumber already exists against a DIFFERENT PO, in either
+// pipeline (a vendor can have POs under the branch Purchase pipeline AND/or
+// the Central Warehouse pipeline, see src/db/schema/central-purchase.ts's
+// own design note). Checks the branch table first, then the Central table,
+// returning the FIRST match found (one real invoice number can only
+// legitimately exist once across both — if somehow both pipelines already
+// had a stray match, reporting either is a correct and honest duplicate
+// signal). Read-only; call BEFORE inserting the new invoice row.
+async function findDuplicateVendorInvoiceNumber(tx: Executor, vendorId: string, invoiceNumber: string) {
+  const [branchHit] = await tx.select({ poId: vendorInvoices.poId, uploadedAt: vendorInvoices.uploadedAt })
+    .from(vendorInvoices)
+    .where(and(eq(vendorInvoices.vendorId, vendorId), eq(vendorInvoices.invoiceNumber, invoiceNumber)))
+    .limit(1);
+  if (branchHit) {
+    const [po] = await tx.select({ poNumber: purchaseOrders.poNumber }).from(purchaseOrders).where(eq(purchaseOrders.id, branchHit.poId)).limit(1);
+    return { poNumber: po?.poNumber ?? branchHit.poId, recordedAt: branchHit.uploadedAt };
+  }
+  const [centralHit] = await tx.select({ poId: centralVendorInvoices.poId, uploadedAt: centralVendorInvoices.uploadedAt })
+    .from(centralVendorInvoices)
+    .where(and(eq(centralVendorInvoices.vendorId, vendorId), eq(centralVendorInvoices.invoiceNumber, invoiceNumber)))
+    .limit(1);
+  if (centralHit) {
+    const [po] = await tx.select({ poNumber: centralPurchaseOrders.poNumber }).from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, centralHit.poId)).limit(1);
+    return { poNumber: po?.poNumber ?? centralHit.poId, recordedAt: centralHit.uploadedAt };
+  }
+  return null;
+}
+export async function assertVendorInvoiceNumberNotDuplicated(tx: Executor, vendorId: string, invoiceNumber: string) {
+  const dup = await findDuplicateVendorInvoiceNumber(tx, vendorId, invoiceNumber);
+  if (dup) {
+    const date = new Date(dup.recordedAt).toISOString().slice(0, 10);
+    throw new HttpError(409, `Invoice ${invoiceNumber} was already recorded for this vendor against a different PO (${dup.poNumber}) on ${date} — check it is not a duplicate before continuing.`);
+  }
+}
 
 // PURCHASE-3: one vendor invoice per PO — still true, UNCHANGED by GAP-005's
 // multi-delivery follow-up. A PO's deliveries can now be split across
@@ -36,6 +76,7 @@ export async function createVendorInvoice(
   assertModule(actor, "PURCHASE_ORDER");
   const { po, poGrns } = await loadPoAndGrnsForInvoice(tx, actor, poId);
   const parsed = parseInvoiceInput(input);
+  await assertVendorInvoiceNumberNotDuplicated(tx, po.vendorId, parsed.invoiceNumber);
 
   const poLines = await tx.select({ qty: purchaseOrderLines.qty, rate: purchaseOrderLines.rate }).from(purchaseOrderLines).where(eq(purchaseOrderLines.poId, poId));
   // Aggregate EVERY contributing GRN's lines — not just one — before

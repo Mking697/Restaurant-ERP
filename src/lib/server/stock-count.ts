@@ -63,6 +63,25 @@ export function parseSubmitCountInput(input: Record<string, unknown>): SubmitCou
   });
 }
 
+// GAP-007 follow-up (Dec 2026). OPTIONAL per-line varianceReason input for
+// approveStockCount, keyed by rawMaterialId (the lines array itself is
+// already keyed that way on the API surface; countId-keyed line ids are an
+// internal detail the approve request doesn't need to know). An absent or
+// empty field for a material is simply no reason recorded — never an error.
+export function parseApproveCountInput(input: Record<string, unknown>): Record<string, string> {
+  allowedFields(input, ["varianceReasons"]);
+  if (input.varianceReasons === undefined) return {};
+  if (!input.varianceReasons || typeof input.varianceReasons !== "object" || Array.isArray(input.varianceReasons)) throw new HttpError(400, "Invalid varianceReasons");
+  const result: Record<string, string> = {};
+  for (const [rawMaterialId, value] of Object.entries(input.varianceReasons as Record<string, unknown>)) {
+    if (value === undefined || value === null || value === "") continue;
+    if (typeof value !== "string" || value.length > 500) throw new HttpError(400, "Invalid varianceReason");
+    const trimmed = value.trim();
+    if (trimmed) result[rawMaterialId] = trimmed;
+  }
+  return result;
+}
+
 export async function submitStockCount(tx: Executor, actor: Identity, countId: string, lines: SubmitCountLineInput[]) {
   const count = await loadCountForUpdate(tx, actor, countId);
   if (count.status !== "DRAFT") throw new HttpError(409, "Only a DRAFT count can be submitted");
@@ -78,7 +97,7 @@ export async function submitStockCount(tx: Executor, actor: Identity, countId: s
   return loadCount(tx, countId);
 }
 
-export async function approveStockCount(tx: Executor, actor: Identity, countId: string) {
+export async function approveStockCount(tx: Executor, actor: Identity, countId: string, varianceReasons: Record<string, string> = {}) {
   assertCountReviewer(actor);
   const count = await loadCountForUpdate(tx, actor, countId);
   if (count.status !== "SUBMITTED") throw new HttpError(409, "Only a SUBMITTED count can be approved");
@@ -96,6 +115,20 @@ export async function approveStockCount(tx: Executor, actor: Identity, countId: 
     // in gaps.md: cutoff 5, physical 0, a +3 receipt lands before approval
     // -> the approved -5 delta leaves the current balance at 3, not 0.
     const delta = quantity(line.physicalQty, true) - quantity(line.expectedQty, true);
+    // Dec 2026 (GAP-007 follow-up). OPTIONAL varianceReason, keyed by
+    // rawMaterialId from the caller's input (see parseApproveCountInput).
+    // Deliberately always-optional, never conditionally required by a
+    // tolerance threshold: the one tolerance-like setting that exists in
+    // this codebase (business-policy's costYieldTolerancePercent) is
+    // explicitly unwired/"Coming soon" and not a live control (see
+    // src/app/admin/settings/business-policy/page-content.tsx), and this
+    // project's own convention is to never silently assume/default a policy
+    // number the Owner hasn't deliberately set. Inventing a new undocumented
+    // magic-number threshold here to force the field would violate that
+    // convention. If the Owner later turns on a real variance-tolerance
+    // policy, gate the requirement on it then.
+    const varianceReason = varianceReasons[line.rawMaterialId]?.trim() || null;
+    if (varianceReason !== null) await tx.update(stockCountLines).set({ varianceReason }).where(eq(stockCountLines.id, line.id));
     if (delta === 0n) continue;
 
     const rows = await tx.select().from(inventoryStock).where(and(eq(inventoryStock.branchId, branchId), eq(inventoryStock.rawMaterialId, line.rawMaterialId))).limit(2).for("update");
@@ -119,7 +152,7 @@ export async function approveStockCount(tx: Executor, actor: Identity, countId: 
     if (delta < 0n) await allocateConsume(tx, branchId, line.rawMaterialId, decimal(-delta), { allowExpired: true, ...source });
     else await creditBatch(tx, branchId, line.rawMaterialId, decimal(delta), null, "", source);
 
-    await postStockMovement(tx, { branchId, rawMaterialId: line.rawMaterialId, qtyDelta: delta, movementType: "PHYSICAL_COUNT_ADJUST", sourceType: "STOCK_COUNT", sourceId: line.id, actorId: actor.id });
+    await postStockMovement(tx, { branchId, rawMaterialId: line.rawMaterialId, qtyDelta: delta, movementType: "PHYSICAL_COUNT_ADJUST", sourceType: "STOCK_COUNT", sourceId: line.id, actorId: actor.id, reason: varianceReason });
   }
 
   await tx.update(stockCounts).set({ status: "APPROVED", approvedById: actor.id, approvedAt: new Date() }).where(eq(stockCounts.id, countId));
@@ -146,7 +179,7 @@ async function loadCountForUpdate(tx: Executor, actor: Identity, countId: string
 export async function loadCount(tx: Executor, countId: string) {
   const [count] = await tx.select().from(stockCounts).where(eq(stockCounts.id, countId));
   const lines = await tx
-    .select({ id: stockCountLines.id, rawMaterialId: stockCountLines.rawMaterialId, name: rawMaterials.name, unit: rawMaterials.unit, expectedQty: stockCountLines.expectedQty, physicalQty: stockCountLines.physicalQty })
+    .select({ id: stockCountLines.id, rawMaterialId: stockCountLines.rawMaterialId, name: rawMaterials.name, unit: rawMaterials.unit, expectedQty: stockCountLines.expectedQty, physicalQty: stockCountLines.physicalQty, varianceReason: stockCountLines.varianceReason })
     .from(stockCountLines)
     .innerJoin(rawMaterials, eq(rawMaterials.id, stockCountLines.rawMaterialId))
     .where(eq(stockCountLines.countId, countId))

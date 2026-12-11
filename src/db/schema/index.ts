@@ -37,3 +37,4 @@ export * from "./central-purchase";
 export * from "./base-kitchen";
 export * from "./prepared-batches";
 export * from "./factory-reset";
+export * from "./admin-audit-log";

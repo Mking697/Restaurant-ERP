@@ -28,13 +28,14 @@ export function canOpenPath(user: Identity, path: string) {
  if (path === "/admin/settings/whatsapp") return user.role === "SUPER_ADMIN";
  if (path === "/admin/settings/business-policy") return user.role === "SUPER_ADMIN";
  if (path === "/admin/settings/factory-reset") return user.role === "SUPER_ADMIN";
+ if (path === "/admin/audit-log") return user.role === "SUPER_ADMIN";
  const rule = RULES.find(([prefix]) => path === prefix || path.startsWith(prefix + "/"));
  return !!rule && (user.role === "SUPER_ADMIN" || rule[1].some(key => user.moduleAccess.includes(key)));
 }
 // No mock business records are exposed as if persisted and branch-isolated.
 // Enable each remaining route only after its DB-backed acceptance is complete.
 export function isPersistedPath(path: string) {
- const persisted = ["/", "/guide", "/dashboard", "/reports", "/ho-stock-review", "/performance", "/tasks", "/purchase", "/vendor-master", "/purchasing", "/accounts", "/workforce", "/admin/users", "/admin/branches", "/inventory", "/menu", "/pos", "/customers", "/kitchen", "/waiter", "/app-downloads", "/warehouse", "/item-master", "/admin/settings/whatsapp", "/admin/settings/restaurant", "/admin/settings/shifts", "/admin/settings/business-policy", "/admin/settings/factory-reset", "/cash-drop"];
+ const persisted = ["/", "/guide", "/dashboard", "/reports", "/ho-stock-review", "/performance", "/tasks", "/purchase", "/vendor-master", "/purchasing", "/accounts", "/workforce", "/admin/users", "/admin/branches", "/inventory", "/menu", "/pos", "/customers", "/kitchen", "/waiter", "/app-downloads", "/warehouse", "/item-master", "/admin/settings/whatsapp", "/admin/settings/restaurant", "/admin/settings/shifts", "/admin/settings/business-policy", "/admin/settings/factory-reset", "/admin/audit-log", "/cash-drop"];
  // Report details share the real-data implementation; do not classify other
  // arbitrary nested routes as persisted. Purchase labels its remaining
  // quality-result/return/refund limitations beside those specific actions.

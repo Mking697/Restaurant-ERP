@@ -1,4 +1,5 @@
 import { boolean, index, numeric, pgEnum, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { rawMaterials } from "./menu";
 import { branches } from "./platform";
 import { users } from "./auth";
@@ -80,6 +81,22 @@ export const vendorReviewEvents = pgTable(
   (table) => [index("vendor_review_events_vendor_idx").on(table.vendorId)]
 );
 
+// Dec 2026 (Owner-requested trust/accountability fix: "updating a vendor
+// rate silently overwrites the old value — nobody can see the rate trend or
+// notice a vendor quietly raising prices"). Append-only history: setting a
+// NEW rate for an existing (vendorId, rawMaterialId) pair NEVER updates the
+// old row — it supersedes it (isActive -> false) and inserts a brand-new
+// row as the current one. isActive keeps its original pre-existing meaning
+// ("the one row every read call site resolves to" — see cogs.ts,
+// inventory-adjustments.ts, purchase.ts, central-purchase/vendor-rates
+// route, bom-recipes/explode) — only the WRITE path changed, from
+// update-in-place to insert+supersede. The old plain unique index on
+// (vendorId, rawMaterialId) would have made this impossible (it forbade a
+// second row for the same pair outright); it is now a PARTIAL unique index
+// restricted to isActive = true, so at most one CURRENT row exists per
+// pair, while any number of superseded (isActive = false) history rows can
+// coexist. See src/lib/server/vendor-rates.ts for the write/read path and
+// GET /api/vendors/[id]/rate-history for the read-only history view.
 export const vendorRates = pgTable(
   "vendor_rates",
   {
@@ -95,5 +112,5 @@ export const vendorRates = pgTable(
     lockedAt: timestamp("locked_at", { withTimezone: true }).notNull().defaultNow(),
     isActive: boolean("is_active").notNull().default(true),
   },
-  (table) => [uniqueIndex("vendor_rates_vendor_raw_unique").on(table.vendorId, table.rawMaterialId)]
+  (table) => [uniqueIndex("vendor_rates_vendor_raw_active_unique").on(table.vendorId, table.rawMaterialId).where(sql`${table.isActive} = true`)]
 );

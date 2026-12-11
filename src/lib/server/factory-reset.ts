@@ -6,6 +6,7 @@ import { desc, sql } from "drizzle-orm";
 import { systemResets } from "@/db/schema/factory-reset";
 import type { Executor } from "./auth";
 import { assertOwner, HttpError, type Identity } from "./permissions";
+import { recordAdminAudit } from "./admin-audit-log";
 
 // Owner-only "Factory Reset / Fresh Start" (Dec 2026 Owner request): wipe
 // every real transaction/catalog table in one irreversible action while
@@ -29,6 +30,11 @@ export const KEEP_TABLES = [
   "branch_shifts",
   "settings",
   "system_resets",
+  // Admin audit trail (Dec 2026, admin-audit-log.ts) — same reasoning as
+  // system_resets just above: a reset must never erase the record of
+  // admin configuration changes (including the record of resets
+  // themselves), or there would be no way to know what happened before.
+  "admin_audit_log",
 ] as const;
 
 export const CONFIRMATION_PHRASE = "RESET EVERYTHING";
@@ -202,6 +208,7 @@ export async function performFactoryReset(
       backupFilePath,
     })
     .returning();
+  await recordAdminAudit(tx, { actorId: actor.id, actorName: actor.name, action: "factory_reset.full", entityType: "system_reset", entityId: row.id, branchId: null, before: null, after: { scope: "FULL", tablesReset: tables.length, tableNames: tables, reason } });
   return { resetId: row.id, tablesReset: tables.length, backupFilePath };
 }
 
@@ -261,6 +268,7 @@ export async function performSelectiveReset(
       backupFilePath,
     })
     .returning();
+  await recordAdminAudit(tx, { actorId: actor.id, actorName: actor.name, action: "factory_reset.selective", entityType: "system_reset", entityId: row.id, branchId: null, before: null, after: { scope: "SELECTIVE", tablesReset: closure.length, tableNames: closure, reason } });
   return { resetId: row.id, tablesReset: closure.length, tableNames: closure, backupFilePath };
 }
 

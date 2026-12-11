@@ -2,6 +2,7 @@ import { requireIdentity, mutate } from "@/lib/server/auth";
 import { assertOwner, HttpError } from "@/lib/server/permissions";
 import { api, body, json } from "@/lib/server/http";
 import { readBusinessPolicy, saveBusinessPolicy, type BusinessPolicyInput } from "@/lib/server/business-policy";
+import { actorSnapshot, recordAdminAudit } from "@/lib/server/admin-audit-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,12 +23,15 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  return api(() => mutate(request, async (_tx, actor) => {
+  return api(() => mutate(request, async (tx, actor) => {
     assertOwner(actor);
     const raw = await body(request);
     const unknown = Object.keys(raw).find((k) => !FIELDS.includes(k));
     if (unknown) throw new HttpError(400, `Unexpected field: ${unknown}`);
     const input = raw as BusinessPolicyInput;
-    return json(await saveBusinessPolicy(input));
+    const before = await readBusinessPolicy();
+    const after = await saveBusinessPolicy(input);
+    await recordAdminAudit(tx, { ...actorSnapshot(actor), action: "settings.business_policy_updated", entityType: "settings", entityId: "business-policy", branchId: null, before, after });
+    return json(after);
   }));
 }

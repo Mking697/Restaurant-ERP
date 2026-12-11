@@ -20,6 +20,13 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/toast";
 
 const DENOMS = [10000, 5000, 2000, 1000, 500] as const;
+const COIN_DENOMS = [200, 100, 50] as const;
+const ALL_DENOMS = [...DENOMS, ...COIN_DENOMS] as const;
+function emptyCounts(): Record<number, number> {
+  const base: Record<number, number> = {};
+  for (const d of ALL_DENOMS) base[d] = 0;
+  return base;
+}
 
 interface EndShiftResult { handover: { id: string; cashAmount: string; cardAmount: string; upiAmount: string; otherAmount: string }; toRun: { label: string }; cashExpected: string; shortageExcessInr: string }
 interface DispatchResult { dispatch: { id: string; countedCashInr: string; retainedFloatInr: string; dispatchedAmountInr: string }; cashExpected: string; shortageExcessInr: string }
@@ -37,8 +44,7 @@ function ScopedCashDrop() {
   const branchId = actor.role === "SUPER_ADMIN" ? (selected !== "all" ? selected : "") : actor.branchId ?? "";
   const shiftStatus = useShiftStatus(branchId, allowed);
 
-  const [counts, setCounts] = React.useState<Record<number, number>>({ 10000: 0, 5000: 0, 2000: 0, 1000: 0, 500: 0 });
-  const [coins, setCoins] = React.useState(0);
+  const [counts, setCounts] = React.useState<Record<number, number>>(emptyCounts());
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [submitted, setSubmitted] = React.useState<EndShiftResult | null>(null);
@@ -59,11 +65,11 @@ function ScopedCashDrop() {
   React.useEffect(() => {
     if (shiftStatus.run && countRun.current !== shiftStatus.run.id) {
       countRun.current = shiftStatus.run.id;
-      setCounts({ 10000: 0, 5000: 0, 2000: 0, 1000: 0, 500: 0 }); setCoins(0);
+      setCounts(emptyCounts());
     }
   }, [shiftStatus.run]);
   const canWrite = allowed && !!branchId && !busy && !shiftStatus.loading && !shiftStatus.error && !shiftStatus.pendingHandover && writeGuard.ready && !writeGuard.blocked;
-  const countedCashInr = DENOMS.reduce((sum, d) => sum + d * (counts[d] || 0), 0) + coins;
+  const countedCashInr = ALL_DENOMS.reduce((sum, d) => sum + d * (counts[d] || 0), 0);
 
   async function startShift() {
     const payload: { branchId: string; openingFloatInr?: string; openingFloatReference?: string } = { branchId };
@@ -84,11 +90,11 @@ function ScopedCashDrop() {
 
   async function endShift() {
     if (!canWrite || !shiftStatus.run || countRun.current !== shiftStatus.run.id) return;
-    if (!DENOMS.every((d) => Number.isSafeInteger(counts[d]) && counts[d] >= 0) || !Number.isFinite(coins) || coins < 0) { setError("Enter whole non-negative note counts and a valid coin amount."); return; }
+    if (!ALL_DENOMS.every((d) => Number.isSafeInteger(counts[d]) && counts[d] >= 0)) { setError("Enter whole non-negative note and coin counts."); return; }
     const ok = await confirm({ title: "End shift & handover?", description: "This commits the counted cash as final and hands the shortage/excess over to the next shift. This cannot be undone.", confirmLabel: "End shift", destructive: true });
     if (!ok) return;
     const url = `/api/shift-runs/${encodeURIComponent(shiftStatus.run.id)}/end`;
-    const payload = { branchId, note10000Count: counts[10000], note5000Count: counts[5000], note2000Count: counts[2000], note1000Count: counts[1000], note500Count: counts[500], coinsInr: coins };
+    const payload = { branchId, note10000Count: counts[10000], note5000Count: counts[5000], note2000Count: counts[2000], note1000Count: counts[1000], note500Count: counts[500], coinsInr: COIN_DENOMS.reduce((sum, d) => sum + d * (counts[d] || 0), 0) };
     if (!writeGuard.begin(url, payload)) return;
     setBusy(true); setError(""); setSubmitted(null);
     try {
@@ -97,7 +103,7 @@ function ScopedCashDrop() {
       if (!data.handover?.id || !data.toRun?.label || typeof data.cashExpected !== "string" || typeof data.shortageExcessInr !== "string") throw new Error("Could not confirm shift closure. Verify saved records before continuing.");
       setSubmitted(data);
       writeGuard.finish();
-      setCounts({ 10000: 0, 5000: 0, 2000: 0, 1000: 0, 500: 0 }); setCoins(0);
+      setCounts(emptyCounts());
       setSummaryToken(v => v + 1);
       await shiftStatus.reload();
       notify("Shift ended and handed over.");
@@ -114,11 +120,11 @@ function ScopedCashDrop() {
   // Head Office instead of to another shift here. Never opens a next run.
   async function dispatchToHo() {
     if (!canWrite || !shiftStatus.run || countRun.current !== shiftStatus.run.id) return;
-    if (!DENOMS.every((d) => Number.isSafeInteger(counts[d]) && counts[d] >= 0) || !Number.isFinite(coins) || coins < 0) { setError("Enter whole non-negative note counts and a valid coin amount."); return; }
+    if (!ALL_DENOMS.every((d) => Number.isSafeInteger(counts[d]) && counts[d] >= 0)) { setError("Enter whole non-negative note and coin counts."); return; }
     const ok = await confirm({ title: "Dispatch to Head Office?", description: "This ends the shift and sends the counted cash to Head Office. No new shift will open. This cannot be undone.", confirmLabel: "Dispatch", destructive: true });
     if (!ok) return;
     const url = `/api/shift-runs/${encodeURIComponent(shiftStatus.run.id)}/dispatch-ho`;
-    const payload = { branchId, note10000Count: counts[10000], note5000Count: counts[5000], note2000Count: counts[2000], note1000Count: counts[1000], note500Count: counts[500], coinsInr: coins, retainedFloatInr: retainedFloat.trim() || undefined };
+    const payload = { branchId, note10000Count: counts[10000], note5000Count: counts[5000], note2000Count: counts[2000], note1000Count: counts[1000], note500Count: counts[500], coinsInr: COIN_DENOMS.reduce((sum, d) => sum + d * (counts[d] || 0), 0), retainedFloatInr: retainedFloat.trim() || undefined };
     if (!writeGuard.begin(url, payload)) return;
     setBusy(true); setError(""); setDispatched(null);
     try {
@@ -126,7 +132,7 @@ function ScopedCashDrop() {
       if (!data.dispatch?.id || typeof data.cashExpected !== "string" || typeof data.shortageExcessInr !== "string") throw new Error("Could not confirm Head Office dispatch. Verify saved records before continuing.");
       setDispatched(data);
       writeGuard.finish();
-      setCounts({ 10000: 0, 5000: 0, 2000: 0, 1000: 0, 500: 0 }); setCoins(0); setRetainedFloat("");
+      setCounts(emptyCounts()); setRetainedFloat("");
       setSummaryToken(v => v + 1);
       await shiftStatus.reload();
       notify("Shift ended and cash dispatched to Head Office.");
@@ -240,10 +246,19 @@ function ScopedCashDrop() {
                       <Input id={`note-${d}`} type="number" min={0} step={1} value={counts[d]} onChange={(e) => setCounts((c) => ({ ...c, [d]: Math.max(0, Number(e.target.value) || 0) }))} inputMode="decimal" disabled={!canWrite} className="w-28 min-w-0 text-right text-base sm:text-sm" />
                     </div>
                   ))}
-                  <div className="flex items-center justify-between gap-3 border-t border-border/70 pt-3">
-                    <label htmlFor="coins-inr" className="flex items-center gap-2 text-sm font-medium"><Coins className="size-4 text-muted-foreground" aria-hidden="true" />{uiText("Coins (TSh)")}</label>
-                    <Input id="coins-inr" type="number" min={0} step="0.01" value={coins} onChange={(e) => setCoins(Math.max(0, Number(e.target.value) || 0))} inputMode="decimal" disabled={!canWrite} className="w-28 min-w-0 text-right text-base sm:text-sm" />
+                  <div className="flex items-center gap-2 border-t border-border/70 pt-3 text-xs font-medium text-muted-foreground">
+                    <Coins className="size-4" aria-hidden="true" />
+                    {uiText("Coins")}
                   </div>
+                  {COIN_DENOMS.map((d) => (
+                    <div key={d} className="flex items-center justify-between gap-3 rounded-md px-1 py-0.5 transition-colors hover:bg-muted/40">
+                      <label htmlFor={`note-${d}`} className="flex items-center gap-2 text-sm font-medium">
+                        <Badge variant="outline" className="font-mono tabular-nums">TSh {d}</Badge>
+                        {uiText(" coins")}
+                      </label>
+                      <Input id={`note-${d}`} type="number" min={0} step={1} value={counts[d]} onChange={(e) => setCounts((c) => ({ ...c, [d]: Math.max(0, Number(e.target.value) || 0) }))} inputMode="decimal" disabled={!canWrite} className="w-28 min-w-0 text-right text-base sm:text-sm" />
+                    </div>
+                  ))}
                   <div className="flex items-center justify-between rounded-lg border border-primary/25 bg-gradient-to-r from-primary/10 via-primary/5 to-transparent p-3.5">
                     <span className="flex items-center gap-2 text-sm font-medium"><Wallet className="size-4 text-primary" aria-hidden="true" />{uiText("Counted total")}</span>
                     <span className="font-mono text-lg font-bold text-primary">{formatInr(countedCashInr)}</span>

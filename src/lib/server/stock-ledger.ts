@@ -23,6 +23,9 @@ export type StockMovementInput = {
   sourceEventId?: string;
   sourceId: string;
   actorId: string;
+  // Optional free-text context, e.g. GAP-007 follow-up's per-line
+  // varianceReason on a PHYSICAL_COUNT_ADJUST approval. Never required.
+  reason?: string | null;
 } & ({ rawMaterialId: string; menuItemId?: undefined } | { menuItemId: string; rawMaterialId?: undefined });
 
 function signedDecimal(millis: bigint): string {
@@ -52,6 +55,7 @@ export async function postStockMovement(tx: Executor, input: StockMovementInput)
       sourceType: input.sourceType,
       sourceId: input.sourceId,
       actorId: input.actorId,
+      reason: input.reason?.trim() ? input.reason.trim() : null,
     })
     .onConflictDoNothing({ target: stockMovements.idempotencyKey });
 }

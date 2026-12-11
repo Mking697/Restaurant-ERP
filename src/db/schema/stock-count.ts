@@ -71,6 +71,16 @@ export const stockCountLines = pgTable(
     expectedQty: numeric("expected_qty", { precision: 12, scale: 3 }).notNull(),
     // Null until the counter submits; the real counted quantity.
     physicalQty: numeric("physical_qty", { precision: 12, scale: 3 }),
+    // Dec 2026 (GAP-007 follow-up). OPTIONAL free-text reason (wastage/theft/
+    // miscount/etc.) captured at APPROVAL time, one per line since variance
+    // and its root cause are both a per-line fact (two lines on the same
+    // count can have different causes) — never required, unlike
+    // rejectStockCount's reviewNote, because the common case is a zero/
+    // trivial variance where forcing a reason would just add friction with
+    // no real accountability value. Copied verbatim onto the resulting
+    // stock_movements row's own `reason` column at approval time so it
+    // surfaces in stock-movement history/reports without a new screen.
+    varianceReason: text("variance_reason"),
   },
   (table) => [
     uniqueIndex("stock_count_lines_count_material_unique").on(table.countId, table.rawMaterialId),

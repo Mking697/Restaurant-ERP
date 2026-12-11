@@ -5,6 +5,7 @@ import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json } from "@/lib/server/http";
 import { assertUserAdmin, branchScope, HttpError, safeUser } from "@/lib/server/permissions";
 import { userInput } from "@/lib/server/users";
+import { actorSnapshot, recordAdminAudit } from "@/lib/server/admin-audit-log";
 type Context = { params: Promise<{ id: string }> };
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,6 +23,11 @@ export async function PATCH(request: Request, context: Context) { return api(asy
     const input = await userInput(tx, actor, await body(request), existing);
     const [row] = await tx.update(users).set({ ...input, tokenVersion: sql`${users.tokenVersion} + 1` }).where(eq(users.id, id)).returning();
     await tx.delete(sessions).where(eq(sessions.userId, id));
+    // Never log passwordHash — only the fields relevant to an admin
+    // change of role/module grants/status/branch, same spirit as
+    // factory-reset's own kept-fields-only audit snapshot.
+    const snapshot = (u: typeof existing) => ({ name: u.name, email: u.email, role: u.role, status: u.status, branchId: u.branchId, moduleAccess: u.moduleAccess, reportingManagerId: u.reportingManagerId });
+    await recordAdminAudit(tx, { ...actorSnapshot(actor), action: "user.updated", entityType: "user", entityId: id, branchId: row.branchId, before: snapshot(existing), after: snapshot(row) });
     return safeUser(row);
   });
   return json({ user });

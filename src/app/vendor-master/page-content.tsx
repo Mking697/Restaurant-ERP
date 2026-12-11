@@ -15,12 +15,14 @@ import { TableSkeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/toast";
-import { Users } from "lucide-react";
+import { Users, History } from "lucide-react";
 
 interface Vendor {
   id: string; name: string; phoneE164: string; status: "DRAFT" | "APPROVED" | "SUSPENDED"; scope: "CENTRAL" | "STORE";
   email?: string; tin?: string; contactPerson?: string; address?: string; vrn?: string; currency?: "TZS" | "USD" | "EUR"; paymentTerms?: string; bankDetails?: string;
 }
+interface RawMaterialOption { id: string; name: string; unit: string }
+interface VendorRateHistoryRow { id: string; rate: string; isActive: boolean; lockedAt: string; lockedByUserId: string }
 const BLANK_EDIT = { name: "", phoneE164: "", email: "", tin: "", contactPerson: "", address: "", vrn: "" as string, currency: "TZS" as "TZS" | "USD" | "EUR", paymentTerms: "", bankDetails: "" };
 
 // Dec 2026 (Owner-requested): a standalone Vendor Master page reachable
@@ -49,6 +51,37 @@ export default function PageContent() {
 
   const [editId, setEditId] = React.useState("");
   const [editForm, setEditForm] = React.useState(BLANK_EDIT);
+
+  // Dec 2026 (Owner-requested trust/accountability fix): per-vendor
+  // read-only Rate History — see src/lib/server/vendor-rates.ts.
+  const [rateHistoryVendor, setRateHistoryVendor] = React.useState<Vendor | null>(null);
+  const [materials, setMaterials] = React.useState<RawMaterialOption[]>([]);
+  const [rateHistoryMaterialId, setRateHistoryMaterialId] = React.useState("");
+  const [rateHistory, setRateHistory] = React.useState<VendorRateHistoryRow[]>([]);
+  const [rateHistoryLoading, setRateHistoryLoading] = React.useState(false);
+  const [rateHistoryError, setRateHistoryError] = React.useState("");
+
+  React.useEffect(() => {
+    if (!rateHistoryVendor || materials.length) return;
+    requestJson<{ rawMaterials: RawMaterialOption[] }>("/api/raw-materials").then((data) => setMaterials(data.rawMaterials)).catch(() => { /* best-effort */ });
+  }, [rateHistoryVendor, materials.length]);
+
+  const loadRateHistory = React.useCallback(async (vendorId: string, rawMaterialId: string) => {
+    if (!rawMaterialId) { setRateHistory([]); return; }
+    setRateHistoryLoading(true); setRateHistoryError("");
+    try {
+      const data = await requestJson<{ history: VendorRateHistoryRow[] }>(`/api/vendors/${vendorId}/rate-history?rawMaterialId=${encodeURIComponent(rawMaterialId)}`);
+      setRateHistory(data.history);
+    } catch (err) { setRateHistoryError(err instanceof Error ? err.message : "Failed to load rate history"); setRateHistory([]); }
+    finally { setRateHistoryLoading(false); }
+  }, []);
+
+  function openRateHistory(v: Vendor) {
+    setRateHistoryVendor(v);
+    setRateHistoryMaterialId("");
+    setRateHistory([]);
+    setRateHistoryError("");
+  }
 
   const load = React.useCallback(async () => {
     setLoading(true); setError("");
@@ -131,6 +164,7 @@ export default function PageContent() {
             <TableCell className="flex flex-wrap gap-1">
               {v.status === "DRAFT" && isOwner && <Button size="sm" disabled={busy} onClick={() => approveVendor(v.id)}>{uiText("Approve")}</Button>}
               <Button size="sm" variant="outline" disabled={busy} onClick={() => openEdit(v)}>{uiText("Edit")}</Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => openRateHistory(v)}><History className="h-3.5 w-3.5" />{uiText("Rate history")}</Button>
               {isOwner && <Button size="sm" variant="outline" disabled={busy} onClick={() => deleteVendor(v)}>{uiText("Delete")}</Button>}
             </TableCell>
           </TableRow>)}
@@ -151,6 +185,35 @@ export default function PageContent() {
         <VendorFields form={editForm} setForm={setEditForm} uiText={uiText} />
         <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setEditId("")}>{uiText("Cancel")}</Button><Button type="submit" disabled={busy}>{busy ? uiText("Saving…") : uiText("Save")}</Button></DialogFooter>
       </form>
+    </DialogContent></Dialog>
+
+    <Dialog open={!!rateHistoryVendor} onOpenChange={(v) => { if (!v) setRateHistoryVendor(null); }}><DialogContent><DialogHeader><DialogTitle>{uiText(`Rate history — ${rateHistoryVendor?.name ?? ""}`)}</DialogTitle><DialogDescription>{uiText("Append-only: every rate ever locked for a material from this vendor. The current rate is the latest, active row; earlier rows are kept for the trend, never overwritten.", "Append-only: is vendor se jo bhi rate kabhi lock hua, sab yahan hai. Current rate hamesha sabse naya/active row hai; purane rows kabhi overwrite nahi hote.")}</DialogDescription></DialogHeader>
+      <div className="space-y-3">
+        <label className="block space-y-1 text-xs font-medium">
+          <span>{uiText("Raw material")}</span>
+          <Select value={rateHistoryMaterialId} onChange={(e) => { setRateHistoryMaterialId(e.target.value); if (rateHistoryVendor) loadRateHistory(rateHistoryVendor.id, e.target.value); }}>
+            <option value="">{uiText("Select a material…")}</option>
+            {materials.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}
+          </Select>
+        </label>
+        {rateHistoryError && <p className="text-sm text-destructive">{rateHistoryError}</p>}
+        {rateHistoryLoading && <p className="text-xs text-muted-foreground">{uiText("Loading…")}</p>}
+        {!rateHistoryLoading && rateHistoryMaterialId && !rateHistory.length && !rateHistoryError && <p className="text-xs text-muted-foreground">{uiText("No rate has ever been locked for this vendor/material yet.", "Is vendor/material ke liye abhi tak koi rate lock nahi hua.")}</p>}
+        {!!rateHistory.length && <Table><TableHeader><TableRow>
+          <TableHead>{uiText("Rate")}</TableHead><TableHead>{uiText("Locked at")}</TableHead><TableHead>{uiText("Current")}</TableHead>
+        </TableRow></TableHeader><TableBody>
+          {rateHistory.map((row, i) => {
+            const prev = rateHistory[i - 1];
+            const increased = i > 0 && Number(row.rate) > Number(prev.rate);
+            return <TableRow key={row.id}>
+              <TableCell className={increased ? "font-medium text-amber-600" : undefined}>{row.rate}{increased && <span className="ml-1 text-xs">{uiText("▲ increased")}</span>}</TableCell>
+              <TableCell>{new Date(row.lockedAt).toLocaleString()}</TableCell>
+              <TableCell>{row.isActive ? <Badge variant="success">{uiText("Current")}</Badge> : ""}</TableCell>
+            </TableRow>;
+          })}
+        </TableBody></Table>}
+      </div>
+      <DialogFooter><Button type="button" variant="outline" onClick={() => setRateHistoryVendor(null)}>{uiText("Close")}</Button></DialogFooter>
     </DialogContent></Dialog>
   </div></AppShell>;
 }

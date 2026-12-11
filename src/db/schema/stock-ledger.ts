@@ -68,6 +68,14 @@ export const stockMovements = pgTable(
       .notNull()
       .references(() => users.id),
     effectiveAt: timestamp("effective_at", { withTimezone: true }).notNull().defaultNow(),
+    // Dec 2026 (GAP-007 follow-up). Optional free-text reason, wired so far
+    // only from a PHYSICAL_COUNT_ADJUST approval's per-line varianceReason
+    // (stock_count_lines.variance_reason) — see src/lib/server/stock-count.ts.
+    // Null for every other movement type and for a count line approved with
+    // no reason given (it is never required). Kept here, not a separate
+    // table, so variance context surfaces directly in stock-movement history
+    // without a new report screen.
+    reason: text("reason"),
   },
   (table) => [
     uniqueIndex("stock_movements_idempotency_unique").on(table.idempotencyKey),
