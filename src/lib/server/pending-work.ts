@@ -1,8 +1,8 @@
-import { and, eq, inArray, ne, notExists, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, ne, notExists, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/db/client";
 import { taskInstances } from "@/db/schema/tasks";
-import { shiftHandovers, hoCashDispatches } from "@/db/schema/shifts";
+import { shiftHandovers, hoCashDispatches, shiftRuns } from "@/db/schema/shifts";
 import { workforceLeaves } from "@/db/schema/workforce";
 import { indents, grns, threeWayMatch } from "@/db/schema/purchase";
 import { centralPurchaseRequests, centralGrns, centralThreeWayMatch } from "@/db/schema/central-purchase";
@@ -11,6 +11,9 @@ import { inventoryStock } from "@/db/schema/inventory";
 import { warehouseStock } from "@/db/schema/warehouse-stock";
 import { stockCounts } from "@/db/schema/stock-count";
 import { hoStockReviewSubjects, hoStockReviewEvents } from "@/db/schema/stock-review";
+import { branches } from "@/db/schema/platform";
+import { posOrders, cashDrops } from "@/db/schema/pos";
+import { businessDayRange, businessDayKey, businessTimeHHMM } from "./business-calendar";
 import { hasModule, type Identity } from "./permissions";
 
 // ---------------------------------------------------------------------------
@@ -167,4 +170,82 @@ export async function getPendingWorkForActor(actor: Identity): Promise<PendingWo
   }
 
   return items;
+}
+
+// ---------------------------------------------------------------------------
+// "Today needs attention" — Dashboard alerts, same federated-read pattern
+// as getPendingWorkForActor above (no new central table, every signal
+// comes straight from each module's own existing rows). Two real checks:
+//   1. A branch with ZERO posOrders so far in today's business day, once
+//      the configured opening-time cutoff has passed (before the cutoff,
+//      "no sales yet" is simply normal and not an alert).
+//   2. A branch whose most recent shift close (shiftRuns.endedAt) and most
+//      recent cash-drop entry are BOTH older than the stale-close window —
+//      a silent sign the branch stopped actually closing shifts day to
+//      day, not just a quiet trading day.
+// Scoped identically to the rest of this file: Owner sees every branch,
+// anyone else sees only their own branchId.
+// ---------------------------------------------------------------------------
+
+export interface TodayAttentionAlert {
+  type: "no_sales_today" | "stale_shift_close";
+  branchId: string;
+  branchName: string;
+  detail: string;
+}
+
+// Reasonable default opening-time cutoff, Tanzania EAT wall-clock — every
+// branch in this chain is open well before 11:00, so zero sales by then is
+// a real signal, not an early-morning false positive.
+const ATTENTION_OPENING_CUTOFF_HHMM = "11:00";
+// A branch that has gone this many days without a shift close AND without
+// a cash drop is flagged — two consecutive missed closes, not one.
+const STALE_SHIFT_CLOSE_DAYS = 2;
+
+export async function getTodayAttentionAlerts(actor: Identity): Promise<TodayAttentionAlert[]> {
+  const alerts: TodayAttentionAlert[] = [];
+  const isOwner = actor.role === "SUPER_ADMIN";
+  if (!isOwner && !actor.branchId) return alerts;
+
+  const scope = isOwner ? undefined : eq(branches.id, actor.branchId ?? "__none__");
+  const scopedBranches = await db.select({ id: branches.id, name: branches.name }).from(branches).where(scope ?? sql`true`);
+  if (!scopedBranches.length) return alerts;
+
+  // 1. Zero posOrders today, past the opening cutoff.
+  const nowHHMM = businessTimeHHMM();
+  if (nowHHMM >= ATTENTION_OPENING_CUTOFF_HHMM) {
+    const { start, end } = businessDayRange();
+    const salesRows = await db
+      .select({ branchId: posOrders.branchId, count: sql<number>`count(*)::int` })
+      .from(posOrders)
+      .where(and(gte(posOrders.createdAt, start), lt(posOrders.createdAt, end)))
+      .groupBy(posOrders.branchId);
+    const salesByBranch = new Map(salesRows.map((r) => [r.branchId, r.count]));
+    for (const b of scopedBranches) {
+      if (!(salesByBranch.get(b.id) ?? 0)) {
+        alerts.push({ type: "no_sales_today", branchId: b.id, branchName: b.name, detail: `No sales recorded today yet (as of ${nowHHMM} EAT)` });
+      }
+    }
+  }
+
+  // 2. Last shift close / cash drop older than the stale-close window.
+  const staleCutoff = new Date(Date.now() - STALE_SHIFT_CLOSE_DAYS * 24 * 60 * 60 * 1000);
+  const lastShiftRows = await db.select({ branchId: shiftRuns.branchId, lastEndedAt: sql<string | null>`max(${shiftRuns.endedAt})` }).from(shiftRuns).groupBy(shiftRuns.branchId);
+  const lastCashDropRows = await db.select({ branchId: cashDrops.branchId, lastCreatedAt: sql<string | null>`max(${cashDrops.createdAt})` }).from(cashDrops).groupBy(cashDrops.branchId);
+  const lastShiftByBranch = new Map(lastShiftRows.map((r) => [r.branchId, r.lastEndedAt ? new Date(r.lastEndedAt) : null]));
+  const lastCashDropByBranch = new Map(lastCashDropRows.map((r) => [r.branchId, r.lastCreatedAt ? new Date(r.lastCreatedAt) : null]));
+  for (const b of scopedBranches) {
+    const candidates = [lastShiftByBranch.get(b.id) ?? null, lastCashDropByBranch.get(b.id) ?? null].filter((d): d is Date => d !== null);
+    const latest = candidates.length ? candidates.sort((a, c) => c.getTime() - a.getTime())[0] : null;
+    if (!latest || latest < staleCutoff) {
+      alerts.push({
+        type: "stale_shift_close",
+        branchId: b.id,
+        branchName: b.name,
+        detail: latest ? `Last shift close / cash drop was ${businessDayKey(latest)}` : "No shift close or cash drop ever recorded",
+      });
+    }
+  }
+
+  return alerts;
 }

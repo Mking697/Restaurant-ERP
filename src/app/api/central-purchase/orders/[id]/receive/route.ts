@@ -19,11 +19,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   return api(async () => {
     const { id } = await context.params;
     const result = await mutate(request, async (tx, actor) => {
-      const poLines = await tx.select({ rawMaterialId: centralPurchaseOrderLines.rawMaterialId }).from(centralPurchaseOrderLines).where(eq(centralPurchaseOrderLines.poId, id));
+      const poLines = await tx.select({ id: centralPurchaseOrderLines.id, rawMaterialId: centralPurchaseOrderLines.rawMaterialId }).from(centralPurchaseOrderLines).where(eq(centralPurchaseOrderLines.poId, id));
       if (!poLines.length) throw new HttpError(404, "Central purchase order not found or has no lines");
       const input = await body(request);
       const receiveLines = parseGrnReceiveLines(input.lines, poLines);
-      return receiveCentralPo(tx, actor, id, receiveLines);
+      if (typeof input.receiptId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.receiptId)) throw new HttpError(400, "receiptId must be a UUID v4");
+      return receiveCentralPo(tx, actor, id, receiveLines, input.receiptId);
     });
     return json(result, 201);
   });

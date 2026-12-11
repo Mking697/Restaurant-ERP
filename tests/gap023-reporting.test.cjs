@@ -28,7 +28,7 @@ function harness(orders, role = 'BRANCH_MANAGER') {
     else throw new Error(`Unsupported SQL ${text}`);
     return expr;
   };
-  const orm = { sql, and: (...ps) => r => ps.filter(Boolean).every(p => p(r)), or: (...ps) => r => ps.filter(Boolean).some(p => p(r)), eq: (a,b) => compare(a,b,(x,y)=>x===y), gte:(a,b)=>compare(a,b,(x,y)=>x>=y), lt:(a,b)=>compare(a,b,(x,y)=>x<y), lte:(a,b)=>compare(a,b,(x,y)=>x<=y), inArray:(a,vs)=>r=>vs.includes(value(r,a)), notInArray:(a,vs)=>r=>!vs.includes(value(r,a)), desc:x=>({sort:x, direction:-1}), min:x=>x };
+  const orm = { isNull:x=>r=>value(r,x)==null, sql, and: (...ps) => r => ps.filter(Boolean).every(p => p(r)), or: (...ps) => r => ps.filter(Boolean).some(p => p(r)), eq: (a,b) => compare(a,b,(x,y)=>x===y), gte:(a,b)=>compare(a,b,(x,y)=>x>=y), lt:(a,b)=>compare(a,b,(x,y)=>x<y), lte:(a,b)=>compare(a,b,(x,y)=>x<=y), inArray:(a,vs)=>r=>vs.includes(value(r,a)), notInArray:(a,vs)=>r=>!vs.includes(value(r,a)), desc:x=>({sort:x, direction:-1}), min:x=>x };
   const data = { posOrders: orders, branches: [{id:'a', name:'A', vatRatePercent:'0.00'}], posOrderLines: orders.map(r=>({id:r.id+'-line', orderId:r.id, menuItemId:'dish', qty:1, price:r.totalAmount, vatRatePercent:'0.00',productCodeSnapshot:r.productCodeSnapshot})), menuItems:[{id:'dish',name:'Dish',productCode:'D',vatRatePercent:'0.00'}] };
   const db = { select(columns) {
     let rows = [], ordering = [], bound = Infinity;

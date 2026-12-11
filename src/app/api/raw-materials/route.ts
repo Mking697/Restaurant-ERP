@@ -46,7 +46,7 @@ export async function POST(request: Request) {
       if (existing) throw new HttpError(409, `A raw material with this name already exists ("${existing.name}")`);
       const id = randomUUID();
       await tx.insert(rawMaterials).values({ id, name, unit, description, brand, category, price });
-      const [row] = await tx.select({ id: rawMaterials.id, name: rawMaterials.name, unit: rawMaterials.unit, category: rawMaterials.category, sourceWarehouseType: rawMaterials.sourceWarehouseType, description: rawMaterials.description, brand: rawMaterials.brand, price: rawMaterials.price }).from(rawMaterials).where(eq(rawMaterials.id, id));
+      const [row] = await tx.select({ id: rawMaterials.id, name: rawMaterials.name, unit: rawMaterials.unit, category: rawMaterials.category, sourceWarehouseType: rawMaterials.sourceWarehouseType, description: rawMaterials.description, brand: rawMaterials.brand, price: rawMaterials.price, isActive: rawMaterials.isActive }).from(rawMaterials).where(eq(rawMaterials.id, id));
       return row;
     });
     return json({ rawMaterial: material }, 201);
@@ -60,7 +60,13 @@ export async function GET(request: Request) {
   return api(async () => {
     const actor = await requireIdentity(request);
     if (!hasModule(actor, "MENU_BOM") && !hasModule(actor, "INVENTORY") && !hasModule(actor, "WAREHOUSE_TRANSFER") && !hasModule(actor, "PURCHASE_ORDER")) throw new HttpError(403, "Module access required");
-    const materials = await db.select({ id: rawMaterials.id, name: rawMaterials.name, unit: rawMaterials.unit, category: rawMaterials.category, sourceWarehouseType: rawMaterials.sourceWarehouseType, description: rawMaterials.description, brand: rawMaterials.brand, price: rawMaterials.price }).from(rawMaterials).orderBy(rawMaterials.name);
+    // isActive is returned for EVERY material (never filtered out here) —
+    // this is the shared catalog read used both by historical displays
+    // (existing stock balances, past recipes/stock rows) and by the
+    // NEW-selection pickers (stock-in, stock-count start, recipe BOM
+    // ingredient-add); only those specific picker UIs filter isActive
+    // client-side, so history never silently loses a discontinued name.
+    const materials = await db.select({ id: rawMaterials.id, name: rawMaterials.name, unit: rawMaterials.unit, category: rawMaterials.category, sourceWarehouseType: rawMaterials.sourceWarehouseType, description: rawMaterials.description, brand: rawMaterials.brand, price: rawMaterials.price, isActive: rawMaterials.isActive }).from(rawMaterials).orderBy(rawMaterials.name);
     return json({ rawMaterials: materials });
   });
 }
@@ -83,7 +89,7 @@ export async function PATCH(request: Request) {
       assertOwner(actor);
       const input = await body(request);
       const id = string(input.id, "id");
-      const patch: { sourceWarehouseType?: "CENTRAL" | "BASE_KITCHEN"; name?: string; description?: string; brand?: string; category?: string; price?: string | null } = {};
+      const patch: { sourceWarehouseType?: "CENTRAL" | "BASE_KITCHEN"; name?: string; description?: string; brand?: string; category?: string; price?: string | null; isActive?: boolean } = {};
       if (input.sourceWarehouseType !== undefined) {
         const sourceWarehouseType = string(input.sourceWarehouseType, "sourceWarehouseType");
         if (sourceWarehouseType !== "CENTRAL" && sourceWarehouseType !== "BASE_KITCHEN") throw new HttpError(400, "sourceWarehouseType must be CENTRAL or BASE_KITCHEN");
@@ -97,11 +103,19 @@ export async function PATCH(request: Request) {
         if (input.price === null || input.price === "") patch.price = null;
         else { const price = String(input.price); if (!/^\d{1,10}(\.\d{1,2})?$/.test(price)) throw new HttpError(400, "Invalid price"); patch.price = price; }
       }
-      if (!Object.keys(patch).length) throw new HttpError(400, "sourceWarehouseType, name, description, brand, category or price is required");
+      // isActive (Dec 2026): soft retire/reinstate a discontinued material —
+      // never a delete, just hides it from NEW-selection pickers (see the
+      // isActive column comment in src/db/schema/menu.ts). Same Owner-only
+      // gate as this route's other catalog edits.
+      if (input.isActive !== undefined) {
+        if (typeof input.isActive !== "boolean") throw new HttpError(400, "Invalid isActive");
+        patch.isActive = input.isActive;
+      }
+      if (!Object.keys(patch).length) throw new HttpError(400, "sourceWarehouseType, name, description, brand, category, price or isActive is required");
       const [existing] = await tx.select({ id: rawMaterials.id }).from(rawMaterials).where(eq(rawMaterials.id, id)).limit(1);
       if (!existing) throw new HttpError(404, "Raw material not found");
       await tx.update(rawMaterials).set(patch).where(eq(rawMaterials.id, id));
-      const [row] = await tx.select({ id: rawMaterials.id, name: rawMaterials.name, unit: rawMaterials.unit, category: rawMaterials.category, sourceWarehouseType: rawMaterials.sourceWarehouseType, description: rawMaterials.description, brand: rawMaterials.brand, price: rawMaterials.price }).from(rawMaterials).where(eq(rawMaterials.id, id));
+      const [row] = await tx.select({ id: rawMaterials.id, name: rawMaterials.name, unit: rawMaterials.unit, category: rawMaterials.category, sourceWarehouseType: rawMaterials.sourceWarehouseType, description: rawMaterials.description, brand: rawMaterials.brand, price: rawMaterials.price, isActive: rawMaterials.isActive }).from(rawMaterials).where(eq(rawMaterials.id, id));
       return row;
     });
     return json({ rawMaterial: updated });

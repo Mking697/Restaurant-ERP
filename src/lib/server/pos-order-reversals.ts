@@ -149,7 +149,7 @@ export async function voidPosOrder(tx: Executor, actor: Identity, orderId: strin
   const [updated] = await tx.update(posOrders).set({ status: "VOIDED", voidReason: reason, voidedAt: new Date(), revision: order.revision + 1 }).where(and(eq(posOrders.id, orderId), eq(posOrders.revision, order.revision), eq(posOrders.status, order.status))).returning();
   if (!updated) throw new HttpError(409, "Order changed concurrently; reload and retry");
 
-  if (order.tenderType) await postPosSaleVoidJournal(tx, actor, { id: orderId, branchId: order.branchId, tenderType: order.tenderType, subtotal: order.subtotal, taxAmount: order.taxAmount }, order.tenderType === 'SPLIT' ? payments : undefined);
+  if (order.tenderType) await postPosSaleVoidJournal(tx, actor, { id: orderId, branchId: order.branchId, tenderType: order.tenderType, subtotal: order.subtotal, taxAmount: order.taxAmount, tipAmount: order.tipAmount }, order.tenderType === 'SPLIT' ? payments : undefined);
   // Nov 2026 (review finding): reverseEarnForOrder already existed (GAP-039)
   // as a standalone, independently-callable primitive with its own manual
   // API route, but was never actually wired into the real void flow — a

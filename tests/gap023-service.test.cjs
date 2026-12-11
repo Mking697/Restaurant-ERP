@@ -32,6 +32,16 @@ function harness() {
     './whatsapp-triggers': { validOptionalPhone: value => value ?? '' },
     './customers': { findOrCreateCustomer: async () => { throw new Error('customers module should not be reached in this isolated harness'); } },
     './rewards': { earnPoints: async () => { throw new Error('rewards module should not be reached in this isolated harness'); } },
+    // Dec 2026 (Tier2 table-change): CHANGE_TABLE's real service runs in
+    // pos-tier2-recovery.integration.cjs; this isolated harness never
+    // exercises it, so a stub keeps the module loadable without pulling in
+    // the real table-grid/evidence logic.
+    './pos-tables': { listPosTableStatus: async () => ({ tables: [], canConfigure: false, hasUnconfiguredTables: false }) },
+    // Dec 2026 (Tier2 #23 sold-out-today enforcement): loadItems now checks
+    // soldOutOn against today's business date — fix the date to a stable
+    // value so this isolated harness's seeded menuItems (no soldOutOn set,
+    // so always undefined !== today) never spuriously flags.
+    './business-calendar': { businessDateString: () => '2026-12-11' },
   };
   function load(name) {
     const filename = path.join(__dirname, '../src/lib/server', `${name}.ts`);

@@ -44,7 +44,7 @@ export async function GET(request: Request) {
       .orderBy(centralGrns.createdAt).limit(200);
     if (!rows.length) return json({ centralGrns: [] });
     const lines = await db.select({
-      id: centralGrnLines.id, grnId: centralGrnLines.grnId, rawMaterialId: centralGrnLines.rawMaterialId, name: rawMaterials.name, unit: rawMaterials.unit,
+      id: centralGrnLines.id, poLineId: centralGrnLines.poLineId, grnId: centralGrnLines.grnId, rawMaterialId: centralGrnLines.rawMaterialId, name: rawMaterials.name, unit: rawMaterials.unit,
       qtyOrdered: centralGrnLines.qtyOrdered, qtyReceived: centralGrnLines.qtyReceived, qtyFailed: centralGrnLines.qtyFailed, rateOrdered: centralGrnLines.rateOrdered,
       batchNo: centralGrnLines.batchNo, note: centralGrnLines.note, warehouseId: centralGrnLines.warehouseId,
     }).from(centralGrnLines).innerJoin(rawMaterials, eq(rawMaterials.id, centralGrnLines.rawMaterialId));

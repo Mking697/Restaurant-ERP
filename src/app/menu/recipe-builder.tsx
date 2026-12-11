@@ -6,12 +6,13 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useUiCopy } from "@/lib/ui-copy";
 import { requestJson, RequestJsonError } from "@/lib/current-user";
-import { eligibleSemiFg, normalizeQuantity, recipeComponents, type BomRow, type IngredientDraft, type MenuItemRow, type RawMaterialRow } from "./menu-ui-helpers";
+import { eligibleSemiFg, normalizeQuantity, recipeComponents, selectableMaterials, type BomRow, type IngredientDraft, type MenuItemRow, type RawMaterialRow } from "./menu-ui-helpers";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 export const inputClass = "w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring disabled:opacity-60";
 export function Field({ label, children }: { label: string; children: React.ReactNode }) { return <label className="block min-w-0 space-y-1.5 text-xs font-medium"><span>{label}</span>{children}</label>; }
 const newRow = (): IngredientDraft => ({ key: crypto.randomUUID(), componentType: "RAW_MATERIAL", componentId: "", quantity: "", search: "", locked: false });
+
 export function RecipeBuilder({ item, recipe, items, materials, branches, branchId, owner, onClose, onSaved }: {
   item: MenuItemRow | null; recipe: BomRow[]; items: MenuItemRow[]; materials: RawMaterialRow[]; branches: { id: string; name: string; operatingConcept?: "FAST_FOOD" | "CONVENTIONAL" }[]; branchId: string; owner: boolean; onClose: () => void; onSaved: (syncedToBranches?: string[]) => Promise<void>;
 }) {
@@ -28,6 +29,7 @@ export function RecipeBuilder({ item, recipe, items, materials, branches, branch
     ? branches.filter(b => b.id !== metadata.branchId && b.operatingConcept === "FAST_FOOD")
     : [];
   const [rows, setRows] = React.useState<IngredientDraft[]>(() => recipe.length ? recipe.map(row => ({ key: row.id, componentType: row.componentType, componentId: row.rawMaterialId ?? row.componentMenuItemId ?? "", quantity: row.qtyPerUnit, search: "", locked: row.lockedByHq && !owner })) : [newRow()]);
+
   const [recipeYield, setRecipeYield] = React.useState("1");
   const [busy, setBusy] = React.useState(false);
   const [uncertain, setUncertain] = React.useState(false);
@@ -144,7 +146,8 @@ export function RecipeBuilder({ item, recipe, items, materials, branches, branch
     <section className="space-y-3"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{uiText("Ingredients", "Ingredients")} <span className="text-muted-foreground">({rows.length})</span></h3><Badge variant="outline">{uiText("Auto unit · normalized per 1 output", "Auto unit · har 1 output ke hisaab se")}</Badge></div>
       <p className="text-xs text-muted-foreground">{uiText("Enter all quantities for the batch yield above. Each row is divided by yield and rounded to 3 decimals when saved.", "Upar diye batch yield ke liye quantity bharein. Save par har quantity yield se divide hokar 3 decimals mein save hogi.")}</p>
       {rows.map((row, index) => {
-        const candidates = row.componentType === "RAW_MATERIAL" ? materials : options;
+        const priorMaterial = recipe.some(saved => saved.rawMaterialId === row.componentId) ? row.componentId : "";
+        const candidates = row.componentType === "RAW_MATERIAL" ? selectableMaterials(materials, priorMaterial) : options;
         const selected = candidates.find(candidate => candidate.id === row.componentId);
         const filtered = candidates.filter(candidate => candidate.id === row.componentId || candidate.name.toLocaleLowerCase().includes(row.search.toLocaleLowerCase()));
         const unit = row.componentType === "RAW_MATERIAL" ? materials.find(material => material.id === row.componentId)?.unit : items.find(option => option.id === row.componentId)?.outputUnit;

@@ -9,12 +9,12 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BranchRevenueBarChart } from "@/components/charts/charts";
 import { StatCard, RevenueOverviewCard, SalesByCategoryCard, DataCard } from "@/components/dashboard/enhanced-cards";
-import { PendingWorkWidget } from "@/components/pending-work-widget";
+import { PendingWorkWidget, TodayAttentionCard } from "@/components/pending-work-widget";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useSelectedBranchId } from "@/lib/current-branch";
 import { hasCurrentModule, requestJson, RequestJsonError, useCurrentUser } from "@/lib/current-user";
 import { formatInr, formatPercent } from "@/lib/utils";
-import { TrendingUp, TrendingDown, AlertTriangle, Trophy, Boxes, BookOpenCheck, ArrowRight, Activity, CheckCircle2, Circle, X, ShieldCheck, BarChart3, Building2, ListTree, Sparkles } from "lucide-react";
+import { TrendingUp, TrendingDown, AlertTriangle, Trophy, Boxes, BookOpenCheck, ArrowRight, Activity, CheckCircle2, Circle, X, ShieldCheck, BarChart3, Building2, ListTree, Sparkles, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
 import { MyPerformanceCard } from "@/components/my-performance-card";
 
 interface BranchKpi {
@@ -78,6 +78,36 @@ function DashboardContent() {
   const branches = kpis?.branches ?? [];
   const activeBranch = isSingleBranch ? branches[0] : undefined;
 
+  // Local-to-this-table sort + multi-select filter (independent of the
+  // GLOBAL branch switcher above/elsewhere in the app — useSelectedBranchId
+  // stays single/all-only; this is purely a client-side view over the
+  // already-fetched /api/dashboard/kpis rows).
+  type BranchSortKey = "branchName" | "revenueTodayInr" | "totalInventoryValueInr" | "foodCostPercent" | "openTasksOverdue" | "misScore" | "cashVarianceInr";
+  const [sortKey, setSortKey] = React.useState<BranchSortKey>("branchName");
+  const [sortDir, setSortDir] = React.useState<1 | -1>(1);
+  const [pickedBranchIds, setPickedBranchIds] = React.useState<Set<string>>(new Set());
+  const toggleSort = (key: BranchSortKey) => {
+    if (sortKey === key) setSortDir((d) => (d === 1 ? -1 : 1));
+    else { setSortKey(key); setSortDir(1); }
+  };
+  const toggleBranchPick = (branchId: string) => {
+    setPickedBranchIds((prev) => { const next = new Set(prev); if (next.has(branchId)) next.delete(branchId); else next.add(branchId); return next; });
+  };
+  const sortValue = (b: BranchKpi, key: BranchSortKey): number | string => {
+    if (key === "branchName") return b.branchName;
+    if (key === "revenueTodayInr") return Number(b.revenueTodayInr);
+    if (key === "foodCostPercent" || key === "misScore") return b[key] ?? -Infinity;
+    return b[key] ?? -Infinity;
+  };
+  const filteredBranches = pickedBranchIds.size ? branches.filter((b) => pickedBranchIds.has(b.branchId)) : branches;
+  const tableBranches = [...filteredBranches].sort((a, b) => {
+    const av = sortValue(a, sortKey), bv = sortValue(b, sortKey);
+    const cmp = typeof av === "string" || typeof bv === "string" ? String(av).localeCompare(String(bv)) : (av as number) - (bv as number);
+    return cmp * sortDir;
+  });
+  const sortIcon = (key: BranchSortKey) => sortKey !== key ? <ArrowUpDown className="ml-1 inline size-3 text-muted-foreground/50" /> : sortDir === 1 ? <ArrowUp className="ml-1 inline size-3" /> : <ArrowDown className="ml-1 inline size-3" />;
+  const sortableHeadClass = "cursor-pointer select-none hover:text-foreground";
+
   const totalRevenueToday = branches.reduce((s, b) => s + Number(b.revenueTodayInr), 0);
   const totalRevenueMtd = branches.reduce((s, b) => s + Number(b.revenueMtdInr), 0);
   const foodCostValues = branches.map((b) => b.foodCostPercent).filter((v): v is number => v !== null);
@@ -104,6 +134,7 @@ function DashboardContent() {
       {loadError && <p className="mb-4 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-2 text-sm text-destructive">{loadError}</p>}
 
       <PendingWorkWidget />
+      <TodayAttentionCard />
 
       <a
         href="/guide"
@@ -225,21 +256,44 @@ function DashboardContent() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {!isSingleBranch && branches.length > 1 && (
+            <div className="mb-3 flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{uiText("Filter branches:")}</span>
+              {branches.map((b) => {
+                const picked = pickedBranchIds.has(b.branchId);
+                return (
+                  <button
+                    key={b.branchId}
+                    type="button"
+                    onClick={() => toggleBranchPick(b.branchId)}
+                    className={`rounded-full border px-2.5 py-1 text-xs transition-colors ${picked ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:border-primary/50"}`}
+                  >
+                    {b.branchName}
+                  </button>
+                );
+              })}
+              {pickedBranchIds.size > 0 && (
+                <button type="button" onClick={() => setPickedBranchIds(new Set())} className="ml-1 text-xs text-primary hover:underline">
+                  {uiText("Clear filter")}
+                </button>
+              )}
+            </div>
+          )}
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>{uiText("Branch")}</TableHead>
-                <TableHead>{uiText("Revenue Today")}</TableHead>
-                <TableHead>{uiText("Inventory Value")}</TableHead>
+                <TableHead className={sortableHeadClass} onClick={() => toggleSort("branchName")}>{uiText("Branch")}{sortIcon("branchName")}</TableHead>
+                <TableHead className={sortableHeadClass} onClick={() => toggleSort("revenueTodayInr")}>{uiText("Revenue Today")}{sortIcon("revenueTodayInr")}</TableHead>
+                <TableHead className={sortableHeadClass} onClick={() => toggleSort("totalInventoryValueInr")}>{uiText("Inventory Value")}{sortIcon("totalInventoryValueInr")}</TableHead>
                 <TableHead>{uiText("Prime Cost %")}</TableHead>
-                <TableHead>{uiText("Food Cost %")}</TableHead>
-                <TableHead>{uiText("Overdue Tasks")}</TableHead>
-                <TableHead>{uiText("MIS Score")}</TableHead>
-                <TableHead>{uiText("Cash Variance")}</TableHead>
+                <TableHead className={sortableHeadClass} onClick={() => toggleSort("foodCostPercent")}>{uiText("Food Cost %")}{sortIcon("foodCostPercent")}</TableHead>
+                <TableHead className={sortableHeadClass} onClick={() => toggleSort("openTasksOverdue")}>{uiText("Overdue Tasks")}{sortIcon("openTasksOverdue")}</TableHead>
+                <TableHead className={sortableHeadClass} onClick={() => toggleSort("misScore")}>{uiText("MIS Score")}{sortIcon("misScore")}</TableHead>
+                <TableHead className={sortableHeadClass} onClick={() => toggleSort("cashVarianceInr")}>{uiText("Cash Variance")}{sortIcon("cashVarianceInr")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {branches.map((b) => (
+              {tableBranches.map((b) => (
                 <TableRow key={b.branchId}>
                   <TableCell className="font-medium">{b.branchName}</TableCell>
                   <TableCell>{formatInr(Number(b.revenueTodayInr))}</TableCell>

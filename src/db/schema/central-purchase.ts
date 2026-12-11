@@ -19,24 +19,18 @@ import { paymentMethodEnum } from "./purchase";
 //
 // Deliberate v1 simplifications vs the branch pipeline (documented so a
 // future pass can extend, not rediscover):
-//  - One PO -> at most one GRN -> at most one invoice/match (no GAP-005
-//    multi-delivery split, no GAP-018 physical-return dispatch tracking).
-//  - A GRN quality FAIL/PARTIAL records qtyFailed but does NOT auto-create a
-//    materialReturns-style refund claim — Accounts handles that manually for
-//    now (branch's recordVendorReturns automation is not replicated here).
+//  - One PO -> multiple delivery GRNs -> at most one invoice/match (after
+//    every delivery and its quality decision; no physical-return dispatch).
+//  - Failed quality creates delivery-specific vendor claim logs, not evidence
+//    of physical returns, refunds, or financial claim settlement.
 //  - Payment is a single PAID state flip (paidById/paidAt), not GAP-017's
 //    full vendor-payments.ts evidence+idempotency record.
 //  - No GAP-016-style separate "general purchase" (non-raw-material) lines —
 //    every Central Purchase line is a real rawMaterialId.
 //
-// Approval gate: a Central Purchase Request (value computed from its lines)
-// is submitted first; if its value >= the Owner's existing
-// INDENT_HO_APPROVAL_VALUE_THRESHOLD_TSH policy (src/lib/server/business-
-// policy.ts — the SAME number already governing branch indents/general
-// purchases, not a new separate setting), it sits PENDING_APPROVAL for the
-// Owner; otherwise it auto-approves immediately (same zero-friction-below-
-// threshold convention used everywhere else in this codebase). Creating the
-// real PO then consumes exactly one APPROVED, not-yet-consumed request.
+// Quantity requests carry no vendor/rate or monetary approval. The Owner's
+// configured value threshold is enforced at PO creation, when rates exist.
+// A PO may consume several approved Indents or be created directly.
 // ---------------------------------------------------------------------------
 
 // Dec 2026 (Owner-requested gap fix: "no way to edit or cancel a PO/Indent
@@ -74,7 +68,14 @@ export const centralPurchaseRequests = pgTable(
 // a PO that turns out to be unwanted before any real commitment exists —
 // gated to only before a bill is uploaded AND before any GRN exists (see
 // cancelCentralPurchaseOrder). The row stays for audit, never deleted.
-export const centralPoStatusEnum = pgEnum("central_po_status", ["CREATED", "PENDING_OWNER_APPROVAL", "RECEIVED", "CLOSED", "CANCELLED"]);
+// Dec 2026 (Owner-requested gap fix: multi-GRN partial receive). Mirrors
+// the branch pipeline's poStatusEnum PARTIALLY_RECEIVED value (see
+// src/db/schema/purchase.ts) — a PO whose FIRST receive did not cover
+// every line's full ordered qty sits here, still open for a further GRN
+// (see receiveCentralPo/computeCentralOutstandingReceive), until every
+// line's cumulative received qty reaches its ordered qty, at which point
+// it flips to RECEIVED exactly as before.
+export const centralPoStatusEnum = pgEnum("central_po_status", ["CREATED", "PENDING_OWNER_APPROVAL", "PARTIALLY_RECEIVED", "RECEIVED", "CLOSED", "CANCELLED"]);
 
 export const centralPurchaseOrders = pgTable(
   "central_purchase_orders",
@@ -169,6 +170,8 @@ export const centralGrnLines = pgTable(
   {
     id: text("id").primaryKey(),
     grnId: text("grn_id").notNull().references(() => centralGrns.id),
+    // Stable line identity; nullable only for pre-multi-delivery receipts.
+    poLineId: text("po_line_id").references(() => centralPurchaseOrderLines.id),
     rawMaterialId: text("raw_material_id").notNull().references(() => rawMaterials.id),
     qtyOrdered: numeric("qty_ordered", { precision: 12, scale: 3 }).notNull(),
     qtyReceived: numeric("qty_received", { precision: 12, scale: 3 }).notNull(),
@@ -215,6 +218,8 @@ export const centralVendorInvoices = pgTable(
 
 export const centralPaymentStatusEnum = pgEnum("central_payment_status", ["PENDING", "THREE_WAY_LOCKED", "APPROVED", "PAID"]);
 
+// grnId is a backward-compatible anchor; the frozen accepted total covers
+// EVERY GRN for this PO. Further receiving is blocked once fully received.
 export const centralThreeWayMatch = pgTable(
   "central_three_way_match",
   {

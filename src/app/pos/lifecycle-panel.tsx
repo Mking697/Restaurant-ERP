@@ -4,6 +4,7 @@ import { requestJson, RequestJsonError, useCurrentUser } from "@/lib/current-use
 import { PosTicketPreview } from "@/components/pos-ticket-preview";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { DiningTableGrid } from "./dining-table-grid";
 
 type DraftPayload = { channel: string; tableNo?: string; counterNo?: string; customerPhone?: string; customerName?: string; tenderType?: string; tenderCurrencyCode?: string; lines: { menuItemId: string; qty: number }[] };
 type Draft = { id: string; branchId: string; status: string; revision: number; payload: DraftPayload; orderId: string | null };
@@ -55,6 +56,7 @@ export function PosLifecyclePanel(props: Props) {
   const [payload, setPayload] = React.useState<DraftPayload>(freshPayload);
   const [busy, setBusy] = React.useState(false);
   const [ticketId, setTicketId] = React.useState<string | null>(null);
+  const [tableTargets, setTableTargets] = React.useState<Record<string, string>>({});
   const [cancelling, setCancelling] = React.useState<{ kind: "DRAFT" | "ORDER"; id: string; branchId: string; revision: number } | null>(null);
   const [reason, setReason] = React.useState("");
   const inFlight = React.useRef(false);
@@ -84,7 +86,7 @@ export function PosLifecyclePanel(props: Props) {
 
   async function mutate(entityId: string, action: string, url: string, method: string, body: Record<string, unknown>) {
     if (!mounted.current || liveContext.current !== context || !ready || frozen || inFlight.current || pendingIntent.current || !props.acquireMutation("lifecycle")) return;
-    const intent: LifecyclePending = { identity, branchId, entityId, action, url, method, body: JSON.stringify({ ...body, requestKey: `pos-life-${Date.now()}-${Math.random().toString(36).slice(2)}` }) };
+    const intent: LifecyclePending = { identity, branchId, entityId, action, url, method, body: JSON.stringify({ ...body, [action === "CHANGE_TABLE" ? "idempotencyKey" : "requestKey"]: `pos-life-${Date.now()}-${Math.random().toString(36).slice(2)}` }) };
     pendingIntent.current = intent;
     await execute(intent);
   }
@@ -95,7 +97,7 @@ export function PosLifecyclePanel(props: Props) {
       if (!mounted.current || liveContext.current !== context || pendingIntent.current !== intent) { intent.hadUnknown = true; return; }
       const entity = intent.action.endsWith("DRAFT") ? result.draft : intent.action === "SERVE" ? result.ticket : result.order;
       const expectedRevision = JSON.parse(intent.body).expectedRevision ?? 0;
-      const expectedStatus: Record<string, string> = { CREATE_DRAFT: "DRAFT", EDIT_DRAFT: "DRAFT", DISPATCH_DRAFT: "DISPATCHED", CANCEL_DRAFT: "CANCELLED", SERVE: "SERVED", CANCEL: "VOIDED" };
+      const expectedStatus: Record<string, string> = { CREATE_DRAFT: "DRAFT", EDIT_DRAFT: "DRAFT", DISPATCH_DRAFT: "DISPATCHED", CANCEL_DRAFT: "CANCELLED", SERVE: "SERVED", CANCEL: "VOIDED", CHANGE_TABLE: "OPEN" };
       if (!entity?.id || (intent.entityId !== "NEW" && entity.id !== intent.entityId) || entity.branchId !== intent.branchId || !Number.isInteger(entity.revision) || entity.revision <= expectedRevision || (intent.action === "CLOSE" ? result.order?.serviceStatus !== "CLOSED" : entity.status !== expectedStatus[intent.action])) throw new Error("Unverified lifecycle acknowledgment.");
       pendingIntent.current = null;
       if (!mounted.current || liveContext.current !== context) return;
@@ -135,6 +137,7 @@ export function PosLifecyclePanel(props: Props) {
   if (!props.allowed) return <p role="alert">POS / Cashier permission is required.</p>;
   return <section aria-label="Draft and table lifecycle" className="my-4 space-y-3 rounded-md border p-4">
     <h2 className="text-lg font-semibold">Drafts / Tables / Service</h2>
+    <DiningTableGrid branchId={branchId} refreshToken={props.refreshToken} disabled={!ready || frozen} />
     <p>Branch: {props.branchName || "All branches — select an explicit branch to mutate"}. Concept: {branchId ? props.operatingConcept : "target order snapshot"}.</p>
     <p className="text-sm">Drafts do not deduct stock, COGS or revenue and create no tickets or receipts. Dispatch validates current stock and sellability. FAST_FOOD and non-dine-in are payment-first; only CONVENTIONAL dine-in opens unpaid.</p>
     <label><input type="checkbox" checked={includeClosed} disabled={frozen} onChange={event => setIncludeClosed(event.target.checked)} /> Include closed / cancelled history</label>
@@ -212,6 +215,11 @@ export function PosLifecyclePanel(props: Props) {
           <button className={buttonClass} disabled={!ready || frozen || !targetMatches || !canClose} onClick={() => { if (!targetMatches || !canClose) return; return mutate(order.id, "CLOSE", `/api/pos/orders/${encodeURIComponent(order.id)}/lifecycle`, "POST", { action: "CLOSE", expectedRevision: order.revision }); }}>Close service</button>
           {active && order.status === "OPEN" && data.capabilities.canCancel && <button className={buttonClass} disabled={!ready || frozen || !targetMatches} onClick={() => beginCancellation(order, "ORDER")}>Cancel unpaid order</button>}
         </div>
+        {active && order.status === "OPEN" && order.channel === "DINE_IN" && order.operatingConcept === "CONVENTIONAL" && <div className="space-y-2 rounded border p-2">
+          <label>Move to configured free table<Input maxLength={40} value={tableTargets[order.id] ?? ""} disabled={!ready || frozen || !targetMatches} onChange={event => setTableTargets(current => ({ ...current, [order.id]: event.target.value }))} /></label>
+          <button type="button" className={buttonClass} disabled={!ready || frozen || !targetMatches || !tableTargets[order.id]?.trim()} onClick={() => { const tableNo = tableTargets[order.id]?.trim(); if (!tableNo || !targetMatches) return; return mutate(order.id, "CHANGE_TABLE", `/api/pos/orders/${encodeURIComponent(order.id)}/table`, "POST", { tableNo, expectedRevision: order.revision }); }}>Change table</button>
+          <p className="text-xs text-muted-foreground">Moves this bill only; occupied tables are rejected. Bill merge / line split is not available.</p>
+        </div>}
         {!canClose && active && <p className="text-sm text-muted-foreground">Close once the bill is fully paid and every ticket is served. Use "Settle order" to take payment — paying does not automatically mark tickets served.</p>}
         {order.status === "PAID" && <p className="text-sm text-muted-foreground">Need to cancel or refund a paid order? That is done from the Payments &amp; Void tab, not here.</p>}
         <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Technical details &amp; history</summary>

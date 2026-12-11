@@ -3,11 +3,20 @@ import * as React from "react";
 import { useUiCopy } from "@/lib/ui-copy";
 import { requestJson, RequestJsonError, useCurrentUser } from "@/lib/current-user";
 import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { ListChecks } from "lucide-react";
+import { ListChecks, AlertTriangle } from "lucide-react";
 
 interface PendingWorkItem { type: string; count: number; href: string }
 interface PendingWorkResponse { items: PendingWorkItem[] }
+
+interface TodayAttentionAlert { type: "no_sales_today" | "stale_shift_close"; branchId: string; branchName: string; detail: string }
+interface TodayAttentionResponse { alerts: TodayAttentionAlert[] }
+
+const ATTENTION_LABELS: Record<TodayAttentionAlert["type"], [string, string]> = {
+  no_sales_today: ["No sales recorded today", "Aaj koi sale record nahi hui"],
+  stale_shift_close: ["Shift close / cash drop overdue", "Shift close / cash drop overdue hai"],
+};
 
 const LABELS: Record<string, [string, string]> = {
   my_tasks: ["pending task(s) assigned to you", "aapko assign kiye gaye pending task"],
@@ -78,5 +87,50 @@ export function PendingWorkWidget() {
         );
       })}
     </div>
+  );
+}
+
+/**
+ * "Today's attention needed" — real-data Dashboard alerts, same federated
+ * read as PendingWorkWidget above (see getTodayAttentionAlerts in
+ * src/lib/server/pending-work.ts): branches with zero sales today past
+ * the opening cutoff, and branches whose last shift close / cash drop is
+ * stale. Renders nothing when there is nothing to flag — never a fake
+ * "all clear" banner, just silence.
+ */
+export function TodayAttentionCard() {
+  const uiText = useUiCopy();
+  const actor = useCurrentUser();
+  const [alerts, setAlerts] = React.useState<TodayAttentionAlert[]>([]);
+
+  React.useEffect(() => {
+    if (!actor.authenticated) return;
+    const controller = new AbortController();
+    requestJson<TodayAttentionResponse>("/api/dashboard/today-attention", { signal: controller.signal })
+      .then((data) => setAlerts(data.alerts))
+      .catch((err) => { if (!(err instanceof RequestJsonError && err.outcome === "unknown")) setAlerts([]); });
+    return () => controller.abort();
+  }, [actor.authenticated, actor.id]);
+
+  if (!alerts.length) return null;
+
+  return (
+    <Card className="mb-6 border-destructive/30 bg-destructive/5">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base"><AlertTriangle className="size-4 text-destructive" />{uiText("Today's attention needed", "Aaj ka dhyaan dene wala")}</CardTitle>
+        <CardDescription>{uiText("Real checks only — zero sales past opening time, or a branch that has stopped closing shifts / dropping cash.", "Sirf real checks — opening time ke baad zero sales, ya shift close / cash drop band ho gaya.")}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {alerts.map((alert) => (
+          <div key={`${alert.type}:${alert.branchId}`} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/20 bg-background px-3 py-2">
+            <div className="flex items-center gap-2">
+              <Badge variant="destructive">{alert.branchName}</Badge>
+              <span className="text-sm font-medium">{uiText(...ATTENTION_LABELS[alert.type])}</span>
+            </div>
+            <span className="text-xs text-muted-foreground">{alert.detail}</span>
+          </div>
+        ))}
+      </CardContent>
+    </Card>
   );
 }

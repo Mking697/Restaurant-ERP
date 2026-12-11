@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { listPosTableStatus } from "./pos-tables";
 import { issueFinalPosDocument } from "./pos-documents";
 import { capturePosPayment } from "./pos-payments";
 import { and, eq, inArray } from "drizzle-orm";
@@ -13,6 +14,7 @@ import { deductStock, lockRecipeStock, readStockRecipe } from "./production";
 import { directRequirements } from "./production-quantity";
 import { requireOperableShift } from "./shifts";
 import { allocatePickupToken } from "./pos-tokens";
+import { businessDateString } from "./business-calendar";
 import { nextDisplayNumber } from "./display-sequences";
 import { vatInvoiceSummary } from "./vat";
 import { validOptionalPhone } from "./whatsapp-triggers";
@@ -27,7 +29,7 @@ import { assertAllowedFields, idempotencyKey, ORDER_CHANNELS, orderFlow, parsePo
 // own comment for why defining it here caused a circular-import bug.
 export { TENDERS };
 const POS_COUNTERS = ["COUNTER_1", "COUNTER_2"] as const;
-type Action = "CREATE" | "ADD_LINES" | "SETTLE";
+type Action = "CREATE" | "ADD_LINES" | "SETTLE" | "CHANGE_TABLE";
 type InputLine = { menuItemId: string; qty: number };
 type Item = { id: string; branchId: string; name: string; price: string; isActive: boolean; isSellable: boolean; vatRatePercent: string; productCode: string; productionStation: ProductionStation };
 
@@ -96,14 +98,21 @@ async function branchSettings(tx: Executor, branchId: string) {
 
 async function loadItems(tx: Executor, branchId: string, lines: InputLine[]) {
   const ids = [...new Set(lines.map(line => line.menuItemId))];
-  const rows = await tx.select({ id: menuItems.id, branchId: menuItems.branchId, name: menuItems.name, price: menuItems.price, isActive: menuItems.isActive, isSellable: menuItems.isSellable, vatRatePercent: menuItems.vatRatePercent, productCode: menuItems.productCode, productionStation: menuItems.productionStation }).from(menuItems).where(inArray(menuItems.id, ids));
-  const byId = new Map(rows.map(row => [row.id, row as Item]));
+  const rows = await tx.select({ id: menuItems.id, branchId: menuItems.branchId, name: menuItems.name, price: menuItems.price, isActive: menuItems.isActive, isSellable: menuItems.isSellable, vatRatePercent: menuItems.vatRatePercent, productCode: menuItems.productCode, productionStation: menuItems.productionStation, soldOutOn: menuItems.soldOutOn }).from(menuItems).where(inArray(menuItems.id, ids));
+  const byId = new Map(rows.map(row => [row.id, row as Item & { soldOutOn: string | null }]));
+  const today = businessDateString();
   for (const id of ids) {
     const item = byId.get(id);
     if (!item) throw new HttpError(400, `Menu item ${id} not found`);
     if (item.branchId !== branchId) throw new HttpError(400, `Menu item ${id} is not in this branch`);
     if (!item.isActive) throw new HttpError(400, `Menu item ${item.name} is inactive`);
     if (!item.isSellable) throw new HttpError(400, `${item.name} is a Semi-FG base and cannot be ordered directly`);
+    // Dec 2026 (Tier2 #23): a manager's temporary "sold out today" mark
+    // must block NEW/additional demand server-side too, not just hide the
+    // Add button in the UI — same fail-closed convention as isActive, but
+    // scoped to today's business date so it self-clears at EAT midnight
+    // without anyone remembering to flip it back.
+    if (item.soldOutOn === today) throw new HttpError(400, `${item.name} is marked sold out today`);
   }
   return byId;
 }
@@ -169,6 +178,16 @@ function applyOrderDiscount(subtotal: string, taxAmount: string, input: Record<s
 async function maybeAlertHighDiscount(tx: Executor, branchId: string, orderId: string, discount: { isHighDiscount: boolean; discountReason: string }) {
   if (!discount.isHighDiscount) return;
   await tx.insert(posAlerts).values({ id: randomUUID(), orderId, branchId, alertType: "HIGH_DISCOUNT", reason: discount.discountReason, sentToOwner: false });
+}
+
+// Dec 2026 (Tier2 #10, Owner decision): tip/service-charge collection is now
+// enabled — a pure pass-through to a "Tips Payable" liability account (never
+// Sales Revenue, never VAT; see postPosSaleJournal's tip leg), so a Cashier
+// can accept it without any tax/revenue mis-statement.
+function tipAmountFrom(value: unknown): string {
+  if (value === undefined || value === null || value === "") return "0.00";
+  if (typeof value !== "string" || !/^\d{1,8}(?:\.\d{1,2})?$/.test(value)) throw new HttpError(400, "Invalid tipAmount");
+  return fromPaise(toPaise(value));
 }
 
 // Dec 2026 (TRUST/FRAUD fix, real-use audit): a >15% discount (already
@@ -361,7 +380,7 @@ export async function addPosOrderLines(tx: Executor, actor: Identity, orderId: s
 
 export async function settlePosOrder(tx: Executor, actor: Identity, orderId: string, input: Record<string, unknown>) {
   assertModule(actor, "POS_CASHIER");
-  assertAllowedFields(input, ["tenderType", "tenderCurrencyCode", "idempotencyKey", "discountPercent", "discountAmount", "discountReason", "splitPayments"]);
+  assertAllowedFields(input, ["tenderType", "tenderCurrencyCode", "idempotencyKey", "discountPercent", "discountAmount", "discountReason", "splitPayments", "tipAmount"]);
   const [order] = await tx.select().from(posOrders).where(eq(posOrders.id, orderId)).limit(1);
   assertOrderVisible(actor, order);
   branchScope(actor, order.branchId);
@@ -387,29 +406,32 @@ export async function settlePosOrder(tx: Executor, actor: Identity, orderId: str
   // applyOrderDiscount's comment for why this is pre-tax and reconciles
   // exactly with postPosSaleJournal/capturePosPayment below.
   const discount = applyOrderDiscount(order.subtotal, order.taxAmount, input);
+  // No nonzero extras until explicit policy is configured (see tipAmountFrom).
+  const tip = tipAmountFrom(input.tipAmount);
+  const grandTotal = addMoney(discount.totalAmount, tip);
   // Nov 2026 (Bill-Split): split payments are local-currency only (a split
   // settle with foreign-currency tenders is an edge case this pass does
   // not support) — reject tenderCurrencyCode alongside splitPayments so a
   // cashier gets a clear error instead of a silently-ignored currency.
-  const split = splitTenders(input.splitPayments, discount.totalAmount);
+  const split = splitTenders(input.splitPayments, grandTotal);
   if (split && input.tenderCurrencyCode !== undefined) throw new HttpError(400, "A split bill cannot also use a foreign tenderCurrencyCode");
   assertDiscountOrSplitAuthority(actor, { isHighDiscount: discount.isHighDiscount, isSplit: !!split });
   const tenderType = split ? "SPLIT" : tender(input.tenderType);
-  const payment = await currency(tx, input.tenderCurrencyCode, discount.totalAmount);
+  const payment = await currency(tx, input.tenderCurrencyCode, grandTotal);
   const savedLines = await tx.select({ id: posOrderLines.id, menuItemId: posOrderLines.menuItemId, qty: posOrderLines.qty, price: posOrderLines.price, vatRatePercent: posOrderLines.vatRatePercent, nameSnapshot: posOrderLines.nameSnapshot, productCodeSnapshot: posOrderLines.productCodeSnapshot, name: menuItems.name, productCode: menuItems.productCode }).from(posOrderLines).innerJoin(menuItems, eq(menuItems.id, posOrderLines.menuItemId)).where(eq(posOrderLines.orderId, orderId));
   if (!savedLines.length) throw new HttpError(409, "Open order has no lines");
   // Collection changes the shift attribution, never the dispatch-time stock/COGS.
   const now = new Date();
   const receiptNumber = `RCP-${await nextDisplayNumber(tx, order.branchId, "RECEIPT")}`;
   await tx.insert(posReceipts).values({ id: randomUUID(), orderId, branchId: order.branchId, receiptNumber });
-  const [settled] = await tx.update(posOrders).set({ revision: (order.revision ?? 1) + 1, tenderType, tenderCurrencyCode: payment.tenderCurrencyCode, fxRateToInr: payment.fxRateToInr, tenderCurrencyAmount: payment.tenderCurrencyAmount, status: "PAID", settledAt: now, shiftRunId, subtotal: discount.subtotal, taxAmount: discount.taxAmount, totalAmount: discount.totalAmount, discountPercent: discount.discountPercent, discountAmount: discount.discountAmount, discountReason: discount.discountReason, readyForBilling: false }).where(and(eq(posOrders.id, orderId), eq(posOrders.revision, order.revision), eq(posOrders.status, "OPEN"))).returning({ id: posOrders.id });
+  const [settled] = await tx.update(posOrders).set({ revision: (order.revision ?? 1) + 1, tenderType, tenderCurrencyCode: payment.tenderCurrencyCode, fxRateToInr: payment.fxRateToInr, tenderCurrencyAmount: payment.tenderCurrencyAmount, status: "PAID", settledAt: now, shiftRunId, subtotal: discount.subtotal, taxAmount: discount.taxAmount, totalAmount: grandTotal, tipAmount: tip, discountPercent: discount.discountPercent, discountAmount: discount.discountAmount, discountReason: discount.discountReason, readyForBilling: false }).where(and(eq(posOrders.id, orderId), eq(posOrders.revision, order.revision), eq(posOrders.status, "OPEN"))).returning({ id: posOrders.id });
   if (!settled) throw new HttpError(409, "Order changed concurrently; reload and retry");
   await maybeAlertHighDiscount(tx, order.branchId, orderId, discount);
   const receiptLines = savedLines.map(({ nameSnapshot, productCodeSnapshot, ...line }) => ({ ...line, name: nameSnapshot ?? line.name, productCode: productCodeSnapshot ?? line.productCode, vatRatePercent: line.vatRatePercent ?? branch.vatRatePercent ?? "18.00" }));
-  const receiptResult = { receiptNumber, discountPercent: discount.discountPercent, discountAmount: discount.discountAmount, ...receipt(receiptLines, discount.subtotal, discount.taxAmount, discount.totalAmount, payment.tenderCurrencyCode, payment.fxRateToInr, payment.tenderCurrencyAmount) };
+  const receiptResult = { receiptNumber, discountPercent: discount.discountPercent, discountAmount: discount.discountAmount, tipAmount: tip, ...receipt(receiptLines, discount.subtotal, discount.taxAmount, grandTotal, payment.tenderCurrencyCode, payment.fxRateToInr, payment.tenderCurrencyAmount) };
   const final = await issueFinalPosDocument(tx, actor, orderId);
   const collection = await capturePosPayment(tx, actor, orderId, "SETTLE", split ?? undefined);
-  await postPosSaleJournal(tx, actor, { id: orderId, branchId: order.branchId, tenderType, subtotal: discount.subtotal, taxAmount: discount.taxAmount }, split ?? undefined);
+  await postPosSaleJournal(tx, actor, { id: orderId, branchId: order.branchId, tenderType, subtotal: discount.subtotal, taxAmount: discount.taxAmount, tipAmount: tip }, split ?? undefined);
   // Nov 2026 (real-use audit, GAP: Customers/Rewards was a dead feature —
   // POS checkout captured a customer phone/name but never actually linked
   // it to the real membership/rewards ledger). If the cashier captured a
@@ -424,8 +446,36 @@ export async function settlePosOrder(tx: Executor, actor: Identity, orderId: str
       await earnPoints(tx, actor, order.branchId, customer.id, orderId);
     } catch { /* best-effort — never block settlement on a rewards hiccup */ }
   }
-  const result = { order: { id: orderId, orderNumber: order.orderNumber, status: "PAID", tenderType }, receipt: receiptResult, finalDocument: final.document, ...(final.unavailableReason ? { documentUnavailableReason: final.unavailableReason } : {}), inventoryDeducted: [], semiFgDeducted: [], unservedTicketCount };
+  const result = { order: { id: orderId, orderNumber: order.orderNumber, status: "PAID", tenderType, tipAmount: tip, totalAmount: grandTotal }, receipt: receiptResult, finalDocument: final.document, ...(final.unavailableReason ? { documentUnavailableReason: final.unavailableReason } : {}), inventoryDeducted: [], semiFgDeducted: [], unservedTicketCount };
   Object.assign(result, collection);
   await saveAttempt(tx, order.branchId, orderId, actor.id, "SETTLE", key, input, result);
   return result;
 }
+
+// Relocation only: no bill merge/split and no reassignment of stock or tickets.
+export async function changePosOrderTable(tx: Executor, actor: Identity, orderId: string, input: Record<string, unknown>) {
+  assertModule(actor, "POS_CASHIER");
+  const [order] = await tx.select().from(posOrders).where(eq(posOrders.id, orderId)).limit(1);
+  assertOrderVisible(actor, order);
+  branchScope(actor, order.branchId);
+  assertAllowedFields(input, ["tableNo", "expectedRevision", "idempotencyKey"]);
+  const key = idempotencyKey(input.idempotencyKey);
+  const previous = await replay(tx, order.branchId, actor, "CHANGE_TABLE", key, input, orderId); if (previous) return previous;
+  if (["CLOSED", "CANCELLED"].includes(order.serviceStatus)) throw new HttpError(409, "Order service is closed or cancelled");
+  if (order.operatingConcept !== "CONVENTIONAL" || order.channel !== "DINE_IN" || order.status !== "OPEN") throw new HttpError(409, "Only an OPEN conventional dine-in order can change its table");
+  if (typeof input.expectedRevision !== "number" || !Number.isInteger(input.expectedRevision) || input.expectedRevision !== order.revision) throw new HttpError(409, "Order changed concurrently; reload and retry");
+  const tableNo = tableNumber(input.tableNo, "PRODUCTION_FIRST");
+  if (tableNo === order.tableNo) throw new HttpError(400, "New table number must be different from the current one");
+  await requireOperableShift(tx, order.branchId);
+  const { tables } = await listPosTableStatus(tx, actor, order.branchId);
+  const target = tables.find(table => table.tableNo === tableNo);
+  if (!target) throw new HttpError(409, "Configure the destination table before moving an order");
+  if (target.status !== "FREE") throw new HttpError(409, "Destination table must be free and explicitly acknowledged clean; table move does not merge bills");
+  const [updated] = await tx.update(posOrders).set({ tableNo, revision: order.revision + 1 }).where(and(eq(posOrders.id, orderId), eq(posOrders.revision, order.revision))).returning({ id: posOrders.id, branchId: posOrders.branchId, revision: posOrders.revision, status: posOrders.status, orderNumber: posOrders.orderNumber, tableNo: posOrders.tableNo });
+  if (!updated) throw new HttpError(409, "Order changed concurrently; reload and retry");
+  const result = { order: updated, fromTableNo: order.tableNo, toTableNo: tableNo, previousRevision: order.revision };
+  await saveAttempt(tx, order.branchId, orderId, actor.id, "CHANGE_TABLE", key, input, result);
+  return result;
+}
+
+export { listPosTableStatus } from "./pos-tables";

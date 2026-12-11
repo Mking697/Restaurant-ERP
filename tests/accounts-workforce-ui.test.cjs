@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
-function render(relative, grants, language = 'en', role = 'STAFF', resourceData = null) {
+function render(relative, grants, language = 'en', role = 'STAFF', resourceData = null, exportName='default', props={branchId:'branch-a'}) {
   const actor = { id: 'actor', branchId: 'branch-a', role, moduleAccess: grants, ready: true, authenticated: true };
   const cache = new Map();
   const stubs = {
@@ -36,7 +36,7 @@ function render(relative, grants, language = 'en', role = 'STAFF', resourceData 
     if (resourceData && filename.endsWith('live-ui.tsx')) module.exports.useResource = url => ({data:resourceData(url),loading:false,error:'',reload:async()=>resourceData(url)});
     return module.exports;
   }
-  return renderToStaticMarkup(React.createElement(load(relative).default, {branchId:'branch-a'}));
+  return renderToStaticMarkup(React.createElement(load(relative)[exportName], props));
 }
 test('Accounts expenses grant renders real entry controls, no mock profit or unrelated demo controls', () => {
   const html = render('src/app/accounts/page-content.tsx',['ACCOUNTS_EXPENSES']);
@@ -107,5 +107,28 @@ test('Payroll-only grant can view aggregate P&L but cannot post or inspect expen
   assert.match(html,/Profit &amp; Loss/);
   assert.match(html,/COGS and gross profit remain unavailable/);
   assert.doesNotMatch(html,/Post expense|Save expense|Saved expenses<|Reference<|Petty Cash Entry/);
+});
+test('six-month Accounts trend renders saved months, real COGS and explicit unavailable values',()=>{
+ const months=['2025-01','2025-02','2025-03','2025-04','2025-05','2025-06'].map((month,i)=>({month,revenue:'100.00',cogs:i?null:'30.00',grossProfit:i?null:'70.00',laborCost:'10.00',totalOperatingExpenses:'20.00',netProfit:'50.00',notes:['Saved posted evidence']}));
+ const html=render('src/app/accounts/tier2-panels.tsx',['PAYROLL'],'en','STAFF',()=>({months}),'ProfitLossTrend',{branchId:'branch-a',month:'2025-06'});
+ for(const row of months)assert.match(html,new RegExp(row.month));assert.match(html,/Six-month profit/);assert.match(html,/Posted COGS/);assert.match(html,/Unavailable/);assert.match(html,/Saved posted evidence/);
+});
+test('bank checkpoint renders exact date and immutable saved comparison with signed difference',()=>{
+ const html=render('src/app/accounts/tier2-panels.tsx',[],'en','ACCOUNTANT',()=>({notes:['EAT saved comparison'],checkpoints:[{id:'cp',statementDate:'2025-01-31T00:00:00Z',enteredBalanceTsh:'100.00',computedBalanceTsh:'120.09',deltaTsh:'-20.09',actorId:'actor',createdAt:'2025-02-02T09:00:00Z'}]}),'BankReconciliationPanel',{branchId:'branch-a'});
+ assert.match(html,/Record checkpoint/);assert.match(html,/2025-01-31/);assert.match(html,/120/);assert.match(html,/-20/);assert.match(html,/Ledger as of day/);assert.match(html,/EAT saved comparison/);
+});
+test('employee transfer UI is Owner-only and displays persisted effective history',()=>{
+ const employee={id:'e',name:'Transferred',branchId:'branch-a',joinedOn:'2025-01-01',leftOn:null,branchTransfers:[{id:'t',effectiveDate:'2025-02-01',fromBranchId:'branch-a',toBranchId:'branch-b'}]};
+ const owner=render('src/app/workforce/employee-transfer.tsx',[],'en','SUPER_ADMIN',null,'default',{employee,reload:async()=>{}});
+ assert.match(owner,/Transfer employee/);assert.match(owner,/Transfer effective date/);assert.match(owner,/2025-02-01/);
+ const accountant=render('src/app/workforce/employee-transfer.tsx',[],'en','ACCOUNTANT',null,'default',{employee,reload:async()=>{}});assert.doesNotMatch(accountant,/>Transfer employee</);
+});
+test('exit adjustment form is restricted by role and server final-month eligibility; frozen record remains visible',()=>{
+ const row={employeeId:'e',employeeName:'Exiting',employmentType:'ON_ROLL',rate:'100.00',calendarDays:31,presentDays:1,halfDays:0,paidLeaveDays:0,unpaidDays:0,missingDates:[],payableUnits:'1',amount:'100.00',status:'DRAFT',leftOn:'2025-01-31',settlementEligible:true};
+ const data={month:'2025-01',rows:[row],total:'100.00',finalized:false};
+ assert.match(render('src/app/workforce/payroll-panel.tsx',['PAYROLL'],'en','ACCOUNTANT',()=>data),/Exit adjustment \(TSh\)/);
+ assert.doesNotMatch(render('src/app/workforce/payroll-panel.tsx',['PAYROLL'],'en','STAFF',()=>data),/Exit adjustment \(TSh\)/);
+ const saved={...data,finalized:true,runId:'run',rows:[{...row,status:'FINAL',settlementAmount:'12.34',settlementReason:'Manual agreement',baseAmount:'87.66'}]};
+ const html=render('src/app/workforce/payroll-panel.tsx',[],'en','SUPER_ADMIN',()=>saved);assert.match(html,/Frozen exit adjustment/);assert.match(html,/Manual agreement/);assert.match(html,/Reverse finalization/);assert.doesNotMatch(html,/Exit adjustment \(TSh\)/);
 });
 module.exports = {render};

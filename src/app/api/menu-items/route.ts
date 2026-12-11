@@ -1,11 +1,14 @@
+import { assertActiveNewMaterials } from "../bom-recipes/_materials";
+import { snapshotRecipes } from "../bom-recipes/_history";
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
-import { menuItems } from "@/db/schema/menu";
+import { menuItems, menuItemVariants } from "@/db/schema/menu";
 import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json, numeric, string } from "@/lib/server/http";
 import { assertAnyModule, assertModule, branchScope, hasModule, HttpError } from "@/lib/server/permissions";
 import { lockRecipeBranch, OUTPUT_UNITS, replaceRecipe } from "@/lib/server/recipe-write";
+import { businessDateString } from "@/lib/server/business-calendar";
 import { productionStation } from "@/lib/server/pos-order-policy";
 import { fanOutMenuItemToFastFoodSiblings } from "@/lib/server/fast-food-sync";
 
@@ -21,6 +24,7 @@ const columns = {
   productionStation: menuItems.productionStation,
   isActive: menuItems.isActive,
   isSemiFg: menuItems.isSemiFg,
+  soldOutOn: menuItems.soldOutOn,
   isSellable: menuItems.isSellable,
   outputUnit: menuItems.outputUnit,
   imageUrl: menuItems.imageUrl,
@@ -45,7 +49,13 @@ export async function GET(request: Request) {
       .from(menuItems)
       .where(and(scope ? eq(menuItems.branchId, scope) : undefined, recipeAccess ? undefined : and(eq(menuItems.isActive, true), eq(menuItems.isSellable, true))))
       .orderBy(menuItems.name);
-    return json({ menuItems: items });
+    const today = businessDateString();
+    const links = await db.select().from(menuItemVariants).where(scope ? eq(menuItemVariants.branchId, scope) : undefined);
+    const rows = items.map(item => {
+      const link = links.find(v => v.variantMenuItemId === item.id);
+      return { ...item, soldOutToday: item.soldOutOn === today, variantParentId: link?.menuItemId ?? null, variantLabel: link?.label ?? null };
+    });
+    return json({ menuItems: recipeAccess ? rows : rows.filter(item => !item.soldOutToday), businessDate: today });
   });
 }
 
@@ -79,7 +89,11 @@ export async function POST(request: Request) {
       await lockRecipeBranch(tx, branchId);
       const id = randomUUID();
       await tx.insert(menuItems).values({ id, branchId, name, category, price, productionStation: station, isSemiFg, isSellable, outputUnit, ...(vatRatePercent !== undefined ? { vatRatePercent } : {}), ...(productCode !== undefined ? { productCode } : {}) });
-      if (input.components !== undefined) await replaceRecipe(tx, actor, branchId, id, input.components);
+      if (input.components !== undefined) {
+        await assertActiveNewMaterials(tx, branchId, id, input.components);
+        await snapshotRecipes(tx, actor.id, id);
+        await replaceRecipe(tx, actor, branchId, id, input.components);
+      }
       else await fanOutMenuItemToFastFoodSiblings(tx, branchId, id);
       const [row] = await tx.select(columns).from(menuItems).where(eq(menuItems.id, id));
       return row;

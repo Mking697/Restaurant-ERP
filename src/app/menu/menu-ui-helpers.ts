@@ -1,6 +1,16 @@
 export type ComponentType = "RAW_MATERIAL" | "SEMI_FG";
-export interface MenuItemRow { id: string; branchId: string; name: string; category: string; price: string; outputUnit: string; productionStation: "KITCHEN" | "BAR"; isActive: boolean; isSemiFg: boolean; isSellable: boolean; imageUrl: string | null; vatRatePercent?: string; productCode?: string; }
-export interface RawMaterialRow { id: string; name: string; unit: string; category: string; }
+export interface MenuItemRow { id: string; branchId: string; name: string; category: string; price: string; outputUnit: string; productionStation: "KITCHEN" | "BAR"; isActive: boolean; isSemiFg: boolean; isSellable: boolean; imageUrl: string | null; vatRatePercent?: string; productCode?: string; soldOutToday?: boolean; soldOutOn?: string | null; variantParentId?: string | null; variantLabel?: string | null; }
+export interface RawMaterialRow { id: string; name: string; unit: string; category: string; isActive: boolean; }
+export interface MenuItemVariant { id: string; menuItemId: string; label: string; qtyMultiplier: string; isActive: boolean; }
+// Dec 2026 (real-use audit): hides a discontinued (isActive=false) material
+// from a NEW-selection picker while keeping it visible everywhere a row
+// already references it (history, existing stock, existing recipe rows) —
+// the caller must always keep showing a currently-selected id even if it
+// has since gone inactive, so an existing selection is never silently
+// dropped out from under the user.
+export function selectableMaterials(materials: RawMaterialRow[], selectedId = "") {
+  return materials.filter(material => material.isActive !== false || material.id === selectedId);
+}
 export interface BomRow { id: string; branchId: string; menuItemId: string; componentType: ComponentType; rawMaterialId: string | null; componentMenuItemId: string | null; qtyPerUnit: string; lockedByHq: boolean; }
 export interface IngredientDraft { key: string; componentType: ComponentType; componentId: string; quantity: string; search: string; locked: boolean; }
 export function normalizeQuantity(quantity: string, recipeYield: string): string {

@@ -13,7 +13,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Badge } from "@/components/ui/badge";
 import { hasCurrentModule, requestJson, useCurrentUser } from "@/lib/current-user";
 import { useBranches, useSelectedBranchId } from "@/lib/current-branch";
+import { TodayAvailability } from "./today-availability";
 import { RecipeBuilder } from "./recipe-builder";
+import { MaterialStatusPanel } from "./material-status-panel";
+import { RecipeHistory } from "./recipe-history";
+import { VariantPanel } from "./variant-panel";
 import { ProductionPanel } from "./production-panel";
 import { PreparedStockThresholdsPanel } from "./prepared-stock-thresholds-panel";
 import { SemiFgTransferPanel } from "./semi-fg-transfer-panel";
@@ -50,7 +54,8 @@ export default function MenuWorkspace() {
   const [explodeResult, setExplodeResult] = React.useState<ExplodeResult | null>(null);
   const [explodeBusy, setExplodeBusy] = React.useState(false);
 
-  const scopeKey = `${actor.id}:${selected}`;
+  const scopeKey = `${actor.id}:${actor.role}:${actor.branchId ?? ""}:${selected}`;
+  const liveScope = React.useRef(scopeKey); liveScope.current = scopeKey;
   const itemsUrl = "/api/menu-items" + (selected !== "all" ? `?branchId=${encodeURIComponent(selected)}` : "");
 
   const load = React.useCallback(async () => {
@@ -58,6 +63,7 @@ export default function MenuWorkspace() {
       requestJson<{ menuItems: MenuItemRow[] }>(itemsUrl),
       requestJson<{ rawMaterials: RawMaterialRow[] }>("/api/raw-materials"),
     ]);
+    if (liveScope.current !== scopeKey) throw new Error("Branch scope changed; reload the current scope");
     setItems(itemData.menuItems); setMaterials(materialData.rawMaterials); setLoadedScope(scopeKey);
   }, [itemsUrl, scopeKey]);
 
@@ -67,6 +73,12 @@ export default function MenuWorkspace() {
     let active = true; setLoading(true); setError("");
     load().catch(err => { if (active) setError(err instanceof Error ? err.message : "Load failed"); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
+  }, [allowed, load]);
+
+  React.useEffect(() => {
+    if (!allowed) return;
+    const timer = window.setInterval(() => { void load().catch(() => {}); }, 60_000);
+    return () => window.clearInterval(timer);
   }, [allowed, load]);
 
   const visibleItems = loadedScope === scopeKey && allowed ? items : [];
@@ -150,11 +162,15 @@ export default function MenuWorkspace() {
             <TableCell className="font-mono tabular-nums">TSh {item.price}</TableCell>
             <TableCell className="text-muted-foreground">{item.outputUnit}</TableCell>
             <TableCell className="flex flex-wrap gap-1">
+              {item.soldOutToday && <Badge variant="warning">Sold out today · EAT</Badge>}
+              {!item.isActive && <Badge variant="outline">Inactive (permanent)</Badge>}
+              {item.variantLabel && <Badge variant="secondary">Variant · {item.variantLabel}</Badge>}
               {item.isSemiFg && <Badge variant="outline">{uiText("Semi-FG")}</Badge>}
               {!item.isSellable && <Badge variant="outline">{uiText("Not sellable", "Nahi bikta")}</Badge>}
               {branches.find(b => b.id === item.branchId)?.operatingConcept === "FAST_FOOD" && <Badge variant="secondary" title={uiText("Editing the recipe here updates every other Fast Food branch too. Only price and Active/Inactive stay separate per branch.", "Yahan recipe badlne se har Fast Food branch bhi badal jaati hai. Sirf price aur Active/Inactive branch-wise alag rehta hai.")}>{uiText("Shared · Fast Food", "Shared · Fast Food")}</Badge>}
             </TableCell>
             <TableCell className="flex gap-2">
+              {(owner || actor.role === "BRANCH_MANAGER") && <TodayAvailability key={`${scopeKey}:${item.id}`} item={item} onSaved={load} />}
               <Button size="sm" variant="outline" onClick={() => openRecipe(item.id)}><Eye className="h-3.5 w-3.5" />{uiText("View recipe", "Recipe dekhein")}</Button>
               <Button size="sm" variant="outline" onClick={() => openBuilder(item)}><Pencil className="h-3.5 w-3.5" />{uiText("Edit recipe", "Recipe badlein")}</Button>
               {owner && <Button size="sm" variant="destructive" disabled={deletingId === item.id} onClick={() => deleteItem(item)}><Trash2 className="h-3.5 w-3.5" />{deletingId === item.id ? uiText("Deleting…", "Delete ho raha…") : uiText("Delete", "Delete")}</Button>}
@@ -163,12 +179,16 @@ export default function MenuWorkspace() {
         </TableBody></Table> : !error && <EmptyState icon={UtensilsCrossed} title={uiText("No menu items in this scope.", "Is scope mein koi menu item nahi hai.")} />}
       </DataCard>
 
+      {owner && <MaterialStatusPanel key={scopeKey} materials={materials} onSaved={load} />}
+
       {activeItem && <DataCard
         className="mt-4"
         title={<span className="flex items-center gap-2"><ClipboardList className="h-4 w-4 text-muted-foreground" />{uiText("Recipe for", "Recipe —")} {activeItem.name}</span>}
         action={<Badge variant="outline">{uiText("Per 1", "Har 1 ke liye")} {activeItem.outputUnit}</Badge>}
       >
         <div className="space-y-4">
+        <RecipeHistory key={`${activeItem.id}:${recipe.map(r => r.qtyPerUnit).join(",")}`} itemId={activeItem.id} materials={materials} items={visibleItems} />
+        {!activeItem.isSemiFg && !activeItem.variantParentId && <VariantPanel key={activeItem.id} item={activeItem} onSaved={load} />}
         {recipeLoading ? <TableSkeleton rows={3} cols={4} /> : recipe.length ? <Table><TableHeader><TableRow>
           <TableHead>{uiText("Component")}</TableHead><TableHead>{uiText("Type")}</TableHead>
           <TableHead>{uiText("Qty per unit", "Qty per unit")}</TableHead><TableHead>{uiText("Locked")}</TableHead>

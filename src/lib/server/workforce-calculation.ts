@@ -9,6 +9,10 @@ export function monthRange(value: unknown) {
  return {start,end:date.toISOString().slice(0,10),calendarDays:date.getUTCDate()};
 }
 export function days(start:string,end:string) { const result:string[]=[]; for(let d=new Date(start+'T00:00:00Z');d.toISOString().slice(0,10)<=end;d.setUTCDate(d.getUTCDate()+1)) result.push(d.toISOString().slice(0,10)); return result; }
+// Dec 2026 (branch-transfer continuity): small date-math helper shared by
+// workforce.ts's split-branch payroll proration (clamping a virtual
+// leftOn to the day before a transfer's effectiveDate).
+export function addDays(date:string,delta:number):string { const d=new Date(date+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()+delta); return d.toISOString().slice(0,10); }
 export function paise(value:unknown) { if(typeof value!=='string'||!/^\d{1,9}(\.\d{1,2})?$/.test(value)) throw new HttpError(400,'Rate must be a positive INR decimal string'); const [a,b='']=value.split('.'); const n=BigInt(a)*BigInt(100)+BigInt(b.padEnd(2,'0')); if(n<=BigInt(0)) throw new HttpError(400,'Rate must be positive'); return n; }
 export function money(n:bigint){ return `${n/BigInt(100)}.${String(n%BigInt(100)).padStart(2,'0')}`; }
 export type Employee = {id:string;branchId:string;name:string;employmentType:string;joinedOn:string;leftOn:string|null};
@@ -20,20 +24,36 @@ export type Leave={startDate:string;endDate:string;status:string;payType:string|
 // (despite no longer being India-coded) to avoid touching every payroll/
 // attendance caller in this same pass; behavior is fully Tanzania EAT.
 export function businessDate(now=new Date()) { return businessDateString(now); }
-export function calculatePayroll(e:Employee,rates:Rate[],marks:Mark[],leaves:Leave[],month:string,today=businessDate()){
+export type BranchTransfer={fromBranchId:string;toBranchId:string;effectiveDate:string};
+// branchId stores the last scheduled destination; the timeline is authoritative
+// for every dated read/write, including dates before the first transfer.
+export function employeeBranchOn(e:Pick<Employee,'branchId'>,transfers:BranchTransfer[],date:string){
+ const ordered=[...transfers].sort((a,b)=>a.effectiveDate.localeCompare(b.effectiveDate));
+ let branch=ordered[0]?.fromBranchId??e.branchId;
+ for(const transfer of ordered){if(transfer.effectiveDate>date)break;branch=transfer.toBranchId;}
+ return branch;
+}
+export function calculatePayroll(e:Employee,rates:Rate[],marks:Mark[],leaves:Leave[],month:string,today=businessDate(),includesDate=(date:string)=>true){
  const {start,end,calendarDays}=monthRange(month); const applicable=rates.filter(r=>r.effectiveFrom<=end).sort((a,b)=>a.effectiveFrom.localeCompare(b.effectiveFrom));
- let presentDays=0,halfDays=0,paidLeaveDays=0,unpaidDays=0,units=0,numerator=BigInt(0); const missingDates:string[]=[];
+ const denominator=BigInt(2*calendarDays),rounded=(n:bigint)=>(n+denominator/2n)/denominator;
+ let cumulative=0n,allocated=0n;
+ let presentDays=0,halfDays=0,paidLeaveDays=0,unpaidDays=0,units=0; const missingDates:string[]=[];
  const segments=new Map<string,{effectiveFrom:string;rate:string;employmentType:string;payableHalfUnits:number}>();
  for(const date of days(start,end)){
   if(date>today||date<e.joinedOn||(e.leftOn&&date>e.leftOn)) continue;
   const rate=[...applicable].reverse().find(r=>r.effectiveFrom<=date); if(!rate) throw new HttpError(409,'Compensation history missing');
   const mark=marks.find(m=>m.date===date), leave=leaves.find(l=>l.status==='APPROVED'&&l.startDate<=date&&l.endDate>=date); let u=0;
   if(mark&&leave) throw new HttpError(409,'Conflicting attendance and leave');
-  if(leave){if(leave.payType==='PAID'&&rate.employmentType==='ON_ROLL'){paidLeaveDays++;u=2;}else unpaidDays++;}
-  else if(mark?.status==='PRESENT'){presentDays++;u=2;}else if(mark?.status==='HALF_DAY'){halfDays++;u=1;}else if(mark?.status==='ABSENT') unpaidDays++;else missingDates.push(date);
-  units+=u; numerator+=paise(rate.rate)*BigInt(u)*BigInt(rate.employmentType==='OFF_ROLL'?calendarDays:1);
+  if(leave){if(leave.payType==='PAID'&&rate.employmentType==='ON_ROLL')u=2;}
+  else if(mark?.status==='PRESENT')u=2;else if(mark?.status==='HALF_DAY')u=1;
+  const before=rounded(cumulative);cumulative+=paise(rate.rate)*BigInt(u)*BigInt(rate.employmentType==='OFF_ROLL'?calendarDays:1);
+  if(!includesDate(date))continue;
+  allocated+=rounded(cumulative)-before;
+  if(leave){if(u)paidLeaveDays++;else unpaidDays++;}
+  else if(mark?.status==='PRESENT')presentDays++;else if(mark?.status==='HALF_DAY')halfDays++;else if(mark?.status==='ABSENT')unpaidDays++;else missingDates.push(date);
+  units+=u;
   const segment=segments.get(rate.effectiveFrom)??{...rate,payableHalfUnits:0};segment.payableHalfUnits+=u;segments.set(rate.effectiveFrom,segment);
  }
- const denominator=BigInt(2*calendarDays), amount=money((numerator+denominator/BigInt(2))/denominator), last=applicable.at(-1);
- return {employeeId:e.id,employeeName:e.name,branchId:e.branchId,employmentType:last?.employmentType??e.employmentType,rate:last?.rate??'0.00',calendarDays,presentDays,halfDays,paidLeaveDays,unpaidDays,missingDates,payableUnits:String(units/2),amount,status:'DRAFT' as 'DRAFT'|'FINAL',rateSegments:[...segments.values()]};
+ const amount=money(allocated), last=applicable.at(-1);
+ return {employeeId:e.id,employeeName:e.name,branchId:e.branchId,employmentType:last?.employmentType??e.employmentType,rate:last?.rate??'0.00',calendarDays,presentDays,halfDays,paidLeaveDays,unpaidDays,missingDates,payableUnits:String(units/2),amount,status:'DRAFT' as 'DRAFT'|'FINAL',rateSegments:[...segments.values()],leftOn:e.leftOn};
 }

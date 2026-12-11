@@ -20,14 +20,15 @@ export async function POST(request: Request) {
     const result = await mutate(request, async (tx, actor) => {
       const input = await body(request);
       if (!Array.isArray(input.pos) || !input.pos.length) throw new HttpError(400, "pos must be a non-empty array");
-      const items: { poId: string; receiveLines: Map<string, GrnReceiveLineInput> }[] = [];
+      const items: { poId: string; receiptId?: string; receiveLines: Map<string, GrnReceiveLineInput> }[] = [];
       for (const [i, entry] of input.pos.entries()) {
         if (!entry || typeof entry !== "object") throw new HttpError(400, `Invalid pos entry ${i + 1}`);
-        const { poId, lines } = entry as Record<string, unknown>;
+        const { poId, lines, receiptId } = entry as Record<string, unknown>;
+        if (typeof receiptId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(receiptId)) throw new HttpError(400, "receiptId must be a UUID v4");
         if (typeof poId !== "string" || !poId) throw new HttpError(400, `pos entry ${i + 1} needs a poId`);
-        const poLines = await tx.select({ rawMaterialId: centralPurchaseOrderLines.rawMaterialId }).from(centralPurchaseOrderLines).where(eq(centralPurchaseOrderLines.poId, poId));
+        const poLines = await tx.select({ id: centralPurchaseOrderLines.id, rawMaterialId: centralPurchaseOrderLines.rawMaterialId }).from(centralPurchaseOrderLines).where(eq(centralPurchaseOrderLines.poId, poId));
         if (!poLines.length) throw new HttpError(404, `Central purchase order ${poId} not found or has no lines`);
-        items.push({ poId, receiveLines: parseGrnReceiveLines(lines, poLines) });
+        items.push({ poId, receiptId: receiptId as string | undefined, receiveLines: parseGrnReceiveLines(lines, poLines) });
       }
       return receiveCentralPosBatch(tx, actor, items);
     });

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { centralPurchaseRequests, centralPurchaseOrders, centralPurchaseOrderLines, centralGrns, centralGrnLines, centralVendorInvoices, centralThreeWayMatch, centralVendorClaims } from "../../db/schema/central-purchase";
 import { vendorInvoices, purchaseOrders } from "../../db/schema/purchase";
 import type { Executor } from "./auth";
@@ -49,7 +49,7 @@ export function parseCentralLines(value: unknown, options?: { requireRate?: bool
     // (requireRate: true, the default) still requires a real rate, entered
     // only once vendor+rate are actually known.
     let rate = "0";
-    if (requireRate || (line.rate !== undefined && line.rate !== null && line.rate !== "")) {
+    if (requireRate) {
       rate = numeric(line.rate, `line ${i + 1} rate`);
       if (requireRate && Number(rate) <= 0) throw new HttpError(400, `Line ${i + 1} rate must be greater than zero`);
     }
@@ -191,6 +191,26 @@ export async function cancelCentralPurchaseRequest(tx: Executor, actor: Identity
   return row;
 }
 
+// Quantity-only Indent edits follow submission semantics. Vendor, rates and
+// value approval remain exclusively at PO creation, never at the Indent.
+export async function updateCentralPurchaseRequest(tx: Executor, actor: Identity, id: string, lines: CentralLineInput[]) {
+  const [request] = await tx.select().from(centralPurchaseRequests).where(eq(centralPurchaseRequests.id, id)).limit(1);
+  if (!request) throw new HttpError(404, "Central purchase request not found");
+  const warehouse = await assertCentralWarehouse(tx, request.warehouseId);
+  assertWarehouseManagerAccess(actor, warehouse.type);
+  if (request.status !== "PENDING_APPROVAL" && request.status !== "APPROVED") {
+    throw new HttpError(409, `Cannot edit an Indent that is already ${request.status} — cancel and raise a fresh one instead`);
+  }
+  assertModule(actor, "PURCHASE_ORDER");
+  const resolvedLines = await resolveAndAuthorizeDestinations(tx, actor, request.warehouseId, lines.map((line) => ({ ...line, rate: "0" })));
+  await tx.update(centralPurchaseRequests).set({
+    linesJson: resolvedLines, vendorId: null, valueTsh: "0", status: "APPROVED",
+    approvedById: actor.id, approvedAt: new Date(),
+  }).where(eq(centralPurchaseRequests.id, id));
+  const [row] = await tx.select().from(centralPurchaseRequests).where(eq(centralPurchaseRequests.id, id));
+  return row;
+}
+
 // Dec 2026 (Owner-requested restructure: "no option to raise a single PO
 // with multiple indents"). Replaces the old exact-match linesEqual gate:
 // an Indent (now qty-only, no rate) is "consumable" by a PO as long as
@@ -279,7 +299,10 @@ export async function cancelCentralPurchaseOrder(tx: Executor, actor: Identity, 
   const warehouse = await assertCentralWarehouse(tx, po.warehouseId);
   assertWarehouseManagerAccess(actor, warehouse.type);
   if (po.status === "CANCELLED") throw new HttpError(409, "This purchase order is already cancelled");
-  if (po.status === "RECEIVED" || po.status === "CLOSED" || po.materialReceivedAt) throw new HttpError(409, "Cannot cancel a purchase order once material has been received");
+  // Dec 2026 (multi-GRN partial receive follow-up): a PARTIALLY_RECEIVED PO
+  // already has a real GRN against it — cancelling it now would leave that
+  // GRN orphaned, so it is blocked exactly like a fully RECEIVED one.
+  if (po.status === "RECEIVED" || po.status === "CLOSED" || po.status === "PARTIALLY_RECEIVED" || po.materialReceivedAt) throw new HttpError(409, "Cannot cancel a purchase order once material has been received");
   assertCentralPoNotBilled(po.billUploadedAt);
   await tx.update(centralPurchaseOrders).set({ status: "CANCELLED" }).where(eq(centralPurchaseOrders.id, poId));
   const [row] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, poId));
@@ -291,6 +314,37 @@ export function assertCentralPoNotBilled(billUploadedAt: Date | null) {
 }
 export function assertCentralPoNotReceived(materialReceivedAt: Date | null) {
   if (materialReceivedAt) throw new HttpError(409, "Material already received for this Central purchase order");
+}
+
+// Dec 2026 (Owner-requested gap fix: multi-GRN partial receive). Mirrors
+// purchase.ts's computeOutstandingReceive one-for-one: computes, PER
+// MATERIAL (aggregated — a PO may have more than one line for the same
+// rawMaterialId across different destinations), what's still outstanding
+// = total ordered - sum of every PRIOR GRN's qtyReceived for that
+// material. Materials fully received (remaining 0) are DROPPED from the
+// returned map — see assertCentralPoReceivable below.
+export function computeCentralOutstandingReceive(
+  poLines: { rawMaterialId: string; qty: string }[],
+  priorGrnLines: { rawMaterialId: string; qtyReceived: string }[]
+): Map<string, bigint> {
+  const ordered = new Map<string, bigint>();
+  for (const l of poLines) ordered.set(l.rawMaterialId, (ordered.get(l.rawMaterialId) ?? 0n) + quantity(l.qty, true));
+  const received = new Map<string, bigint>();
+  for (const l of priorGrnLines) received.set(l.rawMaterialId, (received.get(l.rawMaterialId) ?? 0n) + quantity(l.qtyReceived, true));
+  const outstanding = new Map<string, bigint>();
+  for (const [rawMaterialId, orderedQty] of ordered) {
+    const remaining = orderedQty - (received.get(rawMaterialId) ?? 0n);
+    if (remaining < 0n) throw new HttpError(409, "Received quantity exceeds ordered quantity; reconcile this purchase order first");
+    if (remaining > 0n) outstanding.set(rawMaterialId, remaining);
+  }
+  return outstanding;
+}
+
+// A PO is still receivable as long as at least one material has a
+// remaining outstanding quantity > 0 — mirrors purchase.ts's
+// assertPoReceivable.
+export function assertCentralPoReceivable(outstanding: Map<string, bigint>) {
+  if (!outstanding.size) throw new HttpError(409, "This purchase order has already been fully received");
 }
 
 // Dec 2026 (Owner-requested purchase-flow spec: "GRN ... Batch number entry
@@ -306,54 +360,97 @@ export function assertCentralPoNotReceived(materialReceivedAt: Date | null) {
 // schema file's own v1-simplifications note), so this is a safe, exhaustive
 // key.
 export interface GrnReceiveLineInput { qtyReceived: string; batchNo: string; note: string }
-export function parseGrnReceiveLines(value: unknown, poLines: { rawMaterialId: string }[]): Map<string, GrnReceiveLineInput> {
-  if (!Array.isArray(value) || value.length !== poLines.length) throw new HttpError(400, `Receive needs a qty and batch number for exactly these ${poLines.length} line(s)`);
-  const known = new Set(poLines.map((l) => l.rawMaterialId));
+export function parseGrnReceiveLines(value: unknown, poLines: { id?: string; rawMaterialId: string }[]): Map<string, GrnReceiveLineInput> {
+  if (!Array.isArray(value) || value.length !== poLines.length) throw new HttpError(400, `Receive needs exactly ${poLines.length} lines`);
   const result = new Map<string, GrnReceiveLineInput>();
   for (const [i, raw] of value.entries()) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new HttpError(400, `Invalid receive line ${i + 1}`);
     const entry = raw as Record<string, unknown>;
-    allowedFields(entry, ["rawMaterialId", "qtyReceived", "batchNo", "note"]);
-    const rawMaterialId = string(entry.rawMaterialId, `line ${i + 1} rawMaterialId`);
-    if (!known.has(rawMaterialId)) throw new HttpError(400, `Line ${i + 1} rawMaterialId does not match any line on this purchase order`);
-    if (result.has(rawMaterialId)) throw new HttpError(400, `Line ${i + 1} duplicates an earlier line`);
-    if (entry.qtyReceived === undefined || entry.qtyReceived === null) throw new HttpError(400, `Line ${i + 1} needs a received qty`);
+    allowedFields(entry, ["poLineId", "rawMaterialId", "qtyReceived", "batchNo", "note"]);
+    const candidates = poLines.filter((l) => entry.poLineId ? l.id === entry.poLineId : l.rawMaterialId === entry.rawMaterialId);
+    if (candidates.length !== 1) throw new HttpError(400, "Identify each distinct PO line with poLineId");
+    const line = candidates[0];
+    if (entry.rawMaterialId !== undefined && entry.rawMaterialId !== line.rawMaterialId) throw new HttpError(400, "Material does not match PO line");
+    const key = line.id ?? line.rawMaterialId;
+    if (result.has(key)) throw new HttpError(400, "Duplicate receive line");
     const qtyReceived = numeric(entry.qtyReceived, `line ${i + 1} qtyReceived`);
-    const batchNo = string(entry.batchNo, `line ${i + 1} batchNo`, 50);
-    if (quantity(qtyReceived, true) > 0n && !batchNo.trim()) throw new HttpError(400, `Line ${i + 1} needs a batch number — something was actually received on it`);
-    const note = entry.note === undefined || entry.note === null ? "" : string(entry.note, `line ${i + 1} note`, 500);
-    result.set(rawMaterialId, { qtyReceived, batchNo, note });
+    const batchNo = entry.batchNo == null || entry.batchNo === "" ? "" : string(entry.batchNo, `line ${i + 1} batchNo`, 50);
+    if (quantity(qtyReceived, true) > 0n && !batchNo.trim()) throw new HttpError(400, "A positive receipt needs a batch number");
+    const note = entry.note == null || entry.note === "" ? "" : string(entry.note, `line ${i + 1} note`, 500);
+    result.set(key, { qtyReceived, batchNo, note });
   }
-  if (result.size !== known.size) throw new HttpError(400, "Every purchase order line needs a receive entry");
   return result;
 }
 
 // --- Step 3: Material Receive (creates a GRN, no stock posted yet) --------
 
-export async function receiveCentralPo(tx: Executor, actor: Identity, poId: string, receiveLines: Map<string, GrnReceiveLineInput>) {
+// Dec 2026 (Owner-requested gap fix: multi-GRN partial receive). The vendor
+// may genuinely deliver a PO across several trips — this now mirrors
+// purchase.ts's own multi-delivery support (computeOutstandingReceive):
+// a receive is accepted as long as it does not push any material's
+// cumulative received qty past its ordered qty; the PO flips to RECEIVED
+// (and locks materialReceivedAt) only once EVERY material is fully
+// covered, otherwise it sits PARTIALLY_RECEIVED, still open for a further
+// GRN against the same PO.
+export async function receiveCentralPo(tx: Executor, actor: Identity, poId: string, receiveLines: Map<string, GrnReceiveLineInput>, receiptId?: string) {
+  // All public writers run inside mutate's shared transaction/advisory lock.
   assertModule(actor, "PURCHASE_ORDER");
   const [po] = await tx.select().from(centralPurchaseOrders).where(eq(centralPurchaseOrders.id, poId)).limit(1);
   if (!po) throw new HttpError(404, "Central purchase order not found");
-  if (po.status === "PENDING_OWNER_APPROVAL") throw new HttpError(409, "This purchase order needs Owner approval before Material can be received");
   const warehouse = await assertCentralWarehouse(tx, po.warehouseId);
   assertWarehouseManagerAccess(actor, warehouse.type);
-  assertCentralPoNotReceived(po.materialReceivedAt);
   const lines = await tx.select().from(centralPurchaseOrderLines).where(eq(centralPurchaseOrderLines.poId, poId));
-  if (!lines.length) throw new Error("Central purchase order has no lines");
-  for (const l of lines) if (!receiveLines.has(l.rawMaterialId)) throw new HttpError(400, "Every purchase order line needs a receive entry");
-  // Dec 2026 (mixed-destination PO): a PO's lines may each target a
-  // different warehouse (Central vs Base Kitchen) — re-check access per
-  // distinct type actually present before letting this receive proceed.
-  await resolveAndAuthorizeDestinations(tx, actor, po.warehouseId, lines.map((l) => ({ rawMaterialId: l.rawMaterialId, qty: l.qty, rate: l.rate, warehouseId: l.warehouseId ?? undefined })));
-
-  const grnId = randomUUID();
+  if (!lines.length) throw new HttpError(409, "Central purchase order has no lines");
+  await resolveAndAuthorizeDestinations(tx, actor, po.warehouseId, lines.map((l) => ({ rawMaterialId: l.rawMaterialId, qty: l.qty, rate: l.rate, warehouseId: l.warehouseId ?? po.warehouseId })));
+  const normalized = new Map<string, GrnReceiveLineInput>();
+  for (const line of lines) {
+    const input = receiveLines.get(line.id) ?? (lines.filter((l) => l.rawMaterialId === line.rawMaterialId).length === 1 ? receiveLines.get(line.rawMaterialId) : undefined);
+    if (!input) throw new HttpError(400, "Every distinct PO line needs a receive entry");
+    quantity(input.qtyReceived, true);
+    if (quantity(input.qtyReceived, true) > 0n && !input.batchNo.trim()) throw new HttpError(400, "A positive receipt needs a batch number");
+    normalized.set(line.id, input);
+  }
+  if (receiveLines.size !== lines.length) throw new HttpError(400, "Unexpected receive lines");
+  // The caller-generated GRN primary key identifies ONE delivery, even when
+  // its acknowledgement was lost. Replay compares immutable receipt evidence,
+  // never the later quality/failed quantities, and does not post stock.
+  if (receiptId) {
+    const [existing] = await tx.select().from(centralGrns).where(eq(centralGrns.id, receiptId)).limit(1);
+    if (existing) {
+      const saved = await tx.select().from(centralGrnLines).where(eq(centralGrnLines.grnId, receiptId));
+      if (existing.poId !== poId || existing.receivedById !== actor.id || saved.length !== lines.length || saved.some((l) => {
+        const input = normalized.get(l.poLineId ?? "");
+        return !input || quantity(input.qtyReceived, true) !== quantity(l.qtyReceived, true) || input.batchNo !== l.batchNo || input.note !== l.note;
+      })) throw new HttpError(409, "Receipt identity was already used with different delivery details");
+      return { grn: existing, lines: saved };
+    }
+  }
+  if (po.status !== "CREATED" && po.status !== "PARTIALLY_RECEIVED") throw new HttpError(409, "This purchase order is not open for receiving");
+  const grns = await tx.select({ id: centralGrns.id }).from(centralGrns).where(eq(centralGrns.poId, poId));
+  const prior = grns.length ? await tx.select().from(centralGrnLines).where(inArray(centralGrnLines.grnId, grns.map((g) => g.id))) : [];
+  const remaining = new Map(lines.map((l) => [l.id, quantity(l.qty, true)]));
+  for (const old of prior) {
+    // Legacy material-only receipts may only be mapped when unambiguous.
+    const matches = old.poLineId ? lines.filter((l) => l.id === old.poLineId) : lines.filter((l) => l.rawMaterialId === old.rawMaterialId && (l.warehouseId ?? po.warehouseId) === (old.warehouseId ?? po.warehouseId) && quantity(l.rate, true) === quantity(old.rateOrdered, true));
+    if (matches.length !== 1) throw new HttpError(409, "Legacy receipt line cannot be mapped safely; reconcile it first");
+    const key = matches[0].id;
+    remaining.set(key, remaining.get(key)! - quantity(old.qtyReceived, true));
+  }
+  let total = 0n;
+  for (const line of lines) {
+    const qty = quantity(normalized.get(line.id)!.qtyReceived, true), left = remaining.get(line.id)!;
+    if (left < 0n || qty > left) throw new HttpError(409, `Received quantity exceeds outstanding quantity for PO line ${line.id}`);
+    remaining.set(line.id, left - qty); total += qty;
+  }
+  if (total === 0n) throw new HttpError(400, "At least one line must actually receive material");
+  const grnId = receiptId ?? randomUUID();
   await tx.insert(centralGrns).values({ id: grnId, poId, warehouseId: po.warehouseId, receivedById: actor.id, qualityResult: "PENDING" });
   await tx.insert(centralGrnLines).values(lines.map((l) => {
-    const receive = receiveLines.get(l.rawMaterialId)!;
-    return { id: randomUUID(), grnId, rawMaterialId: l.rawMaterialId, qtyOrdered: l.qty, qtyReceived: receive.qtyReceived, rateOrdered: l.rate, batchNo: receive.batchNo, note: receive.note, warehouseId: l.warehouseId ?? po.warehouseId };
+    const input = normalized.get(l.id)!;
+    return { id: randomUUID(), grnId, poLineId: l.id, rawMaterialId: l.rawMaterialId, qtyOrdered: l.qty, qtyReceived: input.qtyReceived, rateOrdered: l.rate, batchNo: input.batchNo, note: input.note, warehouseId: l.warehouseId ?? po.warehouseId };
   }));
-  await tx.update(centralPurchaseOrders).set({ materialReceivedAt: new Date(), status: "RECEIVED" }).where(eq(centralPurchaseOrders.id, poId));
-
+  const complete = [...remaining.values()].every((q) => q === 0n);
+  await tx.update(centralPurchaseOrders).set(complete ? { materialReceivedAt: new Date(), status: "RECEIVED" } : { status: "PARTIALLY_RECEIVED" }).where(eq(centralPurchaseOrders.id, poId));
   const [grn] = await tx.select().from(centralGrns).where(eq(centralGrns.id, grnId));
   const grnLines = await tx.select().from(centralGrnLines).where(eq(centralGrnLines.grnId, grnId));
   return { grn, lines: grnLines };
@@ -369,7 +466,7 @@ export async function receiveCentralPo(tx: Executor, actor: Identity, poId: stri
 // PO. All POs in one batch must share the same vendor (a real multi-PO
 // receive is "this vendor's truck brought several orders at once", never
 // an arbitrary mix of unrelated vendors).
-export async function receiveCentralPosBatch(tx: Executor, actor: Identity, items: { poId: string; receiveLines: Map<string, GrnReceiveLineInput> }[]) {
+export async function receiveCentralPosBatch(tx: Executor, actor: Identity, items: { poId: string; receiptId?: string; receiveLines: Map<string, GrnReceiveLineInput> }[]) {
   if (!items.length) throw new HttpError(400, "Select at least one purchase order to receive");
   if (new Set(items.map((i) => i.poId)).size !== items.length) throw new HttpError(400, "Duplicate purchase order in this batch");
   const vendorIds = new Set<string>();
@@ -380,7 +477,7 @@ export async function receiveCentralPosBatch(tx: Executor, actor: Identity, item
   }
   if (vendorIds.size > 1) throw new HttpError(400, "All purchase orders in one receive batch must be from the same vendor");
   const results: { grn: typeof centralGrns.$inferSelect; lines: (typeof centralGrnLines.$inferSelect)[] }[] = [];
-  for (const item of items) results.push(await receiveCentralPo(tx, actor, item.poId, item.receiveLines));
+  for (const item of items) results.push(await receiveCentralPo(tx, actor, item.poId, item.receiveLines, item.receiptId));
   return { received: results };
 }
 
@@ -403,13 +500,22 @@ export async function recordCentralGrnQuality(tx: Executor, actor: Identity, grn
   if (result !== "PASS" && !failedLines.length) throw new HttpError(400, "FAIL/PARTIAL requires at least one failed line");
   if (result === "PASS" && failedLines.length) throw new HttpError(400, "PASS cannot have failed lines");
 
-  const failedByLine = new Map(failedLines.map((f) => [f.lineId, f.qtyFailed]));
-  for (const line of lines) {
-    const qtyFailed = failedByLine.get(line.id);
-    if (qtyFailed === undefined) continue;
-    if (quantity(qtyFailed, true) > quantity(line.qtyReceived, true)) throw new HttpError(400, `qtyFailed exceeds qtyReceived for line ${line.id}`);
-    await tx.update(centralGrnLines).set({ qtyFailed }).where(eq(centralGrnLines.id, line.id));
+  const failedByLine = new Map<string, string>();
+  for (const failure of failedLines) {
+    if (failedByLine.has(failure.lineId) || !lines.some((l) => l.id === failure.lineId)) throw new HttpError(400, "Unknown or duplicate failed line");
+    const failed = quantity(failure.qtyFailed, true);
+    if (failed <= 0n) throw new HttpError(400, "Failed qty must be positive");
+    failedByLine.set(failure.lineId, failure.qtyFailed);
   }
+  let totalReceived = 0n, totalFailed = 0n;
+  for (const line of lines) {
+    const received = quantity(line.qtyReceived, true), failed = quantity(failedByLine.get(line.id) ?? "0", true);
+    if (failed > received) throw new HttpError(400, `qtyFailed exceeds qtyReceived for line ${line.id}`);
+    totalReceived += received; totalFailed += failed;
+  }
+  const actualResult = totalFailed === 0n ? "PASS" : totalFailed === totalReceived ? "FAIL" : "PARTIAL";
+  if (result !== actualResult) throw new HttpError(400, "Quality result contradicts the failed quantities");
+  for (const [lineId, qtyFailed] of failedByLine) await tx.update(centralGrnLines).set({ qtyFailed }).where(eq(centralGrnLines.id, lineId));
 
   // Dec 2026 (real-use audit fix): exact accepted-value accumulation for
   // postCentralGrnAcceptedJournal below — same bigint-scale discipline as
@@ -505,15 +611,16 @@ export async function createCentralVendorInvoice(tx: Executor, actor: Identity, 
   const warehouse = await assertCentralWarehouse(tx, po.warehouseId);
   assertWarehouseManagerAccess(actor, warehouse.type);
   if (po.status !== "RECEIVED") throw new HttpError(409, "Material must be received before recording an invoice");
-  const [grn] = await tx.select().from(centralGrns).where(eq(centralGrns.poId, poId)).limit(1);
-  if (!grn || grn.qualityResult === "PENDING") throw new HttpError(409, "Quality check must be recorded before recording an invoice");
+  const grns = await tx.select().from(centralGrns).where(eq(centralGrns.poId, poId));
+  const grn = grns[0];
+  if (!grn || grns.some((g) => g.qualityResult === "PENDING")) throw new HttpError(409, "Quality check must be recorded for every delivery before recording an invoice");
   const [existing] = await tx.select({ id: centralVendorInvoices.id }).from(centralVendorInvoices).where(eq(centralVendorInvoices.poId, poId)).limit(1);
   if (existing) throw new HttpError(409, "An invoice is already recorded for this purchase order");
 
   const parsed = parseInvoiceInput(input);
   await assertCentralVendorInvoiceNumberNotDuplicated(tx, po.vendorId, parsed.invoiceNumber);
   const poLines = await tx.select({ qty: centralPurchaseOrderLines.qty, rate: centralPurchaseOrderLines.rate }).from(centralPurchaseOrderLines).where(eq(centralPurchaseOrderLines.poId, poId));
-  const grnLines = await tx.select({ qtyReceived: centralGrnLines.qtyReceived, qtyFailed: centralGrnLines.qtyFailed, rateOrdered: centralGrnLines.rateOrdered }).from(centralGrnLines).where(eq(centralGrnLines.grnId, grn.id));
+  const grnLines = await tx.select({ qtyReceived: centralGrnLines.qtyReceived, qtyFailed: centralGrnLines.qtyFailed, rateOrdered: centralGrnLines.rateOrdered }).from(centralGrnLines).where(inArray(centralGrnLines.grnId, grns.map((g) => g.id)));
   const match = computeThreeWayMatch({ poLines, grnLines, invoiceAmount: parsed.amount, taxAdjustmentInr: parsed.taxAdjustmentInr });
 
   const invoiceId = randomUUID();
@@ -603,16 +710,17 @@ export async function resubmitCentralVendorInvoice(tx: Executor, actor: Identity
   if (match.paymentStatus !== "THREE_WAY_LOCKED") throw new HttpError(409, "This purchase order is not locked on a 3-way mismatch — nothing to correct");
 
   const parsed = parseInvoiceInput(input);
-  const [grn] = await tx.select().from(centralGrns).where(eq(centralGrns.poId, poId)).limit(1);
-  if (!grn) throw new HttpError(409, "No GRN recorded for this purchase order");
+  const grns = await tx.select().from(centralGrns).where(eq(centralGrns.poId, poId));
+  if (!grns.length || grns.some((g) => g.qualityResult === "PENDING")) throw new HttpError(409, "Every delivery needs a quality decision before invoice correction");
   const poLines = await tx.select({ qty: centralPurchaseOrderLines.qty, rate: centralPurchaseOrderLines.rate }).from(centralPurchaseOrderLines).where(eq(centralPurchaseOrderLines.poId, poId));
-  const grnLines = await tx.select({ qtyReceived: centralGrnLines.qtyReceived, qtyFailed: centralGrnLines.qtyFailed, rateOrdered: centralGrnLines.rateOrdered }).from(centralGrnLines).where(eq(centralGrnLines.grnId, grn.id));
+  const grnLines = await tx.select({ qtyReceived: centralGrnLines.qtyReceived, qtyFailed: centralGrnLines.qtyFailed, rateOrdered: centralGrnLines.rateOrdered }).from(centralGrnLines).where(inArray(centralGrnLines.grnId, grns.map((g) => g.id)));
   const recomputed = computeThreeWayMatch({ poLines, grnLines, invoiceAmount: parsed.amount, taxAdjustmentInr: parsed.taxAdjustmentInr });
 
   await tx.update(centralVendorInvoices).set({
     invoiceNumber: parsed.invoiceNumber, amount: parsed.amount, taxAdjustmentInr: parsed.taxAdjustmentInr, taxAdjustmentNote: parsed.taxAdjustmentNote, submittedById: actor.id, uploadedAt: new Date(),
   }).where(eq(centralVendorInvoices.id, invoice.id));
   await tx.update(centralThreeWayMatch).set({
+    poTotalInr: recomputed.poTotalInr, grnAcceptedTotalInr: recomputed.grnAcceptedTotalInr,
     invoiceAdjustedTotalInr: recomputed.invoiceAdjustedTotalInr, matched: recomputed.matched, mismatchReason: recomputed.mismatchReason,
     paymentStatus: recomputed.matched ? "PENDING" : "THREE_WAY_LOCKED", lockedAt: recomputed.matched ? null : new Date(),
   }).where(eq(centralThreeWayMatch.id, match.id));

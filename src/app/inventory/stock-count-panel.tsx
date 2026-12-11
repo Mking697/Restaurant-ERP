@@ -11,7 +11,7 @@ import { ClipboardList, ClipboardCheck } from "lucide-react";
 type CountLine = { id: string; rawMaterialId: string; name: string; unit: string; expectedQty: string | null; physicalQty: string | null; varianceReason: string | null };
 type CountDetail = { id: string; branchId: string; countNumber: string; status: "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED"; startedById: string; submittedById: string | null; approvedById: string | null; reviewNote: string; lines: CountLine[] };
 type CountSummary = { id: string; branchId: string; status: CountDetail["status"]; startedAt: string; submittedAt: string | null; approvedAt: string | null };
-type RawMaterial = { id: string; name: string; unit: string };
+type RawMaterial = { id: string; name: string; unit: string; isActive?: boolean };
 const inputClass = "w-full rounded border p-2";
 
 export function StockCountPanel({ branchId, refreshToken = 0 }: { branchId: string; refreshToken?: number }) {
@@ -120,10 +120,10 @@ export function StockCountPanel({ branchId, refreshToken = 0 }: { branchId: stri
     {starting && <form onSubmit={startCount}><fieldset disabled={busy} className="space-y-3 rounded-xl border bg-card p-4 sm:p-5">
       <div className="flex items-center justify-between gap-2">
         <h3>{uiText("Select raw materials to count")}</h3>
-        <Button type="button" size="sm" variant="outline" disabled={!materials.length} onClick={() => setPicked(new Set(materials.map((material) => material.id)))}>{uiText("Select all active materials", "Sabhi active materials chunein")}</Button>
+        <Button type="button" size="sm" variant="outline" disabled={!materials.length} onClick={() => setPicked(new Set(materials.filter((material) => material.isActive !== false).map((material) => material.id)))}>{uiText("Select all active materials", "Sabhi active materials chunein")}</Button>
       </div>
       <div className="grid gap-1" role="group" aria-label={uiText("Raw materials to count")}>
-        {materials.map((material) => <label key={material.id} className="flex items-center gap-2">
+        {materials.filter((material) => material.isActive !== false).map((material) => <label key={material.id} className="flex items-center gap-2">
           <input type="checkbox" checked={picked.has(material.id)} onChange={(e) => setPicked((prev) => { const next = new Set(prev); if (e.target.checked) next.add(material.id); else next.delete(material.id); return next; })} />
           {material.name} ({material.unit})
         </label>)}

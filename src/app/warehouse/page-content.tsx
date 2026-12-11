@@ -32,7 +32,7 @@ import { ExportButton } from "@/components/export-button";
 interface WarehouseRow { id: string; type: "CENTRAL" | "BRANCH" | "BASE_KITCHEN"; branchId: string | null; name: string; address?: string; createdAt: string; }
 interface Allocation { id: string; batchNo: string; expiryDate: string | null; expiryStatus: string; qtyDispatched: string; qtyReceived: string | null; }
 interface TransferRow { allocations: Allocation[]; id: string; fromWarehouseId: string; toWarehouseId: string; rawMaterialId: string; qtyDispatched: string; qtyReceived: string | null; status: "DISPATCHED" | "RECEIVED" | "CANCELLED"; dispatchedAt: string; receivedAt: string | null; }
-interface RawMaterialRow { id: string; name: string; unit: string; sourceWarehouseType?: "CENTRAL" | "BASE_KITCHEN"; description?: string; brand?: string; category?: string; price?: string | null; }
+interface RawMaterialRow { id: string; name: string; unit: string; sourceWarehouseType?: "CENTRAL" | "BASE_KITCHEN"; description?: string; brand?: string; category?: string; price?: string | null; isActive?: boolean; }
 interface PendingRequirementRow { kind: "INDENT" | "REQUISITION"; lineId: string; branchId: string; branchName: string; rawMaterialId: string; materialName: string; unit: string; qtyRequested: string; qtyIssued: string; qtyRemaining: string; raisedAt: string; }
 
 const STATUS_VARIANT: Record<string, "warning" | "success" | "destructive"> = { DISPATCHED: "warning", RECEIVED: "success", CANCELLED: "destructive" };
@@ -196,8 +196,8 @@ export default function WarehousePage() {
     if (!current()) return;
     setError("");
     const sourceList = type === "CENTRAL" ? centralWarehouses : baseKitchenWarehouses;
-    const matchingMaterial = materials.find((m) => (m.sourceWarehouseType ?? "CENTRAL") === type);
-    setRawMaterialId(matchingMaterial?.id ?? materials[0]?.id ?? "");
+    const matchingMaterial = materials.find((m) => (m.isActive !== false && (m.sourceWarehouseType ?? "CENTRAL") === type));
+    setRawMaterialId(matchingMaterial?.id ?? "");
     setFromWarehouseId(sourceList[0]?.id ?? "");
     setToWarehouseId(myBranchWarehouse?.id ?? "");
     setQtyDispatched("1"); setIndentLineId(""); setRequisitionLineId(""); setAdHocRequestId("");
@@ -470,7 +470,7 @@ export default function WarehousePage() {
       <DialogContent><DialogHeader><DialogTitle>{uiText("Dispatch Stock Transfer")}</DialogTitle><DialogDescription>{uiText("Central or Base Kitchen → Branch only. FEFO selects eligible lots and preserves original expiry. Expired / HELD / unknown-expiry stock is blocked. Branch inventory updates on receipt.", "Central ya Base Kitchen → Branch hi. Branch inventory sirf receive confirm hone par update hoti hai.")}</DialogDescription></DialogHeader>
         {(!centralWarehouses.length && !baseKitchenWarehouses.length) || !branchWarehouses.length ? <p role="alert" className="text-destructive">{uiText("Create a CENTRAL or BASE_KITCHEN warehouse and a BRANCH warehouse first.")}</p> : <form onSubmit={dispatchTransfer}><fieldset disabled={dispatchBusy} className="space-y-3">
           {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
-          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Raw material")}</span><Select required value={rawMaterialId} onChange={(e) => setRawMaterialId(e.target.value)}><option value="">{uiText("Select")}</option>{materials.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select></label>
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Raw material")}</span><Select required value={rawMaterialId} onChange={(e) => setRawMaterialId(e.target.value)}><option value="">{uiText("Select")}</option>{materials.filter(m => m.isActive !== false).map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select></label>
           <label className="block space-y-1 text-xs font-medium"><span>{selectedMaterialSource === "BASE_KITCHEN" ? uiText("From (Base Kitchen)", "From (Base Kitchen)") : uiText("From (Central)")}</span><Select required value={fromWarehouseId} onChange={(e) => setFromWarehouseId(e.target.value)}>{!fromOptions.length && <option value="">{uiText("No matching warehouse yet")}</option>}{fromOptions.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</Select></label>
           <label className="block space-y-1 text-xs font-medium"><span>{uiText("To (Branch)")}</span><Select required disabled={!isOwner} value={toWarehouseId} onChange={(e) => setToWarehouseId(e.target.value)}><option value="">{uiText("Select")}</option>{branchWarehouses.map((w) => <option key={w.id} value={w.id}>{w.name} — {branchLabel(w.branchId)}</option>)}</Select></label>
           <label className="block space-y-1 text-xs font-medium"><span>{uiText("Qty dispatched")}</span><Input required type="number" min="0.001" step="0.001" value={qtyDispatched} onChange={(e) => setQtyDispatched(e.target.value)} /></label>

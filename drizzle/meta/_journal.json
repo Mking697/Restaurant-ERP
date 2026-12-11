@@ -603,6 +603,20 @@
       "when": 1796967933479,
       "tag": "0085_ancient_ender_wiggin",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796970698698,
+      "tag": "0086_noisy_madame_masque",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1796982083084,
+      "tag": "0087_petite_quentin_quire",
+      "breakpoints": true
     }
   ]
 }

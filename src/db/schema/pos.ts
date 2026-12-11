@@ -5,8 +5,31 @@ import { users } from "./auth";
 
 export const orderChannelEnum = pgEnum("order_channel", ["DINE_IN", "TAKEAWAY", "SWIGGY", "ZOMATO", "PIKI", "BOLT_FOOD", "SELCOM_DUKA", "KUKURICO"]);
 export const orderStatusEnum = pgEnum("order_status", ["OPEN", "PAID", "COMPLETED", "VOIDED"]);
-export const posAttemptActionEnum = pgEnum("pos_attempt_action", ["CREATE", "ADD_LINES", "SETTLE"]);
+// Table relocation only; this does not merge bills or move dispatched lines.
+export const posAttemptActionEnum = pgEnum("pos_attempt_action", ["CREATE", "ADD_LINES", "SETTLE", "CHANGE_TABLE"]);
 export const posTicketStationEnum = pgEnum("pos_ticket_station", ["KITCHEN", "BAR"]);
+
+// Explicit branch table configuration; clearance records the exact operational
+// evidence acknowledged, not a timeout. New tables require a first clean check.
+export const posDiningTables = pgTable("pos_dining_tables", {
+  id: text("id").primaryKey(),
+  branchId: text("branch_id").notNull().references(() => branches.id),
+  tableNo: text("table_no").notNull(),
+  clearedEvidence: text("cleared_evidence").notNull().default(""),
+  revision: integer("revision").notNull().default(1),
+}, table => [uniqueIndex("pos_dining_tables_branch_number_unique").on(table.branchId, table.tableNo)]);
+
+export const posTableActions = pgTable("pos_table_actions", {
+  id: text("id").primaryKey(),
+  branchId: text("branch_id").notNull().references(() => branches.id),
+  tableId: text("table_id").notNull().references(() => posDiningTables.id),
+  actorId: text("actor_id").notNull().references(() => users.id),
+  action: text("action").notNull(),
+  requestKey: text("request_key").notNull(),
+  requestJson: jsonb("request_json").notNull(),
+  responseJson: jsonb("response_json").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, table => [uniqueIndex("pos_table_actions_branch_key_unique").on(table.branchId, table.requestKey)]);
 
 export const posOrders = pgTable(
   "pos_orders",
@@ -41,6 +64,8 @@ export const posOrders = pgTable(
     // bare percentage.
     discountReason: text("discount_reason").notNull().default(""),
     taxAmount: numeric("tax_amount", { precision: 10, scale: 2 }).notNull().default("0"),
+    // Reserved: nonzero collection requires approved tax and ledger policy.
+    tipAmount: numeric("tip_amount", { precision: 10, scale: 2 }).notNull().default("0"),
     totalAmount: numeric("total_amount", { precision: 10, scale: 2 }).notNull(),
     // Multi-currency (confirmed scope: NRI/export billing). totalAmount
     // above is ALWAYS the VAT invoice-of-record in INR — these three

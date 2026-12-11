@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
-import { aggregatorOrders, ledgerAccounts, journalEntries, journalPostingFailures, pettyCashEntries } from "@/db/schema/accounts";
+import { aggregatorOrders, bankReconciliations, ledgerAccounts, journalEntries, journalPostingFailures, pettyCashEntries } from "@/db/schema/accounts";
 import { branches } from "@/db/schema/platform";
 import type { Executor } from "./auth";
 import { assertModule, branchScope, HttpError, type Identity } from "./permissions";
@@ -483,7 +483,7 @@ export async function postWastageReclassJournal(tx: Executor, actor: Identity, e
 function isAggregatorTenderType(tenderType: string): boolean {
   return (AGGREGATOR_CHANNELS as readonly string[]).includes(tenderType) || (LEGACY_AGGREGATOR_CHANNELS as readonly string[]).includes(tenderType);
 }
-export async function postPosSaleJournal(tx: Executor, actor: Identity, order: { id: string; branchId: string; tenderType: string; subtotal: string; taxAmount: string }, splitTenders?: { tenderType: string; amount: string }[]) {
+export async function postPosSaleJournal(tx: Executor, actor: Identity, order: { id: string; branchId: string; tenderType: string; subtotal: string; taxAmount: string; tipAmount?: string }, splitTenders?: { tenderType: string; amount: string }[]) {
   if (isAggregatorTenderType(order.tenderType)) return null;
   // Fail-safe by design, unlike every other posting function in this file:
   // a POS sale happens dozens of times a minute from Cashier/Waiter devices
@@ -498,11 +498,21 @@ export async function postPosSaleJournal(tx: Executor, actor: Identity, order: {
   try {
     const byCode = await accountsByCode(tx);
     const revenue = requireAccount(byCode, "4000"), vatPayable = requireAccount(byCode, "2100");
+    // Dec 2026 (Tier2 #10, Owner decision): a tip/service-charge is a pure
+    // pass-through liability to staff — Debit the SAME Cash-or-Bank account
+    // the sale itself debited (money genuinely received), Credit Tips
+    // Payable (2200). Never touches Sales Revenue or VAT Payable.
+    const tipPaise = order.tipAmount ? paise(order.tipAmount) : 0n;
     if (!splitTenders || splitTenders.length <= 1) {
       const debit = requireAccount(byCode, order.tenderType === "CASH" ? "1000" : "1020");
       const net = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale revenue", debitAccountId: debit, creditAccountId: revenue, amount: order.subtotal, referenceType: "POS_SALE", referenceId: order.id, leg: 0, createdById: actor.id });
       const vat = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale VAT collected", debitAccountId: debit, creditAccountId: vatPayable, amount: order.taxAmount, referenceType: "POS_SALE", referenceId: order.id, leg: 1, createdById: actor.id });
-      return { net, vat };
+      let tip: Awaited<ReturnType<typeof postJournalLeg>> | null = null;
+      if (tipPaise > 0n) {
+        const tipsPayable = requireAccount(byCode, "2200");
+        tip = await postJournalLeg(tx, { branchId: order.branchId, description: "POS tip/service-charge collected (owed to staff)", debitAccountId: debit, creditAccountId: tipsPayable, amount: order.tipAmount!, referenceType: "POS_SALE", referenceId: order.id, leg: 2, createdById: actor.id });
+      }
+      return { net, vat, tip };
     }
     const cash = requireAccount(byCode, "1000"), bank = requireAccount(byCode, "1020");
     const totalPaise = paise(order.subtotal) + paise(order.taxAmount);
@@ -514,7 +524,18 @@ export async function postPosSaleJournal(tx: Executor, actor: Identity, order: {
     const netBank = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale revenue (non-cash portion of split)", debitAccountId: bank, creditAccountId: revenue, amount: decimal(subtotalPaise - cashSubtotalPaise), referenceType: "POS_SALE", referenceId: order.id, leg: 1, createdById: actor.id });
     const vatCash = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale VAT collected (cash portion of split)", debitAccountId: cash, creditAccountId: vatPayable, amount: decimal(cashTaxPaise), referenceType: "POS_SALE", referenceId: order.id, leg: 2, createdById: actor.id });
     const vatBank = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale VAT collected (non-cash portion of split)", debitAccountId: bank, creditAccountId: vatPayable, amount: decimal(taxPaise - cashTaxPaise), referenceType: "POS_SALE", referenceId: order.id, leg: 3, createdById: actor.id });
-    return { net: netCash ?? netBank, vat: vatCash ?? vatBank };
+    let tipCash: Awaited<ReturnType<typeof postJournalLeg>> | null = null, tipBank: Awaited<ReturnType<typeof postJournalLeg>> | null = null;
+    if (tipPaise > 0n) {
+      const tipsPayable = requireAccount(byCode, "2200");
+      // Same cash:total split ratio used for the sale/VAT legs above, so a
+      // split-tender tip still reconciles exactly against the physical
+      // cash drawer vs electronic settlement, never guessed.
+      const cashTipPaise = totalPaise === 0n ? tipPaise : (tipPaise * cashPaise) / totalPaise;
+      if (cashTipPaise > 0n) tipCash = await postJournalLeg(tx, { branchId: order.branchId, description: "POS tip collected (cash portion of split, owed to staff)", debitAccountId: cash, creditAccountId: tipsPayable, amount: decimal(cashTipPaise), referenceType: "POS_SALE", referenceId: order.id, leg: 4, createdById: actor.id });
+      const bankTipPaise = tipPaise - cashTipPaise;
+      if (bankTipPaise > 0n) tipBank = await postJournalLeg(tx, { branchId: order.branchId, description: "POS tip collected (non-cash portion of split, owed to staff)", debitAccountId: bank, creditAccountId: tipsPayable, amount: decimal(bankTipPaise), referenceType: "POS_SALE", referenceId: order.id, leg: 5, createdById: actor.id });
+    }
+    return { net: netCash ?? netBank, vat: vatCash ?? vatBank, tip: tipCash ?? tipBank };
   } catch (err) {
     await recordJournalPostingFailure(tx, { branchId: order.branchId, referenceType: "POS_SALE", referenceId: order.id, description: "POS sale revenue/VAT", error: err });
     return null;
@@ -538,16 +559,22 @@ export async function postPosSaleJournal(tx: Executor, actor: Identity, order: {
  * concern — the void itself, restock/waste and the reversal audit record
  * always complete regardless; a swallowed failure here is logged, not
  * silently invisible). */
-export async function postPosSaleVoidJournal(tx: Executor, actor: Identity, order: { id: string; branchId: string; tenderType: string; subtotal: string; taxAmount: string }, splitTenders?: { tenderType: string; amount: string }[]) {
+export async function postPosSaleVoidJournal(tx: Executor, actor: Identity, order: { id: string; branchId: string; tenderType: string; subtotal: string; taxAmount: string; tipAmount?: string }, splitTenders?: { tenderType: string; amount: string }[]) {
   if (isAggregatorTenderType(order.tenderType)) return null;
   try {
     const byCode = await accountsByCode(tx);
     const revenue = requireAccount(byCode, "4000"), vatPayable = requireAccount(byCode, "2100");
+    const tipPaise = order.tipAmount ? paise(order.tipAmount) : 0n;
     if (!splitTenders || splitTenders.length <= 1) {
       const cashOrBank = requireAccount(byCode, order.tenderType === "CASH" ? "1000" : "1020");
       const net = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale reversed (void)", debitAccountId: revenue, creditAccountId: cashOrBank, amount: order.subtotal, referenceType: "POS_SALE_VOID", referenceId: order.id, leg: 0, createdById: actor.id });
       const vat = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale VAT reversed (void)", debitAccountId: vatPayable, creditAccountId: cashOrBank, amount: order.taxAmount, referenceType: "POS_SALE_VOID", referenceId: order.id, leg: 1, createdById: actor.id });
-      return { net, vat };
+      let tip: Awaited<ReturnType<typeof postJournalLeg>> | null = null;
+      if (tipPaise > 0n) {
+        const tipsPayable = requireAccount(byCode, "2200");
+        tip = await postJournalLeg(tx, { branchId: order.branchId, description: "POS tip reversed (void, owed to staff cancelled)", debitAccountId: tipsPayable, creditAccountId: cashOrBank, amount: order.tipAmount!, referenceType: "POS_SALE_VOID", referenceId: order.id, leg: 2, createdById: actor.id });
+      }
+      return { net, vat, tip };
     }
     const cash = requireAccount(byCode, "1000"), bank = requireAccount(byCode, "1020");
     const totalPaise = paise(order.subtotal) + paise(order.taxAmount);
@@ -559,7 +586,15 @@ export async function postPosSaleVoidJournal(tx: Executor, actor: Identity, orde
     const netBank = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale revenue reversed (void, non-cash portion of split)", debitAccountId: revenue, creditAccountId: bank, amount: decimal(subtotalPaise - cashSubtotalPaise), referenceType: "POS_SALE_VOID", referenceId: order.id, leg: 1, createdById: actor.id });
     const vatCash = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale VAT reversed (void, cash portion of split)", debitAccountId: vatPayable, creditAccountId: cash, amount: decimal(cashTaxPaise), referenceType: "POS_SALE_VOID", referenceId: order.id, leg: 2, createdById: actor.id });
     const vatBank = await postJournalLeg(tx, { branchId: order.branchId, description: "POS sale VAT reversed (void, non-cash portion of split)", debitAccountId: vatPayable, creditAccountId: bank, amount: decimal(taxPaise - cashTaxPaise), referenceType: "POS_SALE_VOID", referenceId: order.id, leg: 3, createdById: actor.id });
-    return { net: netCash ?? netBank, vat: vatCash ?? vatBank };
+    let tipCash: Awaited<ReturnType<typeof postJournalLeg>> | null = null, tipBank: Awaited<ReturnType<typeof postJournalLeg>> | null = null;
+    if (tipPaise > 0n) {
+      const tipsPayable = requireAccount(byCode, "2200");
+      const cashTipPaise = totalPaise === 0n ? tipPaise : (tipPaise * cashPaise) / totalPaise;
+      if (cashTipPaise > 0n) tipCash = await postJournalLeg(tx, { branchId: order.branchId, description: "POS tip reversed (void, cash portion of split)", debitAccountId: tipsPayable, creditAccountId: cash, amount: decimal(cashTipPaise), referenceType: "POS_SALE_VOID", referenceId: order.id, leg: 4, createdById: actor.id });
+      const bankTipPaise = tipPaise - cashTipPaise;
+      if (bankTipPaise > 0n) tipBank = await postJournalLeg(tx, { branchId: order.branchId, description: "POS tip reversed (void, non-cash portion of split)", debitAccountId: tipsPayable, creditAccountId: bank, amount: decimal(bankTipPaise), referenceType: "POS_SALE_VOID", referenceId: order.id, leg: 5, createdById: actor.id });
+    }
+    return { net: netCash ?? netBank, vat: vatCash ?? vatBank, tip: tipCash ?? tipBank };
   } catch (err) {
     await recordJournalPostingFailure(tx, { branchId: order.branchId, referenceType: "POS_SALE_VOID", referenceId: order.id, description: "POS sale reversed (void)", error: err });
     return null;
@@ -731,6 +766,11 @@ export const SEED_LEDGER_ACCOUNTS = [
   // below), which previously only existed as a separate tracked table with
   // no General Ledger presence.
   { code: "1100", name: "Accounts Receivable", type: "ASSET" as const },
+  // Dec 2026 (Tier2 #10, Owner decision): a collected tip/service-charge is
+  // the STAFF's money, never the restaurant's own revenue — it is a pure
+  // pass-through liability (owed OUT to staff), never touches Sales
+  // Revenue/VAT. See postPosSaleJournal's tip leg below.
+  { code: "2200", name: "Tips Payable", type: "LIABILITY" as const },
   // Dec 2026 (real-use audit fix): HQ-level asset — goods HQ has received
   // from a vendor and paid/will pay for, sitting in the Central/Base
   // Kitchen warehouse, not yet attributed to any branch. Debited at Central
@@ -826,4 +866,53 @@ export async function computeBalanceSheet(tx: Executor, branchId: string) {
   const totals = { asset: sumSection(assets), liability: sumSection(liabilities), equity: sumSection(equity) };
   const balanced = paise(totals.asset) === paise(totals.liability) + paise(totals.equity);
   return { branchId, seeded: true, assets, liabilities, equity, totals, balanced, notes: BALANCE_SHEET_NOTES };
+}
+
+// Dated, append-only checkpoints. Ledger posting date is authoritative;
+// a bank statement day closes at the following midnight in Tanzania EAT.
+function assertBankReconciliationActor(actor: Identity) {
+  if (actor.role !== "SUPER_ADMIN" && actor.role !== "ACCOUNTANT") throw new HttpError(403, "Owner or Accountant access required");
+}
+export const BANK_ACCOUNT_CODE = "1020";
+export function parseBankReconciliationInput(input: Record<string, unknown>) {
+  const fields = ["branchId", "statementDate", "enteredBalanceTsh"];
+  if (Object.keys(input).some(key => !fields.includes(key))) throw new HttpError(400, "Unexpected field");
+  const branchId = text(input.branchId, "branchId", 1, 200);
+  const statementDate = ledgerDate(input.statementDate);
+  if ((input.statementDate as string) > businessDateString()) throw new HttpError(400, "Future statement date forbidden");
+  const raw=input.enteredBalanceTsh;
+  if(typeof raw!=="string"||! /^-?(0|[1-9]\d{0,11})(\.\d{1,2})?$/.test(raw))throw new HttpError(400,"Invalid enteredBalanceTsh");
+  const enteredBalanceTsh=decimal(paise(raw));
+  return { branchId, statementDate, enteredBalanceTsh };
+}
+export async function computeBankBalanceAsOf(tx:Executor,branchId:string,statementDate:string){
+  ledgerDate(statementDate);
+  const accounts=await tx.select({id:ledgerAccounts.id}).from(ledgerAccounts).where(and(eq(ledgerAccounts.code,BANK_ACCOUNT_CODE),or(eq(ledgerAccounts.branchId,branchId),isNull(ledgerAccounts.branchId))));
+  if(!accounts.length)throw new HttpError(409,"Bank account 1020 is not seeded");
+  const accountIds=accounts.map(a=>a.id),cutoff=businessDateRange(statementDate).end;
+  const [row]=await tx.select({balance:sql<string>`coalesce(sum(case when ${journalEntries.debitAccountId} in ${accountIds} then ${journalEntries.amount} else 0 end - case when ${journalEntries.creditAccountId} in ${accountIds} then ${journalEntries.amount} else 0 end),0)::numeric(20,2)::text`}).from(journalEntries).where(and(eq(journalEntries.branchId,branchId),lt(journalEntries.entryDate,cutoff)));
+  return row.balance;
+}
+export async function recordBankReconciliation(tx: Executor, actor: Identity, rawInput: Record<string, unknown>) {
+  assertBankReconciliationActor(actor);
+  const input = parseBankReconciliationInput(rawInput);
+  const branchId = branchScope(actor, input.branchId);
+  if (!branchId) throw new HttpError(400, "Select a branch");
+  await ensureLedgerBranch(tx, branchId);
+  const statementDay=input.statementDate.toISOString().slice(0,10);
+  const computedBalanceTsh=await computeBankBalanceAsOf(tx,branchId,statementDay);
+  const deltaTsh = decimal(paise(input.enteredBalanceTsh) - paise(computedBalanceTsh));
+  const [row] = await tx.insert(bankReconciliations).values({
+    id: randomUUID(), branchId, statementDate: input.statementDate, enteredBalanceTsh: input.enteredBalanceTsh,
+    computedBalanceTsh, deltaTsh, actorId: actor.id,
+  }).returning();
+  return row;
+}
+export async function listBankReconciliations(tx: Executor, actor: Identity, branchIdInput: string | null) {
+  assertBankReconciliationActor(actor);
+  const branchId = branchScope(actor, branchIdInput);
+  if (!branchId) throw new HttpError(400, "Select a branch");
+  await ensureLedgerBranch(tx, branchId);
+  const rows = await tx.select().from(bankReconciliations).where(eq(bankReconciliations.branchId, branchId)).orderBy(sql`${bankReconciliations.statementDate} desc, ${bankReconciliations.createdAt} desc`);
+  return {branchId,checkpoints:rows,notes:["Computed balance includes Bank (1020) debits minus credits posted before the next Tanzania EAT midnight after the statement date.","Checkpoints are append-only. Later postings, including backdated corrections, never rewrite a saved checkpoint. Record a new checkpoint to compare again."]};
 }

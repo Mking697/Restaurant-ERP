@@ -1,6 +1,8 @@
+import { businessDateString } from "@/lib/server/business-calendar";
 import { eq } from "drizzle-orm";
-import { menuItems } from "@/db/schema/menu";
-import { mutate } from "@/lib/server/auth";
+import { db } from "@/db/client";
+import { menuItems, menuItemVariants } from "@/db/schema/menu";
+import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json, numeric, string } from "@/lib/server/http";
 import { assertModule, assertOwner, branchScope, HttpError } from "@/lib/server/permissions";
 import { deleteMenuImage } from "@/lib/server/menu-images";
@@ -9,6 +11,25 @@ import { fanOutMenuItemToFastFoodSiblings } from "@/lib/server/fast-food-sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// GET /api/menu-items/[id] — Dec 2026 (variants addition): the only place
+// a caller can read a menu item's optional size/spice variant rows (see
+// menuItemVariants in src/db/schema/menu.ts). A menu item with no variant
+// rows returns an empty array — every existing caller of the menu-items
+// LIST route is untouched by this and keeps seeing exactly what it saw
+// before this endpoint existed.
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  return api(async () => {
+    const { id } = await params;
+    const actor = await requireIdentity(request);
+    assertModule(actor, "MENU_BOM");
+    const [item] = await db.select().from(menuItems).where(eq(menuItems.id, id)).limit(1);
+    if (!item) throw new HttpError(404, "Menu item not found");
+    branchScope(actor, item.branchId);
+    const variants = await db.select().from(menuItemVariants).where(eq(menuItemVariants.menuItemId, id)).orderBy(menuItemVariants.createdAt);
+    return json({ menuItem: item, variants });
+  });
+}
 
 // PATCH /api/menu-items/[id] — Dec 2026 (Owner real-use review): until now a
 // dish's price/category/output unit/VAT rate/product code/Active-Sellable
@@ -52,13 +73,17 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       for (const field of ["isActive", "isSellable"] as const) {
         if (input[field] !== undefined) {
           if (typeof input[field] !== "boolean") throw new HttpError(400, `Invalid ${field}`);
-          // Only the Owner may deactivate/reactivate or change sellability —
-          // same authority level as delete, since this is the real retire-a-
-          // dish tool the delete route's own comment already promises.
+          // Both flags are permanent Owner controls. Today uses soldOutOn instead.
           assertOwner(actor);
           update[field] = input[field];
         }
       }
+      if (input.soldOutToday !== undefined) {
+        if (actor.role !== "SUPER_ADMIN" && actor.role !== "BRANCH_MANAGER") throw new HttpError(403, "Owner or Branch Manager required");
+        if (typeof input.soldOutToday !== "boolean") throw new HttpError(400, "Invalid soldOutToday");
+        update.soldOutOn = input.soldOutToday ? businessDateString() : null;
+      }
+      if (input.variants !== undefined) throw new HttpError(400, "Create real variants through /api/menu-items/[id]/variants; edit each child dish separately");
       if (!Object.keys(update).length) throw new HttpError(400, "No fields to update");
       await tx.update(menuItems).set(update).where(eq(menuItems.id, id));
       if (Object.keys(update).some(key => ["category", "outputUnit", "productCode", "vatRatePercent", "isSellable"].includes(key)))

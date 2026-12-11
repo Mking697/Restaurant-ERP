@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
 import { bomRecipes } from "@/db/schema/menu";
+import { snapshotRecipes } from "../_history";
 import { mutate } from "@/lib/server/auth";
 import { api, json } from "@/lib/server/http";
 import { assertModule, branchScope, HttpError } from "@/lib/server/permissions";
@@ -28,6 +29,7 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
       // reason; this single-row delete path bypassed that floor entirely.
       const siblings = await tx.select({ id: bomRecipes.id }).from(bomRecipes).where(and(eq(bomRecipes.menuItemId, row.menuItemId), eq(bomRecipes.branchId, row.branchId)));
       if (siblings.length <= 1) throw new HttpError(409, "Cannot delete the last remaining ingredient — a dish needs at least one recipe row. Edit the recipe to replace it instead.");
+      await snapshotRecipes(tx, actor.id, row.menuItemId);
       await tx.delete(bomRecipes).where(eq(bomRecipes.id, id));
       await resyncFastFoodRecipeFromDb(tx, row.branchId, row.menuItemId);
     });

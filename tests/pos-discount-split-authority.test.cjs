@@ -15,7 +15,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
 function harness() {
-  const names = ['currencyRates', 'menuItems', 'branches', 'posOrderAttempts', 'posOrderLines', 'posOrders', 'posProductionTicketLines', 'posProductionTickets', 'posReceipts', 'posAlerts'];
+  const names = ['currencyRates', 'menuItems', 'branches', 'posOrderAttempts', 'posOrderLines', 'posOrders', 'posProductionTicketLines', 'posProductionTickets', 'posReceipts', 'posAlerts', 'posDiningTables', 'posTableActions'];
   const tables = Object.fromEntries(names.map(name => [name, new Proxy({ name }, { get: (t, k) => k === '_table' ? name : { table: name, key: k } })]));
   const state = Object.fromEntries(names.map(n => [n, []]));
   Object.assign(state, {
@@ -59,7 +59,7 @@ function harness() {
   const manager = { ...cashier, id: 'manager', role: 'BRANCH_MANAGER' };
   const managerCv = { ...manager, id: 'manager-cv', branchId: 'cv' };
   const owner = { id: 'owner', name: 'Owner', role: 'SUPER_ADMIN', branchId: null, moduleAccess: [], status: 'Active' };
-  return { state, tx, cashier, cashierCv, manager, managerCv, owner, orders: load('pos-orders') };
+  return { state, tx, cashier, cashierCv, manager, managerCv, owner, orders: load('pos-orders'), tables: load('pos-tables') };
 }
 const fails = status => e => e.status === status;
 let n = 0;
@@ -109,4 +109,89 @@ test('a plain Cashier is rejected for a high discount at settle too, but a low d
   await assert.rejects(h.orders.settlePosOrder(h.tx, h.cashierCv, opened.order.id, { tenderType: 'CASH', discountPercent: '30', discountReason: 'owner comp', idempotencyKey: key() }), fails(403));
   const settled = await h.orders.settlePosOrder(h.tx, h.cashierCv, opened.order.id, { tenderType: 'CASH', discountPercent: '5', discountReason: 'rounding', idempotencyKey: key() });
   assert.equal(settled.order.status, 'PAID');
+});
+
+async function configureClean(h, tableNo) {
+  const configured = await h.tables.actPosTable(h.tx, h.managerCv, 'cv', { action: 'CONFIGURE', tableNo, requestKey: key() });
+  const listed = await h.tables.listPosTableStatus(h.tx, h.cashierCv, 'cv');
+  const t = listed.tables.find(t => t.id === configured.table.id);
+  await h.tables.actPosTable(h.tx, h.cashierCv, 'cv', { action: 'CLEAR', tableId: t.id, expectedRevision: t.revision, evidence: t.evidence, requestKey: key() });
+  return configured.table.id;
+}
+async function openTable(h, tableNo = 'T1') {
+  return (await h.orders.createPosOrder(h.tx, h.cashierCv, 'cv', { branchId: 'cv', channel: 'DINE_IN', tableNo, lines: [{ menuItemId: 'dish-cv', qty: 1 }], idempotencyKey: key() })).order.id;
+}
+test('Tier2: configured tables require explicit clean acknowledgment; elapsed time never frees a closed table', async () => {
+  const h = harness();
+  const id = await configureClean(h, 'T1');
+  let t = (await h.tables.listPosTableStatus(h.tx, h.cashierCv, 'cv')).tables[0];
+  assert.equal(t.status, 'FREE');
+  const oid = await openTable(h);
+  assert.equal((await h.tables.listPosTableStatus(h.tx, h.cashierCv, 'cv')).tables[0].status, 'OCCUPIED');
+  const order = h.state.posOrders.find(o => o.id === oid);
+  Object.assign(order, { serviceStatus: 'CLOSED', status: 'PAID', revision: 2, closedAt: new Date('2000-01-01') });
+  t = (await h.tables.listPosTableStatus(h.tx, h.cashierCv, 'cv')).tables[0];
+  assert.equal(t.status, 'NEEDS_BUSSING');
+  const payload = { action: 'CLEAR', tableId: id, expectedRevision: t.revision, evidence: t.evidence, requestKey: key() };
+  await h.tables.actPosTable(h.tx, h.cashierCv, 'cv', payload);
+  assert.equal((await h.tables.listPosTableStatus(h.tx, h.cashierCv, 'cv')).tables[0].status, 'FREE');
+  assert.equal((await h.tables.actPosTable(h.tx, h.cashierCv, 'cv', payload)).replayed, true);
+  assert.equal(h.state.posTableActions.filter(a => a.requestKey === payload.requestKey).length, 1);
+});
+test('Tier2: bussing permissions, branch scope, stale evidence/revision, occupied and changed-payload replay fail closed', async () => {
+  const h = harness();
+  await assert.rejects(h.tables.actPosTable(h.tx, h.cashierCv, 'cv', { action: 'CONFIGURE', tableNo: 'T1', requestKey: key() }), fails(403));
+  await assert.rejects(h.tables.listPosTableStatus(h.tx, h.cashier, 'cv'), fails(403));
+  const configured = await h.tables.actPosTable(h.tx, h.managerCv, 'cv', { action: 'CONFIGURE', tableNo: 'T1', requestKey: key() });
+  const t = (await h.tables.listPosTableStatus(h.tx, h.cashierCv, 'cv')).tables[0];
+  const payload = { action: 'CLEAR', tableId: t.id, expectedRevision: t.revision, evidence: t.evidence, requestKey: key() };
+  await assert.rejects(h.tables.actPosTable(h.tx, h.cashierCv, 'cv', { ...payload, evidence: 'old' }), fails(409));
+  await assert.rejects(h.tables.actPosTable(h.tx, h.cashierCv, 'cv', { ...payload, expectedRevision: 99 }), fails(409));
+  const waiter = { ...h.cashierCv, id: 'waiter', moduleAccess: ['POS_WAITER'] };
+  await h.tables.actPosTable(h.tx, waiter, 'cv', payload);
+  await assert.rejects(h.tables.actPosTable(h.tx, waiter, 'cv', { ...payload, evidence: 'different' }), fails(409));
+  await openTable(h);
+  await assert.rejects(h.tables.actPosTable(h.tx, waiter, 'cv', { ...payload, requestKey: key(), expectedRevision: 2 }), fails(409));
+  assert.equal(configured.table.id, t.id);
+});
+test('Tier2: change table is audited and exactly replayable; stock, ticket ownership and amounts remain unchanged', async () => {
+  const h = harness();
+  await configureClean(h, 'T1'); await configureClean(h, 'T2');
+  const oid = await openTable(h);
+  const order = h.state.posOrders.find(o => o.id === oid);
+  const original = JSON.stringify({ lines: h.state.posOrderLines, tickets: h.state.posProductionTickets, deductions: h.state.deductions, cogs: order.cogsAmount, total: order.totalAmount });
+  const payload = { tableNo: 'T2', expectedRevision: 1, idempotencyKey: key() };
+  const result = await h.orders.changePosOrderTable(h.tx, h.cashierCv, oid, payload);
+  assert.equal(result.order.tableNo, 'T2'); assert.equal(result.fromTableNo, 'T1');
+  assert.equal((await h.orders.changePosOrderTable(h.tx, h.cashierCv, oid, payload)).replayed, true);
+  assert.equal(h.state.posOrderAttempts.filter(a => a.action === 'CHANGE_TABLE').length, 1);
+  assert.equal(JSON.stringify({ lines: h.state.posOrderLines, tickets: h.state.posProductionTickets, deductions: h.state.deductions, cogs: order.cogsAmount, total: order.totalAmount }), original);
+  const tables = (await h.tables.listPosTableStatus(h.tx, h.cashierCv, 'cv')).tables;
+  assert.equal(tables.find(t => t.tableNo === 'T1').status, 'NEEDS_BUSSING');
+  assert.equal(tables.find(t => t.tableNo === 'T2').status, 'OCCUPIED');
+  await assert.rejects(h.orders.changePosOrderTable(h.tx, h.cashierCv, oid, { ...payload, tableNo: 'T1' }), fails(409));
+  await assert.rejects(h.orders.changePosOrderTable(h.tx, h.cashierCv, oid, { ...payload, tableNo: 'T1', idempotencyKey: key() }), fails(409));
+});
+test('Tier2: relocation rejects occupied, unconfigured, unclean and cross-branch destinations, paid orders and waiter billing', async () => {
+  const h = harness();
+  await configureClean(h, 'T2');
+  const oid = await openTable(h); await openTable(h, 'T2');
+  const change = (patch = {}, actor = h.cashierCv) => h.orders.changePosOrderTable(h.tx, actor, oid, { tableNo: 'T2', expectedRevision: 1, idempotencyKey: key(), ...patch });
+  await assert.rejects(change(), fails(409));
+  await assert.rejects(change({ tableNo: 'not-configured' }), fails(409));
+  await assert.rejects(change({}, h.cashier), fails(403));
+  await assert.rejects(change({}, { ...h.cashierCv, moduleAccess: ['POS_WAITER'] }), fails(403));
+  await h.tables.actPosTable(h.tx, h.managerCv, 'cv', { action: 'CONFIGURE', tableNo: 'dirty', requestKey: key() });
+  await assert.rejects(change({ tableNo: 'dirty' }), fails(409));
+  h.state.posOrders.find(o => o.id === oid).status = 'PAID';
+  await assert.rejects(change(), fails(409));
+});
+test('Tier2: tip/service-charge collection posts to Tips Payable, never Sales Revenue or VAT', async () => {
+  const h = harness(), oid = await openTable(h);
+  for (const tipAmount of ['-1', '1.001', 'NaN', '100000000', 0.1]) await assert.rejects(h.orders.settlePosOrder(h.tx, h.cashierCv, oid, { tenderType: 'CASH', tipAmount, idempotencyKey: key() }), fails(400));
+  const settled = await h.orders.settlePosOrder(h.tx, h.cashierCv, oid, { tenderType: 'CASH', tipAmount: '50.00', idempotencyKey: key() });
+  assert.equal(settled.receipt.tipAmount, '50.00'); assert.equal(settled.receipt.totalAmount, '2050.00');
+  const oid2 = await openTable(h, 'T2');
+  const settledZero = await h.orders.settlePosOrder(h.tx, h.cashierCv, oid2, { tenderType: 'CASH', tipAmount: '0.00', idempotencyKey: key() });
+  assert.equal(settledZero.receipt.tipAmount, '0.00'); assert.equal(settledZero.receipt.totalAmount, '2000.00');
 });

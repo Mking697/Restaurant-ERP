@@ -170,6 +170,36 @@ export const journalEntries = pgTable(
 // sees a row here still needs the chart of accounts seeded (or whatever
 // else failed) fixed, after which only FUTURE events post correctly.
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Dec 2026 (Owner-requested): minimal Bank reconciliation history. Each row
+// is an append-only checkpoint — the branch's Bank (account 1020) statement
+// closing balance as entered by Owner/Accountant for a given statement
+// date, alongside a SNAPSHOT of what the ledger itself computed as the
+// Bank balance at the moment the checkpoint was recorded (never recomputed
+// retroactively — a later journal posting must not silently rewrite a past
+// checkpoint's own delta). deltaTsh is server-computed (entered - computed)
+// and persisted alongside, so past checks remain readable as history
+// without re-deriving the computed side from scratch.
+// ---------------------------------------------------------------------------
+export const bankReconciliations = pgTable(
+  "bank_reconciliations",
+  {
+    id: text("id").primaryKey(),
+    branchId: text("branch_id")
+      .notNull()
+      .references(() => branches.id),
+    statementDate: timestamp("statement_date", { withTimezone: true }).notNull(),
+    enteredBalanceTsh: numeric("entered_balance_tsh", { precision: 14, scale: 2 }).notNull(),
+    computedBalanceTsh: numeric("computed_balance_tsh", { precision: 14, scale: 2 }).notNull(),
+    deltaTsh: numeric("delta_tsh", { precision: 14, scale: 2 }).notNull(),
+    actorId: text("actor_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("bank_reconciliations_branch_date_idx").on(table.branchId, table.statementDate)]
+);
+
 export const journalPostingFailures = pgTable(
   "journal_posting_failures",
   {

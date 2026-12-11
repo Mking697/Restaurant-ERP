@@ -53,7 +53,8 @@ test('unavailable item is disabled with no Add control; available item adds/incr
 test('view toggle switches between tiles and list mode without losing lines',()=>{
   const h=setup({view:'list'});
   const tree=h.render();
-  assert.doesNotMatch(text(tree),/Chicken Biryani/); // tiles not rendered in list view
+  assert.match(text(tree),/Chicken Biryani/); // list mode still shows items, just without the image tile
+  assert.doesNotMatch(text(tree),/aspect-square/); // no image block in list mode
   assert.match(text(tree),/Switch to tile view/);
 });
 

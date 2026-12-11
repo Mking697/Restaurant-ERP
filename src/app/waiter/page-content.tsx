@@ -19,6 +19,7 @@ import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { WaiterTableStatusBoard } from "./table-status-board";
+import { DiningTableGrid } from "@/app/pos/dining-table-grid";
 import { ClipboardList, UtensilsCrossed, Users, Phone, Hash, CheckCircle2, ListOrdered, Send } from "lucide-react";
 
 interface MenuItemRow { id: string; branchId: string; name: string; price: string; category?: string; isActive: boolean; isSellable: boolean; imageUrl?: string | null; }
@@ -86,7 +87,7 @@ function WaiterScreen() {
     if (!allowed || !branchId) { setMenuLoading(false); return; }
     setMenuLoading(true);
     requestJson<{ menuItems: MenuItemRow[] }>(`/api/menu-items?branchId=${encodeURIComponent(branchId)}`)
-      .then(data => { if (active) setMenuOptions(data.menuItems.filter(m => m.isSellable && m.isActive)); })
+      .then(data => { if (active) setMenuOptions(data.menuItems); })
       .catch(err => { if (active) setMenuError(err instanceof Error ? err.message : "Could not load branch menu."); })
       .finally(() => { if (active) setMenuLoading(false); });
     return () => { active = false; };
@@ -169,6 +170,7 @@ function WaiterScreen() {
       </CardContent></Card>
 
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Users className="h-3.5 w-3.5" aria-hidden="true" />{uiText("Open tables: ", "Khule tables: ")}{ordersLoading ? uiText("loading…", "load ho raha hai…") : <Badge variant="secondary">{openOrders.length}</Badge>}</p>
+      <DiningTableGrid branchId={branchId} refreshToken={boardRefresh} disabled={busy || !!attempt.current} />
       <WaiterTableStatusBoard branchId={branchId} allowed={allowed} refreshToken={boardRefresh} />
     </></ShiftHandoverGate>}
   </AppShell>;

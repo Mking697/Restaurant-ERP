@@ -26,7 +26,8 @@ export function MenuTilePicker({ items, lines, setLines, disabled, view, onViewC
   const filtered = items.filter(item => (category === "ALL" || (item.category?.trim() || "Other") === category) && item.name.toLowerCase().includes(search.trim().toLowerCase()));
   const qtyFor = (id: string) => lines.find(line => line.menuItemId === id)?.qty ?? 0;
   function setQty(id: string, qty: number) {
-    if (disabled) return;
+    const item = items.find(item => item.id === id);
+    if (disabled || !item || ((!item.isActive || !item.isSellable) && qty > qtyFor(id))) return;
     const bounded = Math.max(0, Math.min(500, Math.round(qty)));
     setLines(current => {
       const exists = current.some(line => line.menuItemId === id);
@@ -40,22 +41,22 @@ export function MenuTilePicker({ items, lines, setLines, disabled, view, onViewC
       <p className="text-xs font-medium">{uiText("Items")}</p>
       <Button type="button" variant="outline" size="sm" onClick={() => onViewChange(view === "tiles" ? "list" : "tiles")}>{view === "tiles" ? uiText("Switch to list view") : uiText("Switch to tile view")}</Button>
     </div>
-    {view === "tiles" && <>
+    <>
       <Input placeholder={uiText("Search items…")} value={search} onChange={event => setSearch(event.target.value)} />
       <div className="flex flex-wrap gap-2" role="group" aria-label={uiText("Categories")}>
         {categories.map(cat => <button key={cat} type="button" aria-pressed={category === cat} className={"rounded-full border px-3 py-1 text-xs " + (category === cat ? "bg-primary text-primary-foreground" : "")} onClick={() => setCategory(cat)}>{cat === "ALL" ? uiText("All") : cat}</button>)}
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
+      <div className={view === "tiles" ? "grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4" : "grid gap-2"}>
         {filtered.map(item => {
           const qty = qtyFor(item.id);
           const unavailable = !item.isActive || !item.isSellable;
           return <div key={item.id} className={"flex flex-col gap-1 rounded-lg border p-2" + (unavailable ? " opacity-50" : "")}>
-            <div className="flex aspect-square items-center justify-center overflow-hidden rounded-md bg-muted">
+            {view === "tiles" && <div className="flex aspect-square items-center justify-center overflow-hidden rounded-md bg-muted">
               {item.imageUrl ? <img src={item.imageUrl} alt={item.name} className="h-full w-full object-cover" loading="lazy" /> : <span aria-hidden className="text-2xl text-muted-foreground">🍽</span>}
-            </div>
+            </div>}
             <p className="line-clamp-2 text-xs font-medium">{item.name}</p>
             <p className="text-xs text-muted-foreground">{formatInr(Number(item.price))}</p>
-            {unavailable ? <p className="text-xs text-destructive">{uiText("Unavailable")}</p> : qty > 0 ? (
+            {unavailable ? <><p className="text-xs text-destructive">{uiText("Unavailable")}</p><Button type="button" size="sm" disabled aria-label={`${uiText("Unavailable")} ${item.name}`}>{uiText("Unavailable")}</Button>{qty > 0 && <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => setQty(item.id, 0)}>{uiText("Remove unavailable item")}</Button>}</> : qty > 0 ? (
               <div className="flex items-center justify-between gap-1">
                 <Button type="button" variant="outline" size="sm" disabled={disabled} aria-label={`${uiText("Decrease")} ${item.name}`} onClick={() => setQty(item.id, qty - 1)}>−</Button>
                 <span className="text-sm font-semibold">{qty}</span>
@@ -66,6 +67,6 @@ export function MenuTilePicker({ items, lines, setLines, disabled, view, onViewC
         })}
       </div>
       {!filtered.length && <p className="text-xs text-muted-foreground">{uiText("No items match this search/category.")}</p>}
-    </>}
+    </>
   </div>;
 }

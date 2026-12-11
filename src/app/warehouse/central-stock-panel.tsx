@@ -47,7 +47,7 @@ function useUomUnitsLocal(): string[] {
 // here too, backed by the new minStockLevel/maxStockLevel columns on
 // warehouse_stock and the same /api/inventory/batches?warehouseId= data
 // BatchPanel below already loads.
-export function CentralStockPanel({ warehouses, materials, label, onMaterialCreated, onMaterialDeleted, onGoToItemMaster }: { warehouses: { id: string; name: string }[]; materials: { id: string; name: string; unit: string }[]; label?: string; onMaterialCreated?: () => void; onMaterialDeleted?: () => void; onGoToItemMaster?: () => void }) {
+export function CentralStockPanel({ warehouses, materials, label, onMaterialCreated, onMaterialDeleted, onGoToItemMaster }: { warehouses: { id: string; name: string }[]; materials: { id: string; name: string; unit: string; isActive?: boolean }[]; label?: string; onMaterialCreated?: () => void; onMaterialDeleted?: () => void; onGoToItemMaster?: () => void }) {
   const uiText = useUiCopy(), actor = useCurrentUser();
   const allowed = hasCurrentModule(actor, "WAREHOUSE_TRANSFER");
   const [warehouseId, setWarehouseId] = React.useState("");
@@ -189,7 +189,7 @@ export function CentralStockPanel({ warehouses, materials, label, onMaterialCrea
       {loaded === scope && !balances.length && <EmptyState icon={PackageSearch} title={uiText("No stock yet in this warehouse.")} />}
       <form onSubmit={save}><fieldset disabled={busy} className="max-w-md space-y-3 rounded-lg border p-4">
         <h3 className="text-sm font-semibold">{uiText("Receive stock (manual item receive)", "Stock receive karein (manual item receive)")}</h3>
-        <label className="block space-y-1 text-xs font-medium"><span>{uiText("Raw material")}</span><Select required aria-label="Central stock material" value={rawMaterialId} onChange={e => setRawMaterialId(e.target.value)}><option value="">{uiText("Select material")}</option>{materials.map(m => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select></label>
+        <label className="block space-y-1 text-xs font-medium"><span>{uiText("Raw material")}</span><Select required aria-label="Central stock material" value={rawMaterialId} onChange={e => setRawMaterialId(e.target.value)}><option value="">{uiText("Select material")}</option>{materials.filter(m => m.isActive !== false).map(m => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select></label>
         {/* Dec 2026 (Owner-requested UI-simplification audit): raw material
             creation used to be possible from 3 different screens (here,
             branch Inventory's own Add-Item dialog, and Item Master). Item

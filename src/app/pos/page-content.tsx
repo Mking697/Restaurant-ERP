@@ -120,6 +120,14 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
   const [documentRefreshToken, refreshDocuments] = React.useState(0);
   const [paymentsRefreshToken, refreshPayments] = React.useState(0);
   const [menuOptions, setMenuOptions] = React.useState<MenuItemRow[]>([]);
+  // Dec 2026 (86'd items grey-out fix): menuOptions now carries the FULL
+  // branch menu (including inactive/unsellable items) so MenuTilePicker's
+  // own existing grey-out/"Unavailable" rendering actually has something to
+  // render instead of a silently-vanished item. Every OTHER selection
+  // surface here (the plain list-view Selects, Add-item-line defaults) must
+  // keep offering only items a cashier can actually add — this derived,
+  // filtered view is what they use instead.
+  const sellableMenuOptions = menuOptions.filter((m) => m.isActive && m.isSellable);
   const [menuLoading, setMenuLoading] = React.useState(true);
   const [menuError, setMenuError] = React.useState("");
   const [loading, setLoading] = React.useState(true);
@@ -273,7 +281,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
     if (!allowed || !orderBranchId) { setMenuLoading(false); return; }
     setMenuLoading(true);
     requestJson<{ menuItems: MenuItemRow[] }>(`/api/menu-items?branchId=${encodeURIComponent(orderBranchId)}`)
-      .then((data) => { if (active) setMenuOptions(data.menuItems.filter((m) => m.isSellable && m.isActive)); })
+      .then((data) => { if (active) setMenuOptions(data.menuItems); })
       .catch((err) => { if (active) setMenuError(err instanceof Error ? err.message : "Could not load branch menu."); })
       .finally(() => { if (active) setMenuLoading(false); });
     return () => { active = false; };
@@ -284,7 +292,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
     requestJson<{ currencyRates: CurrencyRateRow[] }>("/api/currency-rates").then((data) => setCurrencyRates(data.currencyRates)).catch(() => setCurrencyRates([]));
   }, [allowed]);
 
-  function addLine() { setLines((prev) => [...prev, { menuItemId: menuOptions[0]?.id ?? "", qty: 1 }]); }
+  function addLine() { setLines((prev) => [...prev, { menuItemId: sellableMenuOptions[0]?.id ?? "", qty: 1 }]); }
   function updateLine(index: number, patch: Partial<{ menuItemId: string; qty: number }>) { setLines((prev) => prev.map((line, i) => (i === index ? { ...line, ...patch } : line))); }
   function removeLine(index: number) { setLines((prev) => prev.filter((_, i) => i !== index)); }
 
@@ -485,7 +493,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
                 <MenuTilePicker items={menuOptions} lines={lines} setLines={setLines} disabled={!menuOptions.length} view={newOrderItemsView} onViewChange={setNewOrderItemsView} />
                 {newOrderItemsView === "list" && <>
                   {lines.map((line, i) => <div key={i} className="flex gap-2">
-                    <Select value={line.menuItemId} onChange={(e) => updateLine(i, { menuItemId: e.target.value })}>{menuOptions.map((m) => <option key={m.id} value={m.id}>{m.name} ({formatInr(Number(m.price))})</option>)}</Select>
+                    <Select value={line.menuItemId} onChange={(e) => updateLine(i, { menuItemId: e.target.value })}>{menuOptions.map((m) => <option key={m.id} value={m.id} disabled={!m.isActive || !m.isSellable}>{m.name} ({formatInr(Number(m.price))}){!m.isActive || !m.isSellable ? " — Unavailable" : ""}</option>)}</Select>
                     <Input type="number" min={1} max={500} className="w-20" value={line.qty} onChange={(e) => updateLine(i, { qty: Math.max(1, Number(e.target.value) || 1) })} />
                     <Button type="button" variant="outline" size="sm" onClick={() => removeLine(i)}>{uiText("Remove")}</Button>
                   </div>)}
@@ -552,8 +560,8 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
             {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
             <fieldset disabled={mutationLocked || !canOrder || openOrderTarget?.branchId !== orderBranchId}>
             {openOrderMode === "ADD" ? <div className="space-y-2">
-              {openOrderLines.map((line, index) => <div key={index} className="flex gap-2"><Select value={line.menuItemId} onChange={event => setOpenOrderLines(current => current.map((row, i) => i === index ? { ...row, menuItemId: event.target.value } : row))}>{menuOptions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select><Input className="w-20" type="number" min={1} max={500} value={line.qty} onChange={event => setOpenOrderLines(current => current.map((row, i) => i === index ? { ...row, qty: Math.max(1, Number(event.target.value) || 1) } : row))} /><Button variant="outline" onClick={() => setOpenOrderLines(current => current.filter((_, i) => i !== index))}>{uiText("Remove")}</Button></div>)}
-              <Button variant="outline" disabled={!menuOptions.length} onClick={() => setOpenOrderLines(current => [...current, { menuItemId: menuOptions[0]?.id ?? "", qty: 1 }])}>{uiText("Add Item Line")}</Button>
+              {openOrderLines.map((line, index) => <div key={index} className="flex gap-2"><Select value={line.menuItemId} onChange={event => setOpenOrderLines(current => current.map((row, i) => i === index ? { ...row, menuItemId: event.target.value } : row))}>{menuOptions.map(item => <option key={item.id} value={item.id} disabled={!item.isActive || !item.isSellable}>{item.name}{!item.isActive || !item.isSellable ? " — Unavailable" : ""}</option>)}</Select><Input className="w-20" type="number" min={1} max={500} value={line.qty} onChange={event => setOpenOrderLines(current => current.map((row, i) => i === index ? { ...row, qty: Math.max(1, Number(event.target.value) || 1) } : row))} /><Button variant="outline" onClick={() => setOpenOrderLines(current => current.filter((_, i) => i !== index))}>{uiText("Remove")}</Button></div>)}
+              <Button variant="outline" disabled={!sellableMenuOptions.length} onClick={() => setOpenOrderLines(current => [...current, { menuItemId: sellableMenuOptions[0]?.id ?? "", qty: 1 }])}>{uiText("Add Item Line")}</Button>
             </div> : <div className="space-y-3">
               {!splitOn && <div className="grid grid-cols-2 gap-3"><label className="space-y-1 text-xs"><span>{uiText("Payment method", "Payment method")}</span><Select value={tenderType} onChange={event => setTenderType(event.target.value)}><option value="CASH">{uiText("Cash")}</option><option value="UPI">{uiText("Mobile Money")}</option><option value="CREDIT_CARD">{uiText("Credit Card")}</option><option value="DEBIT_CARD">{uiText("Debit Card")}</option></Select></label><label className="space-y-1 text-xs"><span>{uiText("Payment currency")}</span><Select value={tenderCurrencyCode} onChange={event => setTenderCurrencyCode(event.target.value)}><option value="INR">{uiText("TZS (TSh)")}</option>{currencyRates.map(rate => <option key={rate.id} value={rate.currencyCode}>{rate.currencyCode}</option>)}</Select></label></div>}
               <div className="rounded-md border p-2 space-y-2">

@@ -25,6 +25,26 @@ const STATUS_LABEL: Record<string, string> = { SENT: "Sent to kitchen", PREPARIN
 const STATUS_CLASS: Record<string, string> = { SENT: "bg-warning/20 text-warning ring-1 ring-warning/30", PREPARING: "bg-info/15 text-info ring-1 ring-info/30", READY: "bg-success/15 text-success ring-1 ring-success/30", SERVED: "bg-secondary text-secondary-foreground ring-1 ring-border", CANCELLED: "bg-destructive/15 text-destructive ring-1 ring-destructive/30" };
 const STATUS_ICON: Record<string, typeof Clock> = { SENT: Clock, PREPARING: Flame, READY: CheckCircle2, SERVED: UtensilsCrossed, CANCELLED: XCircle };
 const STATUS_BORDER: Record<string, string> = { SENT: "border-l-warning", PREPARING: "border-l-info", READY: "border-l-success", SERVED: "border-l-border", CANCELLED: "border-l-destructive" };
+// Dec 2026 (Owner-requested: kitchen elapsed-wait visibility) — a plain
+// "X min ago" badge on every ticket card, visible to every role that can
+// even see the kitchen queue (never gated behind SUPER_ADMIN, unlike the
+// separate "Technical details" block below), amber past 10 minutes, red
+// past 15 minutes (inside the owner's requested 15-20min escalation
+// window). The queue itself is already oldest-first — listPosKitchen
+// orders tickets by asc(createdAt) server-side — this just surfaces how
+// stale the oldest ones are.
+const ELAPSED_AMBER_MIN = 10;
+const ELAPSED_RED_MIN = 15;
+function elapsedMinutes(createdAt: string, nowMs: number) {
+  const created = new Date(createdAt).getTime();
+  if (!Number.isFinite(created)) return 0;
+  return Math.max(0, Math.floor((nowMs - created) / 60000));
+}
+function elapsedBadgeClass(minutes: number) {
+  if (minutes >= ELAPSED_RED_MIN) return "bg-destructive/15 text-destructive ring-1 ring-destructive/30";
+  if (minutes > ELAPSED_AMBER_MIN) return "bg-warning/20 text-warning ring-1 ring-warning/30";
+  return "bg-muted text-muted-foreground ring-1 ring-border";
+}
 const actionButtonClass = "inline-flex items-center gap-2 rounded-lg bg-gradient-to-b from-primary to-[var(--primary-glow)] px-5 py-3 text-base font-semibold text-primary-foreground shadow-sm shadow-primary/30 transition-all hover:shadow-md hover:shadow-primary/40 hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-50";
 const ghostButtonClass = "inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground hover:border-primary/40 disabled:pointer-events-none disabled:opacity-50";
 export default function KitchenPage() {
@@ -63,6 +83,10 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
   const version = React.useRef(0);
   const mounted = React.useRef(true);
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; version.current++; }; }, []);
+  // Dec 2026: re-render every 30s purely to age the "X min ago" badges —
+  // never triggers a network reload on its own.
+  const [nowMs, tickClock] = React.useState(() => Date.now());
+  React.useEffect(() => { const id = setInterval(() => tickClock(Date.now()), 30000); return () => clearInterval(id); }, []);
   const reload = React.useCallback(async (afterMutation = false) => {
     if (!allowed || intent.current || (inFlight.current && !afterMutation)) return false;
     const request = ++version.current;
@@ -161,6 +185,7 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
               <span title={ticket.status} className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-bold ${STATUS_CLASS[ticket.status] ?? "bg-muted text-muted-foreground"}`}><StatusIcon className="h-4 w-4" aria-hidden="true" />{STATUS_LABEL[ticket.status] ?? ticket.status}</span>
             </div>
             <p className="text-base font-medium">Order {ticket.orderNumber} · Table {ticket.tableNo || "—"}</p>
+            <span title={`${elapsedMinutes(ticket.createdAt, nowMs)} minutes since this ticket was sent`} className={`inline-flex w-fit items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${elapsedBadgeClass(elapsedMinutes(ticket.createdAt, nowMs))}`}><Clock className="h-3 w-3" aria-hidden="true" />{elapsedMinutes(ticket.createdAt, nowMs)} min ago</span>
             {ticket.snapshotAvailable ? <ul className="space-y-1.5 rounded-md bg-muted/50 p-3 text-base">{ticket.lines.map((line, index) => <li key={line.orderLineId ?? index} className="flex items-center justify-between"><span>{line.name}</span><span className="font-bold tabular-nums">× {line.qty}</span></li>)}</ul> : <p className="text-sm text-muted-foreground">Legacy ticket: saved snapshot unavailable.</p>}
             <div className="flex flex-wrap gap-2">{(["START", "READY", "SERVE"] as TicketAction[]).filter(action => canAct(ticket, action)).map(action => <button type="button" key={action} disabled={locked} onClick={() => perform(ticket, action)} className={actionButtonClass}>{actionLabel[action]}</button>)}
               <button type="button" disabled={locked} onClick={() => { if (!intent.current && !inFlight.current) setPreviewId(ticket.id); }} className={ghostButtonClass}><Receipt className="h-4 w-4" aria-hidden="true" />Snapshot / history / print</button>

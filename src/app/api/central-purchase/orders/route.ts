@@ -1,6 +1,7 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
+import { decimal, quantity } from "@/lib/server/production-quantity";
 import { db } from "@/db/client";
-import { centralPurchaseOrders, centralPurchaseOrderLines } from "@/db/schema/central-purchase";
+import { centralPurchaseOrders, centralPurchaseOrderLines, centralGrns, centralGrnLines } from "@/db/schema/central-purchase";
 import { warehouses } from "@/db/schema/warehouses";
 import { vendors } from "@/db/schema/vendors";
 import { mutate, requireIdentity } from "@/lib/server/auth";
@@ -46,10 +47,21 @@ export async function GET(request: Request) {
       .orderBy(centralPurchaseOrders.createdAt)
       .limit(200);
     if (!rows.length) return json({ centralPurchaseOrders: [] });
-    const allLines = await db.select({ poId: centralPurchaseOrderLines.poId, rawMaterialId: centralPurchaseOrderLines.rawMaterialId, qty: centralPurchaseOrderLines.qty, rate: centralPurchaseOrderLines.rate, vatPercent: centralPurchaseOrderLines.vatPercent, warehouseId: centralPurchaseOrderLines.warehouseId }).from(centralPurchaseOrderLines);
+    const allLines = await db.select({ id: centralPurchaseOrderLines.id, poId: centralPurchaseOrderLines.poId, rawMaterialId: centralPurchaseOrderLines.rawMaterialId, qty: centralPurchaseOrderLines.qty, rate: centralPurchaseOrderLines.rate, vatPercent: centralPurchaseOrderLines.vatPercent, warehouseId: centralPurchaseOrderLines.warehouseId }).from(centralPurchaseOrderLines).where(inArray(centralPurchaseOrderLines.poId, rows.map((r) => r.id)));
     const byPo = new Map<string, typeof allLines>();
     for (const line of allLines) { const bucket = byPo.get(line.poId) ?? []; bucket.push(line); byPo.set(line.poId, bucket); }
-    return json({ centralPurchaseOrders: rows.map((r) => ({ ...r, lines: byPo.get(r.id) ?? [] })) });
+    const receipts = await db.select({ id: centralGrns.id, poId: centralGrns.poId, qualityResult: centralGrns.qualityResult }).from(centralGrns).where(inArray(centralGrns.poId, rows.map((r) => r.id)));
+    const receiptLines = receipts.length ? await db.select().from(centralGrnLines).where(inArray(centralGrnLines.grnId, receipts.map((r) => r.id))) : [];
+    return json({ centralPurchaseOrders: rows.map((r) => {
+      const poLines = byPo.get(r.id) ?? [];
+      const poReceipts = receipts.filter((g) => g.poId === r.id);
+      return { ...r, qualityPending: poReceipts.some((g) => g.qualityResult === "PENDING"), lines: poLines.map((l) => {
+        const history = receiptLines.filter((old) => poReceipts.some((g) => g.id === old.grnId) && (old.poLineId ? old.poLineId === l.id : old.rawMaterialId === l.rawMaterialId && (old.warehouseId ?? r.warehouseId) === (l.warehouseId ?? r.warehouseId) && Number(old.rateOrdered) === Number(l.rate) && poLines.filter((x) => x.rawMaterialId === l.rawMaterialId && (x.warehouseId ?? r.warehouseId) === (l.warehouseId ?? r.warehouseId) && Number(x.rate) === Number(l.rate)).length === 1));
+        const received = history.reduce((sum, old) => sum + quantity(old.qtyReceived, true), 0n);
+        const accepted = history.filter((old) => poReceipts.find((g) => g.id === old.grnId)?.qualityResult !== "PENDING").reduce((sum, old) => sum + quantity(old.qtyReceived, true) - quantity(old.qtyFailed, true), 0n);
+        return { ...l, receivedQty: decimal(received), acceptedQty: decimal(accepted), remainingQty: decimal(quantity(l.qty, true) - received) };
+      }) };
+    }) });
   });
 }
 

@@ -1,6 +1,7 @@
-import { boolean, check, index, numeric, pgEnum, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, check, date, index, jsonb, numeric, pgEnum, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { branches } from "./platform";
+import { users } from "./auth";
 
 export const productionStationEnum = pgEnum("production_station", ["KITCHEN", "BAR"]);
 
@@ -25,6 +26,8 @@ export const menuItems = pgTable(
     // collapsed into one column.
     isSemiFg: boolean("is_semi_fg").notNull().default(false),
     isSellable: boolean("is_sellable").notNull().default(true),
+    // Branch-local EAT calendar date; stale dates expire without a cron/write.
+    soldOutOn: date("sold_out_on"),
     // Tanzania VAT (TRA) — flat 18% standard rate by default, per item so a
     // genuinely zero-rated/exempt item can be set to 0.00 explicitly. A
     // branch can override this for every item it sells via
@@ -76,7 +79,80 @@ export const rawMaterials = pgTable("raw_materials", {
   description: text("description").notNull().default(""),
   brand: text("brand").notNull().default("Generic"),
   price: numeric("price", { precision: 12, scale: 2 }),
+  // Dec 2026 (real-use audit): a discontinued material had no way to be
+  // retired other than a hard DELETE, which 409s the instant it has ANY
+  // reference anywhere (recipes, stock, purchases, ledger — see the
+  // delete route's own comment). isActive is the soft-retire path: it
+  // never removes the row (every historical reference keeps resolving
+  // the same name/unit), it only hides the material from NEW-selection
+  // pickers (stock-in, stock-count start, recipe BOM ingredient-add) —
+  // see the client-side filters next to each of those pickers. Default
+  // true is fully backward compatible: every existing material behaves
+  // exactly as it did before this column existed.
+  isActive: boolean("is_active").notNull().default(true),
 });
+
+// Optional grouping links for real child dishes. Each child has its own price,
+// BOM and stable order-line identity. qtyMultiplier records only the initial
+// copy operation; it is never applied during order, stock or COGS processing.
+// Legacy metadata rows without a child link are not advertised as variants.
+export const menuItemVariants = pgTable(
+  "menu_item_variants",
+  {
+    id: text("id").primaryKey(),
+    branchId: text("branch_id")
+      .notNull()
+      .references(() => branches.id),
+    menuItemId: text("menu_item_id")
+      .notNull()
+      .references(() => menuItems.id),
+    variantMenuItemId: text("variant_menu_item_id").references(() => menuItems.id),
+    label: text("label").notNull(), // e.g. "Half", "Full", "Extra Spicy"
+    qtyMultiplier: numeric("qty_multiplier", { precision: 10, scale: 3 }).notNull().default("1.000"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("menu_item_variants_menu_item_label_unique").on(table.menuItemId, table.label),
+    uniqueIndex("menu_item_variants_dish_unique").on(table.variantMenuItemId),
+    index("menu_item_variants_menu_item_id_idx").on(table.menuItemId),
+  ]
+);
+
+// Dec 2026 (real-use audit): a recipe PUT silently overwrote the previous
+// ingredient list with zero trace of what it used to be. This is a plain
+// append-only log — one row per PUT /api/bom-recipes, written with the
+// PRE-edit component snapshot (never the post-edit state, since that is
+// already the live bom_recipes rows) inside the SAME transaction as the
+// update itself, so a write that fails never leaves an orphaned history
+// row. componentsSnapshot is a plain JSON array (shape mirrors BomRow in
+// src/lib/server/bom.ts) — read-only, never replayed/restored by code; a
+// human reads it from the Recipe Builder's "Recipe history" panel. This
+// is purely an audit trail: it does NOT change how COGS is computed for
+// already-placed orders (src/lib/server/cogs.ts reads the LIVE
+// bom_recipes rows at order-confirm time, same as before this table
+// existed, and never reads this history table).
+export const bomRecipeHistory = pgTable(
+  "bom_recipe_history",
+  {
+    id: text("id").primaryKey(),
+    branchId: text("branch_id")
+      .notNull()
+      .references(() => branches.id),
+    menuItemId: text("menu_item_id")
+      .notNull()
+      .references(() => menuItems.id),
+    componentsSnapshot: jsonb("components_snapshot").notNull(),
+    actorId: text("actor_id")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("bom_recipe_history_menu_item_id_idx").on(table.menuItemId),
+    index("bom_recipe_history_created_at_idx").on(table.createdAt),
+  ]
+);
 
 // ---------------------------------------------------------------------------
 // BOM COMPONENT TYPE — a recipe row's component is EITHER a raw material OR

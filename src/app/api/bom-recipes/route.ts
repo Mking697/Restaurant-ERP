@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db/client";
+import { assertActiveNewMaterials } from "./_materials";
+import { snapshotRecipes } from "./_history";
 import { bomRecipes, menuItems, rawMaterials } from "@/db/schema/menu";
 import { mutate, requireIdentity } from "@/lib/server/auth";
 import { api, body, json } from "@/lib/server/http";
@@ -50,6 +52,8 @@ export async function PUT(request: Request) {
       const branchId = branchScope(actor, item.branchId);
       if (!branchId || input.branchId !== branchId) throw new HttpError(400, "branchId must match the menu item's branch");
       await lockRecipeBranch(tx, branchId);
+      await assertActiveNewMaterials(tx, branchId, item.id, input.components);
+      await snapshotRecipes(tx, actor.id, item.id);
       const rows = await replaceRecipe(tx, actor, branchId, item.id, input.components);
       await tx.update(menuItems).set({ productionStation: productionStation(input.productionStation ?? item.productionStation) }).where(eq(menuItems.id, item.id));
       await fanOutMenuItemToFastFoodSiblings(tx, branchId, item.id);
@@ -76,8 +80,9 @@ export async function POST(request: Request) {
       const lockedByHq = actor.role === "SUPER_ADMIN" ? input.lockedByHq : false;
 
       if (input.componentType === "RAW_MATERIAL") {
-        if (!(await tx.select({ id: rawMaterials.id }).from(rawMaterials).where(eq(rawMaterials.id, input.rawMaterialId!)).limit(1)).length)
-          throw new HttpError(400, "Raw material not found");
+        const [material] = await tx.select({ id: rawMaterials.id, isActive: rawMaterials.isActive }).from(rawMaterials).where(eq(rawMaterials.id, input.rawMaterialId!)).limit(1);
+        if (!material) throw new HttpError(400, "Raw material not found");
+        if (material.isActive === false) throw new HttpError(400, "Inactive raw materials cannot be added to a new recipe selection");
       } else {
         const [component] = await tx
           .select({ id: menuItems.id, branchId: menuItems.branchId, isSemiFg: menuItems.isSemiFg })
@@ -112,6 +117,7 @@ export async function POST(request: Request) {
         throw new HttpError(409, "This component is already in the recipe — edit its quantity instead");
 
       const id = randomUUID();
+      await snapshotRecipes(tx, actor.id, input.menuItemId);
       await tx.insert(bomRecipes).values({
         id,
         branchId,
