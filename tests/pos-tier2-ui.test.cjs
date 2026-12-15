@@ -21,6 +21,7 @@ function load(relative) {
     '@/lib/utils':{formatInr:value=>'TSh '+value},'@/lib/ui-copy':{useUiCopy:()=>value=>value},
     '@/components/toast':{useToast:()=>({notify(){},notifyError(){},ToastHost:'ToastHost'})},
     '@/lib/shift-gate':{useShiftStatus:()=>({loading:false,error:'',pendingHandover:null}),ShiftHandoverGate:'ShiftHandoverGate'},
+    '@/components/escalate-to-owner-button':{EscalateToOwnerButton:'EscalateToOwnerButton',isEscalatableError:()=>false},
     '@/lib/order-write-guard': relative.includes('order-write-guard')?{}:load('src/lib/order-write-guard.tsx'),
   };
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(filename,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText,{exports:module.exports,module,require:name=>mocks[name]??new Proxy({},{get:(_,key)=>key==='__esModule'?true:String(key)}),Date,Math,Number,String,JSON,URLSearchParams,Error,console,crypto:require('node:crypto').webcrypto,sessionStorage:{getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)}});

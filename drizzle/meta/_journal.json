@@ -617,6 +617,20 @@
       "when": 1796982083084,
       "tag": "0087_petite_quentin_quire",
       "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1797152977444,
+      "tag": "0088_spooky_jackal",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1797154747368,
+      "tag": "0089_exotic_captain_marvel",
+      "breakpoints": true
     }
   ]
 }

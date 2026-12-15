@@ -1,6 +1,7 @@
 "use client";
 import { useUiCopy } from "@/lib/ui-copy";
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import { CentralStockPanel, RawMaterialItemMasterPanel } from "./central-stock-panel";
 import { PreparedBatchPanel } from "./prepared-batch-panel";
 import { BaseKitchenProductionPanel, BaseKitchenItemMasterPanel } from "./base-kitchen-production-panel";
@@ -48,6 +49,14 @@ export default function WarehousePage() {
   const [baseKitchenTab, setBaseKitchenTab] = React.useState("inventory");
   const [centralTab, setCentralTab] = React.useState("inventory");
   const [outerTab, setOuterTab] = React.useState("central-warehouse");
+  // Dec 2026 (Owner-requested deep link): a Dashboard quick-link ("Goods
+  // Receive") navigates to /warehouse?view=branch-stores so a Branch
+  // Manager lands directly on the Branch Stores tab (and its Incoming
+  // Deliveries section) instead of the default Central Warehouse tab.
+  const searchParams = useSearchParams();
+  React.useEffect(() => {
+    if (searchParams.get("view") === "branch-stores") setOuterTab("branch-stores");
+  }, [searchParams]);
   const [storedWarehouses, setWarehouses] = React.useState<WarehouseRow[]>([]);
   const [storedTransfers, setTransfers] = React.useState<TransferRow[]>([]);
   const [storedMaterials, setMaterials] = React.useState<RawMaterialRow[]>([]);

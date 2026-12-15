@@ -27,6 +27,39 @@ test('receipt UI uses server outstanding and stable line IDs; double-click and u
  assert.equal(calls.length,2);assert.deepEqual(calls[0],calls[1]);const body=JSON.parse(calls[0].body);assert.match(body.receiptId,/^[a-f0-9-]{36}$/);assert.equal(body.lines[0].poLineId,'pl');assert.equal(body.lines[0].qtyReceived,'40.000');
 });
 
+// Dec 2026 (Owner-requested): optional Expiry date / Non-expiring fields on
+// the Receive dialog, so the batch born at Quality need not sit HELD until a
+// separate Owner Verify Lot step.
+test('Receive dialog has an optional Expiry date and Non-expiring checkbox, both submitted alongside qty/batchNo',async()=>{
+ const calls=[];
+ const h=harness('CentralPurchasePanel',async(url,init)=>{if(init){calls.push({url,body:init.body});return{grn:{id:'saved'}};}return read(url)},mainProps);
+ await h.flush();h.button('Receive remaining').props.onClick();
+ let tree=h.render();
+ h.nodes(tree,n=>n.props?.['aria-label']==='Batch number')[0].props.onChange({target:{value:'B2'}});
+ const expiryInput=h.nodes(tree,n=>n.type==='Input'&&n.props?.type==='date')[0];
+ assert.equal(expiryInput.props.value,'');
+ expiryInput.props.onChange({target:{value:'2027-06-01'}});
+ await h.button('Confirm Receive').props.onClick();
+ const body=JSON.parse(calls[0].body);
+ assert.equal(body.lines[0].expiryDate,'2027-06-01'); assert.equal(body.lines[0].nonExpiring,false);
+});
+
+test('Receive dialog: checking Non-expiring clears Expiry date, submits nonExpiring:true',async()=>{
+ const calls=[];
+ const h=harness('CentralPurchasePanel',async(url,init)=>{if(init){calls.push({url,body:init.body});return{grn:{id:'saved'}};}return read(url)},mainProps);
+ await h.flush();h.button('Receive remaining').props.onClick();
+ let tree=h.render();
+ h.nodes(tree,n=>n.props?.['aria-label']==='Batch number')[0].props.onChange({target:{value:'B2'}});
+ const nonExpiringCheckbox=h.nodes(tree,n=>n.props?.['aria-label']==='Non-expiring')[0];
+ nonExpiringCheckbox.props.onChange({target:{checked:true}});
+ tree=h.render();
+ const expiryInput=h.nodes(tree,n=>n.type==='Input'&&n.props?.type==='date')[0];
+ assert.equal(expiryInput.props.disabled,true);
+ await h.button('Confirm Receive').props.onClick();
+ const body=JSON.parse(calls[0].body);
+ assert.equal(body.lines[0].nonExpiring,true); assert.equal(body.lines[0].expiryDate,'');
+});
+
 test('Indent edit is hooked to PATCH with only material, quantity and destination',async()=>{
  const writes=[];const h=harness('CentralPurchasePanel',async(url,init)=>{if(init){writes.push({url,body:JSON.parse(init.body),method:init.method});return{};}return read(url)},mainProps);
  await h.flush();h.button('Edit').props.onClick();const tree=h.render();const form=h.nodes(tree,n=>n.type==='form').find(f=>h.text(f).includes('Save changes'));

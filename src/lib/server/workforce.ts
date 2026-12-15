@@ -9,7 +9,7 @@ import { api, body, json, string } from './http';
 import { assertModule, assertOwner, branchScope, HttpError, type Identity } from './permissions';
 import { postPayrollFinalizeJournal, postPayrollReversalJournal } from './accounts-ledger';
 import { allowedFields as fields, assertEmployeeUserLinkChange, assertReviewActor, canSubmitOthers, rateEffectiveDate, leaveReviewMetadata } from './workforce-policy';
-import { businessDate, calculatePayroll, day, days, employeeBranchOn, money, monthRange, paise } from './workforce-calculation';
+import { attendanceCompleteness, businessDate, calculatePayroll, day, days, employeeBranchOn, money, monthRange, paise } from './workforce-calculation';
 
 type Employee=typeof employees.$inferSelect;
 type Compensation=typeof employeeCompensation.$inferSelect;
@@ -149,9 +149,9 @@ export async function payroll(tx:Executor,actor:Identity,branch:unknown,monthVal
  if(settlements.length){assertPayrollSettlementActor(actor);settlements=parseSettlements(settlements);}
  const history=[];const previousRuns=await tx.select().from(payrollRuns).where(and(eq(payrollRuns.branchId,b),eq(payrollRuns.month,month)));
  for(const previous of previousRuns.filter(r=>r.reversedAt)){const snapshots=await tx.select().from(payrollSnapshots).where(eq(payrollSnapshots.runId,previous.id));history.push({...previous,rows:snapshots.map(s=>s.snapshot),total:money(snapshots.reduce((n,s)=>n+decimalPaise(s.amount),0n))});}
- if(run){const snapshots=await tx.select().from(payrollSnapshots).where(eq(payrollSnapshots.runId,run.id)).orderBy(payrollSnapshots.employeeId);const rows=snapshots.map(s=>s.snapshot);
+ if(run){const snapshots=await tx.select().from(payrollSnapshots).where(eq(payrollSnapshots.runId,run.id)).orderBy(payrollSnapshots.employeeId);const rows=snapshots.map(s=>s.snapshot as {missingDates:string[];allocatedDates:string[];employeeId:string;amount:string;settlementAmount?:string;settlementReason?:string});
  if(settlements.length&&settlements.some(s=>!rows.some(r=>r.employeeId===s.employeeId&&r.settlementAmount===s.amount&&r.settlementReason===s.reason)))throw new HttpError(409,'Finalized settlement differs from saved snapshot');
- return {month,rows,total:money(snapshots.reduce((n,s)=>n+decimalPaise(s.amount),BigInt(0))),finalized:true,runId:run.id,history};}
+ return {month,rows,total:money(snapshots.reduce((n,s)=>n+decimalPaise(s.amount),BigInt(0))),finalized:true,runId:run.id,history,attendance:attendanceCompleteness(rows)};}
  if(finalize&&end>=businessDate())throw new HttpError(409,'Only completed calendar months can be finalized');
  const es=(await tx.select().from(employees).where(lte(employees.joinedOn,end)).orderBy(employees.id)).filter(e=>!e.leftOn||e.leftOn>=start);
  const rows=[];
@@ -175,7 +175,7 @@ export async function payroll(tx:Executor,actor:Identity,branch:unknown,monthVal
    }
   }
   const runId=randomUUID();const [newRun]=await tx.insert(payrollRuns).values({id:runId,branchId:b,month,finalizedById:actor.id}).returning();for(const row of rows){row.status='FINAL';await tx.insert(payrollSnapshots).values({id:randomUUID(),runId,branchId:b,employeeId:row.employeeId,month,amount:row.amount,snapshot:row});}const total=money(rows.reduce((n,r)=>n+decimalPaise(r.amount),BigInt(0)));await postPayrollFinalizeJournal(tx,actor,{id:newRun.id,branchId:b},total);return payroll(tx,actor,b,month);}
- return {month,rows,total:money(rows.reduce((n,r)=>n+decimalPaise(r.amount),BigInt(0))),finalized:finalize,history};
+ return {month,rows,total:money(rows.reduce((n,r)=>n+decimalPaise(r.amount),BigInt(0))),finalized:finalize,history,attendance:attendanceCompleteness(rows)};
 }
 // Dec 2026 (Owner-requested): finalize was previously a permanent one-way
 // door. Owner-only reversal keeps the original payrollRuns/payrollSnapshots

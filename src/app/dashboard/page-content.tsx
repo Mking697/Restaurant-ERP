@@ -14,7 +14,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { useSelectedBranchId } from "@/lib/current-branch";
 import { hasCurrentModule, requestJson, RequestJsonError, useCurrentUser } from "@/lib/current-user";
 import { formatInr, formatPercent } from "@/lib/utils";
-import { TrendingUp, TrendingDown, AlertTriangle, Trophy, Boxes, BookOpenCheck, ArrowRight, Activity, CheckCircle2, Circle, X, ShieldCheck, BarChart3, Building2, ListTree, Sparkles, ArrowUp, ArrowDown, ArrowUpDown } from "lucide-react";
+import { TrendingUp, TrendingDown, AlertTriangle, Trophy, Boxes, BookOpenCheck, ArrowRight, Activity, CheckCircle2, Circle, X, ShieldCheck, BarChart3, Building2, ListTree, Sparkles, ArrowUp, ArrowDown, ArrowUpDown, PackageCheck } from "lucide-react";
 import { MyPerformanceCard } from "@/components/my-performance-card";
 
 interface BranchKpi {
@@ -36,6 +36,8 @@ interface IndentStatusTotals { total: number; draft: number; pendingApproval: nu
 interface IndentStatusResponse { totals: IndentStatusTotals }
 interface WarehousePurchaseTotals { purchasedCount: number; purchasedValueTsh: string; receivedCount: number; pendingCount: number; shortReceivedCount: number; shortReceivedQty: string }
 interface WarehousePurchaseResponse { totals: WarehousePurchaseTotals }
+interface StockTransferRow { id: string; toWarehouseId: string; status: "DISPATCHED" | "RECEIVED" | "CANCELLED" }
+interface StockTransfersResponse { stockTransfers: StockTransferRow[] }
 
 function errMsg(err: unknown, fallback: string) {
   return err instanceof RequestJsonError ? err.message : err instanceof Error ? err.message : fallback;
@@ -46,12 +48,17 @@ export default function DashboardPage() {
   const user = useCurrentUser();
   return <DashboardContent key={`${branch}:${user.id}:${user.role}:${user.moduleAccess.join(",")}`} />;
 }
-function DashboardContent() {
+export function DashboardContent() {
   const uiText = useUiCopy();
   const actor = useCurrentUser();
   const canReadTrend = hasCurrentModule(actor, "REPORTS");
   const canReadIndents = hasCurrentModule(actor, "PURCHASE_INDENT");
   const canReadWarehousePurchase = actor.role === "SUPER_ADMIN" && hasCurrentModule(actor, "PURCHASE_ORDER");
+  // Dec 2026 (Owner-requested): "Goods Receive" quick-link gate — anyone
+  // granted WAREHOUSE_TRANSFER (typically a Branch Manager) can dispatch or
+  // receive stock transfers, so the shortcut should be visible to them too,
+  // not just the Owner.
+  const canReceiveGoods = hasCurrentModule(actor, "WAREHOUSE_TRANSFER");
   const selectedBranchId = useSelectedBranchId();
   const isSingleBranch = selectedBranchId !== "all" && selectedBranchId !== "__no_branch__";
   const [kpis, setKpis] = React.useState<KpisResponse | null>(null);
@@ -59,6 +66,7 @@ function DashboardContent() {
   const [activity, setActivity] = React.useState<ActivityEvent[]>([]);
   const [indentStatus, setIndentStatus] = React.useState<IndentStatusTotals | null>(null);
   const [warehousePurchase, setWarehousePurchase] = React.useState<WarehousePurchaseTotals | null>(null);
+  const [incomingDeliveryCount, setIncomingDeliveryCount] = React.useState(0);
   const [loadError, setLoadError] = React.useState("");
 
   React.useEffect(() => {
@@ -72,8 +80,13 @@ function DashboardContent() {
     requestJson<ActivityResponse>(`/api/dashboard/activity${branchQuery}`, { signal: controller.signal }).then((data) => { if (active) setActivity(data.events); }).catch(() => { if (active) setActivity([]); });
     if (canReadIndents) requestJson<IndentStatusResponse>(`/api/reports/indent-status${branchQuery}`, { signal: controller.signal }).then((data) => { if (active) setIndentStatus(data.totals); }).catch(() => { if (active) setIndentStatus(null); });
     if (canReadWarehousePurchase) requestJson<WarehousePurchaseResponse>(`/api/reports/warehouse-purchase-status`, { signal: controller.signal }).then((data) => { if (active) setWarehousePurchase(data.totals); }).catch(() => { if (active) setWarehousePurchase(null); });
+    // "Goods Receive" quick-link count — reuses the exact same
+    // /api/stock-transfers endpoint (and server-side branch scoping) the
+    // Warehouse page's own "Incoming Deliveries" section already uses;
+    // nothing new is computed server-side.
+    if (canReceiveGoods) requestJson<StockTransfersResponse>(`/api/stock-transfers${branchQuery}`, { signal: controller.signal }).then((data) => { if (active) setIncomingDeliveryCount((data.stockTransfers ?? []).filter((t) => t.status === "DISPATCHED").length); }).catch(() => { if (active) setIncomingDeliveryCount(0); });
     return () => { active = false; controller.abort(); };
-  }, [selectedBranchId, isSingleBranch, canReadTrend, canReadIndents, canReadWarehousePurchase]);
+  }, [selectedBranchId, isSingleBranch, canReadTrend, canReadIndents, canReadWarehousePurchase, canReceiveGoods]);
 
   const branches = kpis?.branches ?? [];
   const activeBranch = isSingleBranch ? branches[0] : undefined;
@@ -145,6 +158,34 @@ function DashboardContent() {
           {uiText(" Naya ho yahan? Guide Book kholo — har module kya karta hai, kaise use hota hai, example ke saath samjho. ")}</span>
         <ArrowRight className="size-4 shrink-0 text-primary" />
       </a>
+
+      {/* Dec 2026 (Owner-requested): a Branch Manager had no shortcut from
+          the Dashboard to receive an incoming stock dispatch — they had to
+          manually open Warehouse & Transfers, click "Branch Stores", then
+          scroll to "Incoming Deliveries". Deep-links straight there via
+          /warehouse?view=branch-stores (see page-content.tsx's useSearchParams
+          handling). Gated on WAREHOUSE_TRANSFER module access, and only
+          shown when there is at least one real DISPATCHED transfer waiting
+          — the count badge comes from the same /api/stock-transfers data
+          the Warehouse page itself uses, nothing invented here. */}
+      {canReceiveGoods && incomingDeliveryCount > 0 && (
+        <a
+          href="/warehouse?view=branch-stores"
+          className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-chart-2/30 bg-chart-2/5 px-4 py-3 text-sm transition-colors hover:bg-chart-2/10"
+        >
+          <span className="flex items-center gap-3">
+            <PackageCheck className="size-4 shrink-0 text-chart-2" />
+            <span className="flex flex-col">
+              <span className="flex items-center gap-2 font-medium">
+                {uiText("Goods Receive")}
+                <Badge variant="warning">{incomingDeliveryCount}</Badge>
+              </span>
+              <span className="text-xs text-muted-foreground">{uiText("Aane wali delivery confirm karein", "Aane wali delivery confirm karein")}</span>
+            </span>
+          </span>
+          <ArrowRight className="size-4 shrink-0 text-chart-2" />
+        </a>
+      )}
 
       {actor.role === "SUPER_ADMIN" && <OnboardingChecklistCard uiText={uiText} />}
 

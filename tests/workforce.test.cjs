@@ -29,3 +29,23 @@ test('workforce tables enforce unique employee/day and final employee/month keys
  const {getTableConfig}=require('drizzle-orm/pg-core');const w=require('../src/db/schema/workforce.ts');
  assert.equal(getTableConfig(w.payrollSnapshots).name,'payroll_snapshots');assert.ok(getTableConfig(w.payrollSnapshots).indexes.some(i=>i.config.unique));assert.ok(getTableConfig(w.payrollRuns).indexes.some(i=>i.config.unique));assert.ok(getTableConfig(w.workforceAttendance).indexes.some(i=>i.config.unique));
 });
+test('attendanceCompleteness reports 100% complete when every employee x day has a mark',()=>{
+ const w=require('../src/lib/server/workforce-calculation.ts');
+ const rows=[{missingDates:[],allocatedDates:['2026-10-01','2026-10-02']},{missingDates:[],allocatedDates:['2026-10-01','2026-10-02']}];
+ assert.deepEqual(w.attendanceCompleteness(rows),{markedDays:4,totalExpectedDays:4,missingDates:[]});
+});
+test('attendanceCompleteness counts markedDays/totalExpectedDays at employee x day granularity and dedupes shared missing dates',()=>{
+ const w=require('../src/lib/server/workforce-calculation.ts');
+ const rows=[
+  {missingDates:['2026-10-05'],allocatedDates:['2026-10-01','2026-10-02','2026-10-03','2026-10-04','2026-10-05']},
+  {missingDates:['2026-10-05','2026-10-12'],allocatedDates:['2026-10-01','2026-10-02','2026-10-03','2026-10-04','2026-10-05','2026-10-06','2026-10-07','2026-10-08','2026-10-09','2026-10-10','2026-10-11','2026-10-12']},
+ ];
+ const result=w.attendanceCompleteness(rows);
+ assert.equal(result.totalExpectedDays,17); // 5 + 12
+ assert.equal(result.markedDays,14); // 17 - (1 + 2) missing employee-day marks
+ assert.deepEqual(result.missingDates,['2026-10-05','2026-10-12']); // shared 10-05 deduped to one date
+});
+test('attendanceCompleteness with zero employees/days returns a clean zero/zero result, no missing dates',()=>{
+ const w=require('../src/lib/server/workforce-calculation.ts');
+ assert.deepEqual(w.attendanceCompleteness([]),{markedDays:0,totalExpectedDays:0,missingDates:[]});
+});

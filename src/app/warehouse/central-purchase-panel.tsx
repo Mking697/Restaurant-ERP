@@ -124,7 +124,12 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
   // still fully editable/required here since this is the real, binding
   // batch number.
   const [receiveFor, setReceiveFor] = React.useState<PoRow | null>(null);
-  type ReceiptLine = { poLineId: string; rawMaterialId: string; qtyReceived: string; batchNo: string; note: string };
+  // Dec 2026 (Owner-requested: remove the extra Verify-lot step for every
+  // fresh GRN). expiryDate/nonExpiring are both OPTIONAL here — leaving both
+  // blank keeps the exact old behavior (batch born HELD until a separate
+  // Owner Verify Lot). Mutually exclusive, mirrored client-side like the
+  // existing Expiry & Batches verify form.
+  type ReceiptLine = { poLineId: string; rawMaterialId: string; qtyReceived: string; batchNo: string; note: string; expiryDate: string; nonExpiring: boolean };
   const receiptLock = React.useRef(false);
   const receiptIntent = React.useRef<{ url: string; body: string; unknown: boolean } | null>(null);
   const [receiveLines, setReceiveLines] = React.useState<ReceiptLine[]>([]);
@@ -435,7 +440,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
   // Outstanding quantities come from the authoritative PO read model, not
   // the capped GRN history list. Line IDs distinguish split destinations/rates.
   function deliveryLines(po: PoRow) {
-    return po.lines.map((l) => ({ poLineId: l.id, rawMaterialId: l.rawMaterialId, qtyReceived: l.remainingQty ?? l.qty, batchNo: "", note: "" }));
+    return po.lines.map((l) => ({ poLineId: l.id, rawMaterialId: l.rawMaterialId, qtyReceived: l.remainingQty ?? l.qty, batchNo: "", note: "", expiryDate: "", nonExpiring: false }));
   }
   function openReceiveDialog(po: PoRow) {
     if (receiptIntent.current) return;
@@ -749,17 +754,19 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
       </CardContent>
     </Card>
 
-    <Dialog open={!!receiveFor} onOpenChange={(v) => { if (!busy && !v) setReceiveFor(null); }}><DialogContent><DialogHeader><DialogTitle>{uiText("Receive Material — verify actual qty")}</DialogTitle><DialogDescription>{uiText("Enter what actually arrived for each line, not just what was ordered. A real batch number is mandatory for any line with a received qty above zero. Notes are optional.", "Har line ke liye jo asal me aaya hai wo likho, sirf order ki hui qty nahi. Jis line me kuch bhi received qty ho (zero se zyada) usme asli batch number dena zaroori hai. Notes optional hain.")}</DialogDescription></DialogHeader>
+    <Dialog open={!!receiveFor} onOpenChange={(v) => { if (!busy && !v) setReceiveFor(null); }}><DialogContent className="max-w-3xl"><DialogHeader><DialogTitle>{uiText("Receive Material — verify actual qty")}</DialogTitle><DialogDescription>{uiText("Enter what actually arrived for each line, not just what was ordered. A real batch number is mandatory for any line with a received qty above zero. Notes, Expiry date and Non-expiring are all optional — leave Expiry blank to verify it later from Warehouse & Transfers > Expiry & Batches.", "Har line ke liye jo asal me aaya hai wo likho, sirf order ki hui qty nahi. Jis line me kuch bhi received qty ho (zero se zyada) usme asli batch number dena zaroori hai. Notes, Expiry date aur Non-expiring sab optional hain — Expiry khali chhodo to baad me Warehouse & Transfers > Expiry & Batches se verify kar sakte ho.")}</DialogDescription></DialogHeader>
       {receiveFor && <div className="space-y-3">
-        <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Destination")}</TableHead><TableHead>{uiText("Ordered qty")}</TableHead><TableHead>{uiText("Actually received qty")}</TableHead><TableHead>{uiText("Batch number")}</TableHead><TableHead>{uiText("Notes")}</TableHead></TableRow></TableHeader><TableBody>
+        <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Destination")}</TableHead><TableHead>{uiText("Ordered qty")}</TableHead><TableHead>{uiText("Actually received qty")}</TableHead><TableHead>{uiText("Batch number")}</TableHead><TableHead>{uiText("Expiry date (optional)", "Expiry date (optional)")}</TableHead><TableHead>{uiText("Non-expiring", "Non-expiring")}</TableHead><TableHead>{uiText("Notes")}</TableHead></TableRow></TableHeader><TableBody>
           {receiveFor.lines.map((l, i) => <TableRow key={l.id}>
             <TableCell>{materialLabel(l.rawMaterialId)}</TableCell><TableCell>{warehouseLabel(l.warehouseId)}</TableCell><TableCell>{l.remainingQty ?? l.qty}</TableCell>
             <TableCell><Input required aria-label={uiText("Actually received qty")} disabled={busy || !!receiptIntent.current} value={receiveLines[i]?.qtyReceived ?? ""} onChange={(e) => setReceiveLines((prev) => prev.map((x, idx) => (idx === i ? { ...x, qtyReceived: e.target.value } : x)))} /></TableCell>
             <TableCell><Input required={Number(receiveLines[i]?.qtyReceived || 0) > 0} aria-label={uiText("Batch number")} disabled={busy || !!receiptIntent.current} value={receiveLines[i]?.batchNo ?? ""} onChange={(e) => setReceiveLines((prev) => prev.map((x, idx) => (idx === i ? { ...x, batchNo: e.target.value } : x)))} /></TableCell>
+            <TableCell><Input type="date" aria-label={uiText("Expiry date (optional)", "Expiry date (optional)")} disabled={busy || !!receiptIntent.current || !!receiveLines[i]?.nonExpiring} value={receiveLines[i]?.expiryDate ?? ""} onChange={(e) => setReceiveLines((prev) => prev.map((x, idx) => (idx === i ? { ...x, expiryDate: e.target.value, nonExpiring: e.target.value ? false : x.nonExpiring } : x)))} /></TableCell>
+            <TableCell><label className="flex items-center gap-1 text-xs"><input type="checkbox" aria-label={uiText("Non-expiring", "Non-expiring")} disabled={busy || !!receiptIntent.current} checked={receiveLines[i]?.nonExpiring ?? false} onChange={(e) => setReceiveLines((prev) => prev.map((x, idx) => (idx === i ? { ...x, nonExpiring: e.target.checked, expiryDate: e.target.checked ? "" : x.expiryDate } : x)))} /> {uiText("Verified", "Verified")}</label></TableCell>
             <TableCell><Input aria-label={uiText("Notes")} disabled={busy || !!receiptIntent.current} placeholder={uiText("Optional")} value={receiveLines[i]?.note ?? ""} onChange={(e) => setReceiveLines((prev) => prev.map((x, idx) => (idx === i ? { ...x, note: e.target.value } : x)))} /></TableCell>
           </TableRow>)}
         </TableBody></Table>
-        <p className="text-xs text-muted-foreground">{uiText("Pre-filled with the remaining outstanding qty. Enter only this delivery's actual quantity; earlier receipts are preserved. Batch numbers are required only for positive received quantities.")}</p>
+        <p className="text-xs text-muted-foreground">{uiText("Pre-filled with the remaining outstanding qty. Enter only this delivery's actual quantity; earlier receipts are preserved. Batch numbers are required only for positive received quantities. Expiry date / Non-expiring are optional — supplying either here means this lot is usable/dispatchable immediately after Quality, skipping the separate Verify Lot step.", "Pre-fill kiya gaya hai baaki outstanding qty se. Sirf is delivery ki asal quantity daalein; pehle ke receipts preserved rehte hain. Batch number sirf positive received qty ke liye zaroori hai. Expiry date / Non-expiring optional hain — koi bhi diya gaya ho to ye lot Quality ke baad seedhe usable/dispatchable ho jaata hai, alag Verify Lot step ki zaroorat nahi padti.")}</p>
         <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setReceiveFor(null)}>{uiText("Cancel")}</Button><Button type="button" disabled={busy || receiveLines.some((l) => !/^\d{1,9}(\.\d{1,3})?$/.test(l.qtyReceived) || (Number(l.qtyReceived) > 0 && !l.batchNo.trim()))} onClick={() => receivePo(receiveFor, receiveLines)}>{busy ? uiText("Recording…") : uiText("Confirm Receive")}</Button></DialogFooter>
       </div>}
     </DialogContent></Dialog>
@@ -768,11 +775,13 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
       {multiReceiveFor && <div className="space-y-4">
         {multiReceiveFor.map((po) => <div key={po.id} className="rounded border p-3">
           <p className="mb-2 text-sm font-medium">{po.poNumber} — {po.vendor}</p>
-          <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Ordered qty")}</TableHead><TableHead>{uiText("Actually received qty")}</TableHead><TableHead>{uiText("Batch number")}</TableHead><TableHead>{uiText("Notes")}</TableHead></TableRow></TableHeader><TableBody>
+          <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Ordered qty")}</TableHead><TableHead>{uiText("Actually received qty")}</TableHead><TableHead>{uiText("Batch number")}</TableHead><TableHead>{uiText("Expiry date (optional)", "Expiry date (optional)")}</TableHead><TableHead>{uiText("Non-expiring", "Non-expiring")}</TableHead><TableHead>{uiText("Notes")}</TableHead></TableRow></TableHeader><TableBody>
             {(multiReceiveLines[po.id] ?? []).map((l, i) => <TableRow key={l.poLineId}>
               <TableCell>{materialLabel(l.rawMaterialId)}</TableCell><TableCell>{po.lines.find((x) => x.id === l.poLineId)?.remainingQty ?? po.lines.find((x) => x.id === l.poLineId)?.qty}</TableCell>
               <TableCell><Input required aria-label={uiText("Actually received qty")} disabled={busy || !!receiptIntent.current} value={l.qtyReceived} onChange={(e) => setMultiReceiveLines((prev) => ({ ...prev, [po.id]: prev[po.id].map((x, idx) => (idx === i ? { ...x, qtyReceived: e.target.value } : x)) }))} /></TableCell>
               <TableCell><Input required={Number(l.qtyReceived || 0) > 0} aria-label={uiText("Batch number")} disabled={busy || !!receiptIntent.current} value={l.batchNo} onChange={(e) => setMultiReceiveLines((prev) => ({ ...prev, [po.id]: prev[po.id].map((x, idx) => (idx === i ? { ...x, batchNo: e.target.value } : x)) }))} /></TableCell>
+              <TableCell><Input type="date" aria-label={uiText("Expiry date (optional)", "Expiry date (optional)")} disabled={busy || !!receiptIntent.current || !!l.nonExpiring} value={l.expiryDate} onChange={(e) => setMultiReceiveLines((prev) => ({ ...prev, [po.id]: prev[po.id].map((x, idx) => (idx === i ? { ...x, expiryDate: e.target.value, nonExpiring: e.target.value ? false : x.nonExpiring } : x)) }))} /></TableCell>
+              <TableCell><label className="flex items-center gap-1 text-xs"><input type="checkbox" aria-label={uiText("Non-expiring", "Non-expiring")} disabled={busy || !!receiptIntent.current} checked={l.nonExpiring} onChange={(e) => setMultiReceiveLines((prev) => ({ ...prev, [po.id]: prev[po.id].map((x, idx) => (idx === i ? { ...x, nonExpiring: e.target.checked, expiryDate: e.target.checked ? "" : x.expiryDate } : x)) }))} /> {uiText("Verified", "Verified")}</label></TableCell>
               <TableCell><Input aria-label={uiText("Notes")} disabled={busy || !!receiptIntent.current} placeholder={uiText("Optional")} value={l.note} onChange={(e) => setMultiReceiveLines((prev) => ({ ...prev, [po.id]: prev[po.id].map((x, idx) => (idx === i ? { ...x, note: e.target.value } : x)) }))} /></TableCell>
             </TableRow>)}
           </TableBody></Table>

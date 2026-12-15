@@ -62,3 +62,15 @@ test('unknown expiry is held; explicit non-expiring requires Owner evidence; dat
  assert.equal(batchDisposition({expiryDate:'2026-10-31',expiryStatus:'DATED'},'2026-10-31').held,false);
  assert.equal(batchDisposition({expiryDate:'2026-11-01',expiryStatus:'UNKNOWN'},'2026-10-31').expiryStatus,'DATED');
 });
+test('skipNonExpiringGate (GRN inline-at-receipt path) allows nonExpiring without evidence or Owner role, but keeps the exact same expiryStatus mapping',()=>{
+ const {parseBatchInput}=require('../src/lib/server/batch-policy.ts');
+ assert.equal(parseBatchInput({nonExpiring:true},false,{skipNonExpiringGate:true}).expiryStatus,'NON_EXPIRING');
+ assert.equal(parseBatchInput({nonExpiring:true},false,{skipNonExpiringGate:true}).evidence,'');
+ assert.equal(parseBatchInput({expiryDate:'2027-01-15'},false,{skipNonExpiringGate:true}).expiryStatus,'DATED');
+ assert.equal(parseBatchInput({},false,{skipNonExpiringGate:true}).expiryStatus,'UNKNOWN');
+ // Mutual exclusivity and real-date validation still apply even with the gate skipped.
+ assert.throws(()=>parseBatchInput({expiryDate:'2027-01-15',nonExpiring:true},false,{skipNonExpiringGate:true}),e=>e.status===400);
+ assert.throws(()=>parseBatchInput({expiryDate:'2026-02-30'},false,{skipNonExpiringGate:true}),e=>e.status===400);
+ // The gate still applies by default when opts is omitted (back-compat for Verify Lot/Reconcile).
+ assert.throws(()=>parseBatchInput({nonExpiring:true,evidence:'manufacturer label'},false),e=>e.status===403);
+});

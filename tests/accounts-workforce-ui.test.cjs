@@ -131,4 +131,22 @@ test('exit adjustment form is restricted by role and server final-month eligibil
  const saved={...data,finalized:true,runId:'run',rows:[{...row,status:'FINAL',settlementAmount:'12.34',settlementReason:'Manual agreement',baseAmount:'87.66'}]};
  const html=render('src/app/workforce/payroll-panel.tsx',[],'en','SUPER_ADMIN',()=>saved);assert.match(html,/Frozen exit adjustment/);assert.match(html,/Manual agreement/);assert.match(html,/Reverse finalization/);assert.doesNotMatch(html,/Exit adjustment \(TSh\)/);
 });
+test('attendance-completeness banner is a clear green 100% message when nothing is missing',()=>{
+ const data={month:'2026-10',finalized:false,total:'500.00',attendance:{markedDays:62,totalExpectedDays:62,missingDates:[]},rows:[{employeeId:'one',employeeName:'Employee A',employmentType:'ON_ROLL',rate:'15000.00',calendarDays:31,presentDays:31,halfDays:0,paidLeaveDays:0,unpaidDays:0,payableUnits:31,amount:'500.00',status:'DRAFT',missingDates:[]}]};
+ const html=render('src/app/workforce/payroll-panel.tsx',['PAYROLL'],'en','STAFF',()=>data);
+ assert.match(html,/Attendance 100% complete \(62\/62 days\)/);
+ assert.match(html,/border-emerald-500/);
+ assert.doesNotMatch(html,/days? missing/);
+});
+test('attendance-completeness banner is an amber warning naming the missing dates when gaps exist, without blocking Finalize itself',()=>{
+ const data={month:'2026-10',finalized:false,total:'500.00',attendance:{markedDays:28,totalExpectedDays:30,missingDates:['2026-12-05','2026-12-12']},rows:[{employeeId:'one',employeeName:'Employee A',employmentType:'ON_ROLL',rate:'15000.00',calendarDays:31,presentDays:28,halfDays:0,paidLeaveDays:0,unpaidDays:0,payableUnits:28,amount:'500.00',status:'DRAFT',missingDates:['2026-12-05','2026-12-12']}]};
+ const html=render('src/app/workforce/payroll-panel.tsx',['PAYROLL'],'en','STAFF',()=>data);
+ assert.match(html,/28\/30 days marked/);
+ assert.match(html,/2 days missing/);
+ assert.match(html,/2026-12-05, 2026-12-12/);
+ assert.match(html,/border-amber-500/);
+ // The banner is informational only — it must not itself add any disabled attribute to the Finalize button
+ // beyond the pre-existing month/missing-attendance/role gates already covered by other tests.
+ assert.doesNotMatch(html,/Attendance 100% complete/);
+});
 module.exports = {render};

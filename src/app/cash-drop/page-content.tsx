@@ -16,6 +16,7 @@ import { useSelectedBranchId } from "@/lib/current-branch";
 import { useShiftStatus, ShiftHandoverGate, useShiftWriteGuard } from "@/lib/shift-gate";
 import { ShiftSummaryPanel } from "./shift-summary-panel";
 import { HoCashDispatchPanel } from "./ho-cash-dispatch-panel";
+import { EscalateToOwnerButton, isEscalatableError } from "@/components/escalate-to-owner-button";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useToast } from "@/components/toast";
 
@@ -210,7 +211,10 @@ function ScopedCashDrop() {
           {error && (
             <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <p>{uiText(error)}</p>
+              <div className="flex-1">
+                <p>{uiText(error)}</p>
+                {isEscalatableError(error) && <EscalateToOwnerButton screen="CASH_DROP" errorMessage={error} />}
+              </div>
             </div>
           )}
           <Button variant="outline" disabled={busy || shiftStatus.loading} onClick={() => { void shiftStatus.reload(); }}>{uiText("Reload shift status")}</Button>

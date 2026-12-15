@@ -24,6 +24,7 @@ import { PosPaymentsPanel } from "./payments-panel";
 import { PosVoidPanel } from "./void-panel";
 import { MenuTilePicker } from "./menu-tile-picker";
 import { PwaInstall } from "@/components/pwa-install";
+import { EscalateToOwnerButton, isEscalatableError } from "@/components/escalate-to-owner-button";
 import { useToast } from "@/components/toast";
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
@@ -430,6 +431,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
           <DialogTrigger asChild><Button size="sm" variant="outline">{uiText("Currency Rates")}</Button></DialogTrigger>
           <DialogContent><DialogHeader><DialogTitle>{uiText("Exchange Rates")}</DialogTitle><DialogDescription>{uiText("1 unit of the foreign currency = this many TSh. Each order locks in the rate at sale time — changing it here never alters past orders.", "1 unit foreign currency = itne TSh. Har order apne time ka rate lock kar leta hai — yahan change karne se purane orders nahi badalte.")}</DialogDescription></DialogHeader>
             {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+              {error && isEscalatableError(error) && <EscalateToOwnerButton screen="POS" errorMessage={error} />}
             <Table><TableHeader><TableRow><TableHead>{uiText("Currency")}</TableHead><TableHead>{uiText("Rate (TSh)")}</TableHead><TableHead>{uiText("Updated")}</TableHead></TableRow></TableHeader><TableBody>
               {currencyRates.map((r) => <TableRow key={r.id}><TableCell>{r.currencyCode}</TableCell><TableCell>TSh {r.rateToInr}</TableCell><TableCell className="text-xs text-muted-foreground">{new Date(r.updatedAt).toLocaleDateString("en-GB")}</TableCell></TableRow>)}
             </TableBody></Table>
@@ -446,6 +448,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
           <DialogTrigger asChild><Button size="sm" variant="outline"><MessageCircle className="size-4" /> {uiText("Offer Alert")}</Button></DialogTrigger>
           <DialogContent><DialogHeader><DialogTitle>{uiText("WhatsApp Offer Alert")}</DialogTitle><DialogDescription>{uiText("Sends to every distinct customer WhatsApp number captured on a past order in this scope — not a fabricated list.", "Is scope mein jin past orders mein customer WhatsApp number capture hua hai, sabko bhejta hai — koi fake list nahi.")}</DialogDescription></DialogHeader>
             {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+              {error && isEscalatableError(error) && <EscalateToOwnerButton screen="POS" errorMessage={error} />}
             <p className="text-sm">{uiText("Target customers:")} <strong>{offerTargetCount ?? "…"}</strong></p>
             <label className="block space-y-1 text-xs font-medium"><span>{uiText("Offer text")}</span><textarea className={inputClass} rows={3} value={offerText} onChange={(e) => setOfferText(e.target.value)} placeholder={uiText("20% off on all starters today!")} /></label>
             <label className="block space-y-1 text-xs font-medium"><span>{uiText("Valid until (optional)")}</span><Input value={offerValidUntil} onChange={(e) => setOfferValidUntil(e.target.value)} placeholder="31 Oct" /></label>
@@ -468,6 +471,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
                   real, final, server-verified document only appears after
                   "Payment Received" actually submits. */}
               {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+              {error && isEscalatableError(error) && <EscalateToOwnerButton screen="POS" errorMessage={error} />}
               <div className="rounded-lg border bg-muted/30 p-4 space-y-2">
                 <p className="text-xs font-medium text-muted-foreground">{uiText("Bill preview — not yet charged", "Bill preview — abhi charge nahi hua")}</p>
                 <ul className="space-y-1 text-sm">{lines.map((line, i) => { const item = menuOptions.find(m => m.id === line.menuItemId); return <li key={i} className="flex justify-between gap-3"><span>{item?.name ?? line.menuItemId} × {line.qty}</span><span className="tabular-nums">{formatInr(Number(item?.price ?? 0) * line.qty)}</span></li>; })}</ul>
@@ -476,6 +480,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
               </div>
             </> : <fieldset disabled={mutationLocked} className="space-y-3">
               {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+              {error && isEscalatableError(error) && <EscalateToOwnerButton screen="POS" errorMessage={error} />}
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1 text-xs font-medium"><span>{uiText("Channel")}</span><Select value={channel} onChange={(e) => setChannel(e.target.value)}><option value="DINE_IN">{uiText("Dine-in")}</option><option value="TAKEAWAY">{uiText("Takeaway")}</option><option value="PIKI">{uiText("Piki")}</option><option value="BOLT_FOOD">{uiText("Bolt Food")}</option><option value="SELCOM_DUKA">{uiText("Selcom Duka")}</option><option value="KUKURICO">{uiText("Kukurico")}</option></Select></label>
                 <label className="block space-y-1 text-xs font-medium"><span>{uiText("Table no.")}</span><Input value={tableNo} onChange={(e) => setTableNo(e.target.value)} placeholder="T-12" /></label>
@@ -527,6 +532,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
         {pendingScopeMessage && <p role="alert">{uiText(pendingScopeMessage)}</p>}
         {menuError && <p role="alert" className="mb-4 text-destructive">{uiText(menuError)} {uiText("Reload the page to reload the branch menu.")}</p>}
         {error && !open && <p role="alert" className="mb-4 text-destructive">{uiText(error)}</p>}
+        {error && !open && isEscalatableError(error) && <EscalateToOwnerButton screen="POS" errorMessage={error} />}
             {result && <div role="status" className="mt-3 space-y-3 rounded-xl border border-chart-2/30 bg-chart-2/5 p-4 text-sm shadow-sm shadow-black/5">
               <p className="flex items-center gap-2 font-semibold text-foreground"><Receipt className="size-4 shrink-0 text-chart-2" aria-hidden /> {uiText("Order")} {result.order.orderNumber} {result.order.status === "OPEN" ? uiText("opened and sent to production.") : uiText("confirmed.")}</p>
               {result.order.pickupToken && <p role="status" className="inline-flex items-center gap-1.5 rounded-full border border-chart-2/40 bg-card px-3 py-1 text-lg font-bold">{uiText("Pickup token:")} {result.order.pickupToken}</p>}
@@ -558,6 +564,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
             {pendingScopeMessage && <p role="alert">{uiText(pendingScopeMessage)}</p>}
             {openOrderTarget && openOrderTarget.branchId !== orderBranchId && <p role="alert">{uiText(`Select ${branches.find(branch => branch.id === openOrderTarget.branchId)?.name ?? openOrderTarget.branchId} as the explicit branch before updating this order. Its menu, shift and payment context must match.`)}</p>}
             {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+              {error && isEscalatableError(error) && <EscalateToOwnerButton screen="POS" errorMessage={error} />}
             <fieldset disabled={mutationLocked || !canOrder || openOrderTarget?.branchId !== orderBranchId}>
             {openOrderMode === "ADD" ? <div className="space-y-2">
               {openOrderLines.map((line, index) => <div key={index} className="flex gap-2"><Select value={line.menuItemId} onChange={event => setOpenOrderLines(current => current.map((row, i) => i === index ? { ...row, menuItemId: event.target.value } : row))}>{menuOptions.map(item => <option key={item.id} value={item.id} disabled={!item.isActive || !item.isSellable}>{item.name}{!item.isActive || !item.isSellable ? " — Unavailable" : ""}</option>)}</Select><Input className="w-20" type="number" min={1} max={500} value={line.qty} onChange={event => setOpenOrderLines(current => current.map((row, i) => i === index ? { ...row, qty: Math.max(1, Number(event.target.value) || 1) } : row))} /><Button variant="outline" onClick={() => setOpenOrderLines(current => current.filter((_, i) => i !== index))}>{uiText("Remove")}</Button></div>)}

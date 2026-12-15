@@ -8,14 +8,24 @@ export function calendarDate(value: unknown): string | null {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000") || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value) throw new HttpError(400, "expiryDate must be a real YYYY-MM-DD calendar date");
   return value;
 }
-export function parseBatchInput(input: Record<string, unknown>, owner: boolean): BatchInput {
+// Dec 2026 (Owner-requested: collect real expiry directly at GRN receive
+// time instead of forcing a separate later Owner "Verify lot" step). The
+// evidence/owner-only gate below exists for the stand-alone Verify
+// Lot/Reconcile paths (where the ONLY proof of a real expiry is written
+// evidence); the inline-at-receipt path (GRN receive) never goes through
+// that gate — the person physically receiving the delivery IS the
+// evidence — so it passes skipNonExpiringGate:true. Both paths still share
+// this exact same expiryDate/nonExpiring -> expiryStatus mapping.
+export function parseBatchInput(input: Record<string, unknown>, owner: boolean, opts: { skipNonExpiringGate?: boolean } = {}): BatchInput {
   if (input.nonExpiring !== undefined && typeof input.nonExpiring !== "boolean") throw new HttpError(400, "nonExpiring must be boolean");
   const expiryDate = calendarDate(input.expiryDate);
   const evidence = input.evidence === undefined ? "" : text(input.evidence, "evidence", 2000);
   const batchNo = input.batchNo === undefined ? null : text(input.batchNo, "batchNo", 200);
   if (input.nonExpiring && expiryDate) throw new HttpError(400, "Choose expiryDate or nonExpiring, not both");
-  if (input.nonExpiring && !owner) throw new HttpError(403, "Owner verification required for non-expiring stock");
-  if (input.nonExpiring && evidence.length < 3) throw new HttpError(400, "Auditable evidence is required");
+  if (input.nonExpiring && !opts.skipNonExpiringGate) {
+    if (!owner) throw new HttpError(403, "Owner verification required for non-expiring stock");
+    if (evidence.length < 3) throw new HttpError(400, "Auditable evidence is required");
+  }
   return { batchNo, expiryDate, expiryStatus: expiryDate ? "DATED" : input.nonExpiring ? "NON_EXPIRING" : "UNKNOWN", evidence };
 }
 export function text(value: unknown, field: string, max = 200): string {

@@ -1,4 +1,4 @@
-import { boolean, index, jsonb, numeric, pgEnum, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, date, index, jsonb, numeric, pgEnum, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import { warehouses } from "./warehouses";
 import { rawMaterials } from "./menu";
 import { users } from "./auth";
@@ -188,6 +188,17 @@ export const centralGrnLines = pgTable(
     // application layer (see parseGrnReceiveLines).
     batchNo: text("batch_no").notNull().default(""),
     note: text("note").notNull().default(""),
+    // Dec 2026 (Owner-requested: "remove the extra Verify-lot step for every
+    // fresh GRN" friction). Both OPTIONAL, captured directly in the Receive
+    // dialog alongside batchNo/note. When set, the batch this line credits at
+    // Quality time is born already DATED/NON_EXPIRING (never HELD); when left
+    // blank, behavior is byte-for-byte the old default — expiryStatus UNKNOWN,
+    // HELD until the Owner's separate Verify Lot action. See
+    // recordCentralGrnQuality's creditLocatedBatch call and parseBatchInput's
+    // skipNonExpiringGate option (no evidence/owner-only gate for THIS inline
+    // path — the receiver physically present at delivery IS the evidence).
+    expiryDate: date("expiry_date"),
+    nonExpiring: boolean("non_expiring").notNull().default(false),
     // Dec 2026 (mixed-destination PO follow-up): copied straight from the
     // matching PO line's own warehouseId at receive time — see that
     // column's comment in centralPurchaseOrderLines. Nullable for the same

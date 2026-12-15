@@ -359,14 +359,14 @@ export function assertCentralPoReceivable(outstanding: Map<string, bigint>) {
 // a real raw material (never a free-text general-purchase line, see the
 // schema file's own v1-simplifications note), so this is a safe, exhaustive
 // key.
-export interface GrnReceiveLineInput { qtyReceived: string; batchNo: string; note: string }
+export interface GrnReceiveLineInput { qtyReceived: string; batchNo: string; note: string; expiryDate: string | null; nonExpiring: boolean }
 export function parseGrnReceiveLines(value: unknown, poLines: { id?: string; rawMaterialId: string }[]): Map<string, GrnReceiveLineInput> {
   if (!Array.isArray(value) || value.length !== poLines.length) throw new HttpError(400, `Receive needs exactly ${poLines.length} lines`);
   const result = new Map<string, GrnReceiveLineInput>();
   for (const [i, raw] of value.entries()) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new HttpError(400, `Invalid receive line ${i + 1}`);
     const entry = raw as Record<string, unknown>;
-    allowedFields(entry, ["poLineId", "rawMaterialId", "qtyReceived", "batchNo", "note"]);
+    allowedFields(entry, ["poLineId", "rawMaterialId", "qtyReceived", "batchNo", "note", "expiryDate", "nonExpiring"]);
     const candidates = poLines.filter((l) => entry.poLineId ? l.id === entry.poLineId : l.rawMaterialId === entry.rawMaterialId);
     if (candidates.length !== 1) throw new HttpError(400, "Identify each distinct PO line with poLineId");
     const line = candidates[0];
@@ -377,7 +377,12 @@ export function parseGrnReceiveLines(value: unknown, poLines: { id?: string; raw
     const batchNo = entry.batchNo == null || entry.batchNo === "" ? "" : string(entry.batchNo, `line ${i + 1} batchNo`, 50);
     if (quantity(qtyReceived, true) > 0n && !batchNo.trim()) throw new HttpError(400, "A positive receipt needs a batch number");
     const note = entry.note == null || entry.note === "" ? "" : string(entry.note, `line ${i + 1} note`, 500);
-    result.set(key, { qtyReceived, batchNo, note });
+    // Dec 2026 (Owner-requested): OPTIONAL real expiry captured right here at
+    // receive time, so the batch created at Quality is never born HELD just
+    // because nobody later ran a separate Verify Lot step. Both left blank
+    // reproduces the exact old behavior (UNKNOWN -> HELD).
+    const batch = parseBatchInput({ expiryDate: entry.expiryDate, nonExpiring: entry.nonExpiring }, false, { skipNonExpiringGate: true });
+    result.set(key, { qtyReceived, batchNo, note, expiryDate: batch.expiryDate, nonExpiring: batch.expiryStatus === "NON_EXPIRING" });
   }
   return result;
 }
@@ -420,7 +425,7 @@ export async function receiveCentralPo(tx: Executor, actor: Identity, poId: stri
       const saved = await tx.select().from(centralGrnLines).where(eq(centralGrnLines.grnId, receiptId));
       if (existing.poId !== poId || existing.receivedById !== actor.id || saved.length !== lines.length || saved.some((l) => {
         const input = normalized.get(l.poLineId ?? "");
-        return !input || quantity(input.qtyReceived, true) !== quantity(l.qtyReceived, true) || input.batchNo !== l.batchNo || input.note !== l.note;
+        return !input || quantity(input.qtyReceived, true) !== quantity(l.qtyReceived, true) || input.batchNo !== l.batchNo || input.note !== l.note || input.expiryDate !== l.expiryDate || input.nonExpiring !== l.nonExpiring;
       })) throw new HttpError(409, "Receipt identity was already used with different delivery details");
       return { grn: existing, lines: saved };
     }
@@ -447,7 +452,7 @@ export async function receiveCentralPo(tx: Executor, actor: Identity, poId: stri
   await tx.insert(centralGrns).values({ id: grnId, poId, warehouseId: po.warehouseId, receivedById: actor.id, qualityResult: "PENDING" });
   await tx.insert(centralGrnLines).values(lines.map((l) => {
     const input = normalized.get(l.id)!;
-    return { id: randomUUID(), grnId, poLineId: l.id, rawMaterialId: l.rawMaterialId, qtyOrdered: l.qty, qtyReceived: input.qtyReceived, rateOrdered: l.rate, batchNo: input.batchNo, note: input.note, warehouseId: l.warehouseId ?? po.warehouseId };
+    return { id: randomUUID(), grnId, poLineId: l.id, rawMaterialId: l.rawMaterialId, qtyOrdered: l.qty, qtyReceived: input.qtyReceived, rateOrdered: l.rate, batchNo: input.batchNo, note: input.note, expiryDate: input.expiryDate, nonExpiring: input.nonExpiring, warehouseId: l.warehouseId ?? po.warehouseId };
   }));
   const complete = [...remaining.values()].every((q) => q === 0n);
   await tx.update(centralPurchaseOrders).set(complete ? { materialReceivedAt: new Date(), status: "RECEIVED" } : { status: "PARTIALLY_RECEIVED" }).where(eq(centralPurchaseOrders.id, poId));
@@ -542,7 +547,13 @@ export async function recordCentralGrnQuality(tx: Executor, actor: Identity, grn
       // contain lines bound for both Central Warehouse and Base Kitchen.
       const destWarehouseId = line.warehouseId ?? grn.warehouseId;
       await creditWarehouseStock(tx, destWarehouseId, line.rawMaterialId, decimal(accepted));
-      await creditLocatedBatch(tx, { warehouseId: destWarehouseId }, line.rawMaterialId, decimal(accepted), parseBatchInput(line.batchNo ? { batchNo: line.batchNo } : {}, false), { actorId: actor.id, sourceType: "CENTRAL_GRN", sourceId: grnId }, { unitCostTsh: line.rateOrdered });
+      // Dec 2026 (Owner-requested): if a real expiry/nonExpiring was captured
+      // inline at receive time (see parseGrnReceiveLines), the batch created
+      // here is born already DATED/NON_EXPIRING, never HELD — same
+      // parseBatchInput mapping Verify Lot uses, just invoked inline and
+      // without its evidence/owner-only gate (skipNonExpiringGate). Leaving
+      // both blank at receive reproduces the exact old UNKNOWN->HELD default.
+      await creditLocatedBatch(tx, { warehouseId: destWarehouseId }, line.rawMaterialId, decimal(accepted), parseBatchInput({ ...(line.batchNo ? { batchNo: line.batchNo } : {}), expiryDate: line.expiryDate, nonExpiring: line.nonExpiring }, false, { skipNonExpiringGate: true }), { actorId: actor.id, sourceType: "CENTRAL_GRN", sourceId: grnId }, { unitCostTsh: line.rateOrdered });
     }
     // Dec 2026 (Owner-requested improvement: "FAIL/PARTIAL quality → vendor
     // refund claim — auto-trigger"). A real shortfall/failure auto-logs a

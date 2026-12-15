@@ -81,6 +81,68 @@ const ROLE_MODULE_PRESETS: Record<string, ModuleKey[]> = {
   KITCHEN_STAFF: ["POS_KITCHEN"],
   ACCOUNTANT: ["ACCOUNTS_EXPENSES", "PAYROLL", "OFFICIAL_SALES_REPORTS", "REPORTS", "VENDOR_REFUNDS"],
 };
+// Dec 2026 (real-use audit, demo-user session): ROLE_MODULE_PRESETS above only
+// covers the 7 fixed role enum values — a real staff title like "Purchaser"
+// or "HR/Payroll Admin" doesn't match any role cleanly, so the Admin had to
+// remember the right module combination by hand. This is a NON-destructive
+// keyword->module SUGGESTION layer keyed off the typed Name field: it only
+// ever offers a dismissible "Apply suggestion" banner, never auto-applies
+// anything. Edit/extend this list to add more keyword->module mappings.
+export const KEYWORD_MODULE_SUGGESTIONS: Array<{
+  id: string;
+  label: string;
+  match: (lowerName: string) => boolean;
+  modules: (role: string) => ModuleKey[];
+  // modules listed here are removed from moduleAccess when the suggestion is
+  // applied (e.g. a "Waiter" should not also keep KITCHEN_STAFF's POS_KITCHEN).
+  removeOnApply?: ModuleKey[];
+}> = [
+  {
+    id: "purchaser",
+    label: "Purchaser",
+    match: name => name.includes("purchas"),
+    modules: role => (role === "CENTRAL_STORE_MGR" || role === "BASE_KITCHEN_MGR")
+      ? ["PURCHASE_INDENT", "PURCHASE_ORDER", "VENDOR_RATES"]
+      : ["PURCHASE_INDENT", "INVENTORY"],
+  },
+  {
+    id: "waiter",
+    label: "Waiter",
+    match: name => name.includes("waiter"),
+    modules: () => ["POS_WAITER"],
+    removeOnApply: ["POS_KITCHEN"],
+  },
+  {
+    id: "cashier",
+    label: "Cashier/Billing",
+    match: name => name.includes("cashier") || name.includes("billing"),
+    modules: () => ["POS_CASHIER", "CASH_DROP"],
+  },
+  {
+    id: "kitchen",
+    label: "Kitchen Staff",
+    match: name => name.includes("kitchen") && !name.includes("waiter"),
+    modules: () => ["POS_KITCHEN"],
+  },
+  {
+    id: "hr-payroll",
+    label: "HR/Payroll Admin",
+    match: name => ["hr", "payroll", "attendance", "salary"].some(keyword => name.includes(keyword)),
+    modules: () => ["ATTENDANCE", "LEAVE_APPROVAL", "SHIFT_MANAGEMENT", "PAYROLL"],
+  },
+  {
+    id: "accountant",
+    label: "Accountant",
+    match: name => name.includes("account"),
+    modules: () => ["ACCOUNTS_EXPENSES", "PAYROLL", "OFFICIAL_SALES_REPORTS", "REPORTS", "VENDOR_REFUNDS"],
+  },
+  {
+    id: "warehouse",
+    label: "Warehouse/Store Keeper",
+    match: name => name.includes("warehouse") || name.includes("store keeper") || name.includes("receiv"),
+    modules: () => ["WAREHOUSE_TRANSFER"],
+  },
+];
 const inputClass = "w-full rounded-md border border-input bg-card px-3 py-2 text-sm";
 function statusPill(label: string, active: boolean) {
   return <Badge variant={active ? "success" : "secondary"}>{label}</Badge>;
@@ -100,6 +162,7 @@ export default function UsersAdminPage() {
   const [message, setMessage] = React.useState("");
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
+  const [dismissedSuggestion, setDismissedSuggestion] = React.useState<string | null>(null);
   const scopeKey = `${actor.id}:${selected}:${actor.moduleAccess.join(",")}`;
   const [loadedScope, setLoadedScope] = React.useState("");
   const url = "/api/users" + (selected !== "all" ? `?branchId=${encodeURIComponent(selected)}` : "");
@@ -112,7 +175,7 @@ export default function UsersAdminPage() {
   }, [allowed, url, scopeKey]);
   function canEdit(user: UserRow) { return owner || (user.id !== actor.id && user.branchId === actor.branchId && ["BRANCH_MANAGER", "CASHIER", "KITCHEN_STAFF", "ACCOUNTANT"].includes(user.role) && user.moduleAccess.every(key => actor.moduleAccess.includes(key))); }
   function open(user?: UserRow) {
-    setError(""); setMessage(""); setPassword("");
+    setError(""); setMessage(""); setPassword(""); setDismissedSuggestion(null);
     setEditing(user ? { ...user, phoneE164: user.phoneE164 ? user.phoneE164.replace(/^\+255(?=\d{9}$)/, "") : "", moduleAccess: [...user.moduleAccess] } : { id: "", name: "", email: "", phoneE164: "", role: "KITCHEN_STAFF", branchId: owner ? (selected === "all" ? "" : selected) : actor.branchId, moduleAccess: [], status: "Active" });
   }
   async function save(event: React.FormEvent) {
@@ -131,6 +194,17 @@ export default function UsersAdminPage() {
   }
   const hq = editing && ["SUPER_ADMIN", "CENTRAL_STORE_MGR", "BASE_KITCHEN_MGR"].includes(editing.role);
   const grants = owner ? MODULE_KEYS : MODULE_KEYS.filter(key => actor.moduleAccess.includes(key));
+  const nameSuggestion = editing && !editing.id ? KEYWORD_MODULE_SUGGESTIONS.find(rule => rule.match(editing.name.toLowerCase())) : undefined;
+  const suggestedModules = nameSuggestion ? nameSuggestion.modules(editing!.role).filter(key => grants.includes(key)) : [];
+  const showSuggestion = !!nameSuggestion && suggestedModules.length > 0 && dismissedSuggestion !== nameSuggestion.id;
+  function applySuggestion() {
+    if (!editing || !nameSuggestion) return;
+    const remove = nameSuggestion.removeOnApply ?? [];
+    const add = nameSuggestion.modules(editing.role).filter(key => grants.includes(key));
+    const next = Array.from(new Set([...editing.moduleAccess.filter(key => !remove.includes(key)), ...add]));
+    setEditing({ ...editing, moduleAccess: next });
+    setDismissedSuggestion(nameSuggestion.id);
+  }
   const scopeLoaded = loadedScope === scopeKey;
   const activeCount = scopeLoaded ? users.filter(user => user.status === "Active").length : 0;
   const inactiveCount = scopeLoaded ? users.length - activeCount : 0;
@@ -159,7 +233,7 @@ export default function UsersAdminPage() {
             <Field label={editing.id ? uiText("New password (blank keeps existing)") : uiText("Password (at least 12 characters)")}><PasswordField autoComplete="new-password" required={!editing.id} minLength={12} className={inputClass} value={password} onChange={event => setPassword(event.target.value)} /></Field>
             <Field label={uiText("Role")}><Select value={editing.role} onChange={event => { const role = event.target.value; const isNew = !editing.id; setEditing({ ...editing, role, branchId: ["SUPER_ADMIN", "CENTRAL_STORE_MGR", "BASE_KITCHEN_MGR"].includes(role) ? null : owner ? "" : actor.branchId, moduleAccess: isNew && ROLE_MODULE_PRESETS[role] ? ROLE_MODULE_PRESETS[role].filter(key => grants.includes(key)) : editing.moduleAccess }); }}>{ROLES.filter(role => owner || !["SUPER_ADMIN", "CENTRAL_STORE_MGR", "BASE_KITCHEN_MGR"].includes(role)).map(role => <option key={role} value={role}>{ROLE_LABELS[role] ?? role}</option>)}</Select>{!editing.id && <p className="mt-1 text-[11px] text-muted-foreground">{uiText("Picking a Role auto-checks a sensible starting set of grants below for that role — tick/untick to fine-tune.")}</p>}</Field>
             <Field label={uiText("Branch")}><Select required={!hq} disabled={!!hq || !owner} value={editing.branchId ?? ""} onChange={event => setEditing({ ...editing, branchId: event.target.value })}><option value="">{hq ? uiText("HQ — no branch") : uiText("Select branch")}</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.code} — {branch.name}</option>)}</Select></Field>
-            <Field label={uiText("Module grants")} icon={ShieldCheck}><div className="grid max-h-56 gap-2 overflow-y-auto rounded-md border bg-muted/30 p-2">{grants.map(key => <React.Fragment key={key}><label className="flex items-center gap-2 rounded-sm px-1.5 py-1 text-xs transition-colors hover:bg-muted"><input type="checkbox" checked={editing.moduleAccess.includes(key)} onChange={event => setEditing({ ...editing, moduleAccess: event.target.checked ? [...editing.moduleAccess, key] : editing.moduleAccess.filter(grant => grant !== key) })} />{MODULE_LABELS[key] ?? key.replace(/_/g, " ")}</label>{key === "REPORTS" && <p className="ml-6 text-[11px] text-muted-foreground">{uiText("Unlocks the Reports page and most report cards. 5 of 9 report cards need a SEPARATE grant too: Performance scorecards (MIS_PERFORMANCE), Inventory Variance & End-of-Day Stock (INVENTORY), Aggregator Reconciliation (AGGREGATOR_RECON), Indent Status (PURCHASE_INDENT), Warehouse/Base Kitchen Purchase Status (PURCHASE_ORDER).")}</p>}</React.Fragment>)}</div></Field>
+            <Field label={uiText("Module grants")} icon={ShieldCheck}>{showSuggestion && nameSuggestion && <div className="mb-2 flex items-start justify-between gap-2 rounded-md border border-primary/40 bg-primary/5 px-2 py-1.5 text-[11px]"><span>{uiText(`This name looks like a ${nameSuggestion.label} — suggested modules: ${suggestedModules.map(key => (MODULE_LABELS[key] ?? key).split(" — ")[0]).join(", ")}`)}</span><span className="flex shrink-0 items-center gap-1"><Button type="button" size="sm" variant="outline" onClick={applySuggestion}>{uiText("Apply suggestion")}</Button><button type="button" aria-label="Dismiss suggestion" onClick={() => setDismissedSuggestion(nameSuggestion.id)} className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground">×</button></span></div>}<div className="grid max-h-56 gap-2 overflow-y-auto rounded-md border bg-muted/30 p-2">{grants.map(key => <React.Fragment key={key}><label className="flex items-center gap-2 rounded-sm px-1.5 py-1 text-xs transition-colors hover:bg-muted"><input type="checkbox" checked={editing.moduleAccess.includes(key)} onChange={event => setEditing({ ...editing, moduleAccess: event.target.checked ? [...editing.moduleAccess, key] : editing.moduleAccess.filter(grant => grant !== key) })} />{MODULE_LABELS[key] ?? key.replace(/_/g, " ")}</label>{key === "REPORTS" && <p className="ml-6 text-[11px] text-muted-foreground">{uiText("Unlocks the Reports page and most report cards. 5 of 9 report cards need a SEPARATE grant too: Performance scorecards (MIS_PERFORMANCE), Inventory Variance & End-of-Day Stock (INVENTORY), Aggregator Reconciliation (AGGREGATOR_RECON), Indent Status (PURCHASE_INDENT), Warehouse/Base Kitchen Purchase Status (PURCHASE_ORDER).")}</p>}</React.Fragment>)}</div></Field>
             <Field label={uiText("Status")}><Select value={editing.status} onChange={event => setEditing({ ...editing, status: event.target.value as UserRow["status"] })}><option value="Active">{uiText("Active")}</option><option value="Inactive">{uiText("Inactive")}</option></Select></Field>
             <div className="flex gap-2"><Button type="submit" disabled={busy}>{busy ? uiText("Saving…") : uiText("Save")}</Button><Button type="button" variant="outline" onClick={() => { setEditing(null); setPassword(""); }}>{uiText("Cancel")}</Button></div>
           </fieldset></form>

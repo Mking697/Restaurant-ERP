@@ -57,3 +57,22 @@ export function calculatePayroll(e:Employee,rates:Rate[],marks:Mark[],leaves:Lea
  const amount=money(allocated), last=applicable.at(-1);
  return {employeeId:e.id,employeeName:e.name,branchId:e.branchId,employmentType:last?.employmentType??e.employmentType,rate:last?.rate??'0.00',calendarDays,presentDays,halfDays,paidLeaveDays,unpaidDays,missingDates,payableUnits:String(units/2),amount,status:'DRAFT' as 'DRAFT'|'FINAL',rateSegments:[...segments.values()],leftOn:e.leftOn};
 }
+// Dec 2026 (Owner-requested): aggregate attendance-completeness summary for
+// the branch+month payroll preview, shown as a prominent non-blocking banner
+// above Finalize (payroll-panel.tsx) so a gap isn't noticed only via each
+// employee row's own collapsed "Unmarked dates" detail. Computed from the
+// SAME per-employee rows already produced by calculatePayroll — never
+// re-derives attendance independently — so it can never drift from the
+// per-row missingDates/allocatedDates already used to gate finalization.
+// allocatedDates is every calendar day actually attributable to that
+// employee at this branch for the month (bounded by joinedOn/leftOn/branch
+// transfers and "up to today" for the current month); markedDays/
+// totalExpectedDays are counted at (employee x calendar day) granularity
+// per the spec, while missingDates is deduped/sorted calendar dates (a date
+// missing for several employees is still one date to go fix).
+export function attendanceCompleteness(rows:{missingDates:string[];allocatedDates:string[]}[]) {
+ const totalExpectedDays=rows.reduce((n,r)=>n+r.allocatedDates.length,0);
+ const missingCount=rows.reduce((n,r)=>n+r.missingDates.length,0);
+ const missingDates=[...new Set(rows.flatMap(r=>r.missingDates))].sort();
+ return {markedDays:totalExpectedDays-missingCount,totalExpectedDays,missingDates};
+}

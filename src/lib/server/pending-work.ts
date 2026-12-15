@@ -13,6 +13,7 @@ import { stockCounts } from "@/db/schema/stock-count";
 import { hoStockReviewSubjects, hoStockReviewEvents } from "@/db/schema/stock-review";
 import { branches } from "@/db/schema/platform";
 import { posOrders, cashDrops } from "@/db/schema/pos";
+import { staffEscalations } from "@/db/schema/staff-escalations";
 import { businessDayRange, businessDayKey, businessTimeHHMM } from "./business-calendar";
 import { hasModule, type Identity } from "./permissions";
 
@@ -167,6 +168,15 @@ export async function getPendingWorkForActor(actor: Identity): Promise<PendingWo
     const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(warehouseStock)
       .where(and(sql`${warehouseStock.qtyOnHand} < ${warehouseStock.minStockLevel}`, scope ?? sql`true`));
     push("central_low_stock", row?.count ?? 0, "/warehouse");
+  }
+
+  // 17. Staff escalations — hard safety-block errors (POS insufficient-
+  // batch-stock, Cash Drop missing collection evidence, etc.) staff sent
+  // straight to the Owner via the "Escalate to Owner" button, still OPEN.
+  // Owner-only, same as the other money/approval-gating items.
+  if (isOwner) {
+    const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(staffEscalations).where(eq(staffEscalations.status, "OPEN"));
+    push("staff_escalation", row?.count ?? 0, "/admin/staff-escalations");
   }
 
   return items;

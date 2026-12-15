@@ -11,7 +11,7 @@ for (const name of ['centralPurchaseRequests','centralPurchaseOrders','centralPu
 const op = { eq: (c,v) => r => r[c.key] === v, and: (...p) => r => p.every(f => f(r)), inArray: (c,v) => r => v.includes(r[c.key]) };
 const actor = { id: 'owner', role: 'SUPER_ADMIN', moduleAccess: [] };
 function harness() {
- const rows = Object.fromEntries(Object.keys(tables).map(k => [k, []])), stock = {}, journals = [];
+ const rows = Object.fromEntries(Object.keys(tables).map(k => [k, []])), stock = {}, journals = [], batchCalls = [];
  const tx = {
   select: projection => ({ from: table => {
    let filter = () => true;
@@ -26,7 +26,7 @@ function harness() {
   if (r.includes('db/schema')) return tables;
   if (r === 'drizzle-orm') return op;
   if (r === './warehouse-stock') return { assertCentralWarehouse: async (_tx,id) => ({id,type:'CENTRAL'}), creditWarehouseStock: async (_tx,wh,mat,qty) => { const key=wh+':'+mat; stock[key]=(stock[key]||0)+Number(qty); } };
-  if (r === './stock-batches') return { creditLocatedBatch: async () => {} };
+  if (r === './stock-batches') return { creditLocatedBatch: async (_tx,_loc,rawMaterialId,qty,batchInput) => { batchCalls.push({rawMaterialId,qty,batchInput}); } };
   if (r === './accounts-ledger') return { postCentralGrnAcceptedJournal: async (_tx,_actor,source,value) => journals.push({source,value}), postCentralVendorPaymentJournal:async()=>{} };
   if (r === './vendor-approval') return {assertCentralVendorEligible:async()=>{}};
   if (r === './purchase') return purchase;
@@ -35,9 +35,9 @@ function harness() {
  }, console, Map, Set, Date });
  rows.centralPurchaseOrders.push({id:'po',warehouseId:'wh',vendorId:'vendor',status:'CREATED',materialReceivedAt:null});
  rows.centralPurchaseOrderLines.push({id:'line',poId:'po',rawMaterialId:'rice',warehouseId:'wh',qty:'100',rate:'10'});
- return {rows,stock,journals,tx,service:exports};
+ return {rows,stock,journals,batchCalls,tx,service:exports};
 }
-const receive = (qty,batch='B1') => new Map([['rice',{qtyReceived:qty,batchNo:batch,note:''}]]);
+const receive = (qty,batch='B1',expiry={}) => new Map([['rice',{qtyReceived:qty,batchNo:batch,note:'',expiryDate:null,nonExpiring:false,...expiry}]]);
 
 test('quantity-only Indent edit does not reintroduce value approval, vendor or rates',async()=>{
  const h=harness(); h.rows.centralPurchaseRequests.push({id:'req',warehouseId:'wh',status:'APPROVED',vendorId:null});
@@ -81,4 +81,61 @@ test('invalid quality identities and contradictory result cannot credit stock',a
   await assert.rejects(()=>h.service.recordCentralGrnQuality(h.tx,actor,g.grn.id,result,'bad',failures.map(f=>({...f,lineId:f.lineId==='LINE'?g.lines[0].id:f.lineId}))),e=>e.status===400);
   assert.equal(Object.keys(h.stock).length,0); assert.equal(h.rows.centralVendorClaims.length,0);
  }
+});
+
+// --- Dec 2026 (Owner-requested): optional expiry/non-expiring captured
+// directly at GRN receive time, so the batch born at Quality is never HELD
+// just for want of a later Verify Lot step. -----------------------------
+
+test('parseGrnReceiveLines: optional expiryDate is parsed through, blank stays null (old default)',async()=>{
+ const h=harness();
+ const withExpiry=h.service.parseGrnReceiveLines([{poLineId:'line',rawMaterialId:'rice',qtyReceived:'10',batchNo:'B1',expiryDate:'2027-01-15'}],h.rows.centralPurchaseOrderLines);
+ assert.equal(withExpiry.get('line').expiryDate,'2027-01-15'); assert.equal(withExpiry.get('line').nonExpiring,false);
+ const blank=h.service.parseGrnReceiveLines([{poLineId:'line',rawMaterialId:'rice',qtyReceived:'10',batchNo:'B1'}],h.rows.centralPurchaseOrderLines);
+ assert.equal(blank.get('line').expiryDate,null); assert.equal(blank.get('line').nonExpiring,false);
+});
+
+test('parseGrnReceiveLines: nonExpiring is accepted WITHOUT evidence or owner role (receiver-at-delivery is the evidence)',async()=>{
+ const h=harness();
+ const parsed=h.service.parseGrnReceiveLines([{poLineId:'line',rawMaterialId:'rice',qtyReceived:'10',batchNo:'B1',nonExpiring:true}],h.rows.centralPurchaseOrderLines);
+ assert.equal(parsed.get('line').nonExpiring,true); assert.equal(parsed.get('line').expiryDate,null);
+});
+
+test('parseGrnReceiveLines: rejects expiryDate + nonExpiring together, and a malformed date',async()=>{
+ const h=harness();
+ assert.throws(()=>h.service.parseGrnReceiveLines([{poLineId:'line',rawMaterialId:'rice',qtyReceived:'10',batchNo:'B1',expiryDate:'2027-01-15',nonExpiring:true}],h.rows.centralPurchaseOrderLines),e=>e.status===400);
+ assert.throws(()=>h.service.parseGrnReceiveLines([{poLineId:'line',rawMaterialId:'rice',qtyReceived:'10',batchNo:'B1',expiryDate:'not-a-date'}],h.rows.centralPurchaseOrderLines),e=>e.status===400);
+});
+
+test('a real expiry entered at receive credits the batch as DATED immediately, skipping Verify Lot',async()=>{
+ const h=harness(),s=h.service;
+ const g=await s.receiveCentralPo(h.tx,actor,'po',receive('60','B1',{expiryDate:'2027-06-01'}),'receipt');
+ await s.recordCentralGrnQuality(h.tx,actor,g.grn.id,'PASS','',[]);
+ assert.equal(h.batchCalls.length,1);
+ assert.equal(h.batchCalls[0].batchInput.expiryStatus,'DATED');
+ assert.equal(h.batchCalls[0].batchInput.expiryDate,'2027-06-01');
+});
+
+test('Non-expiring checked at receive credits the batch as NON_EXPIRING immediately, with no evidence required',async()=>{
+ const h=harness(),s=h.service;
+ const g=await s.receiveCentralPo(h.tx,actor,'po',receive('60','B1',{nonExpiring:true}),'receipt');
+ await s.recordCentralGrnQuality(h.tx,actor,g.grn.id,'PASS','',[]);
+ assert.equal(h.batchCalls.length,1);
+ assert.equal(h.batchCalls[0].batchInput.expiryStatus,'NON_EXPIRING');
+ assert.equal(h.batchCalls[0].batchInput.evidence,'');
+});
+
+test('leaving expiry/non-expiring blank at receive reproduces the exact old UNKNOWN/HELD default',async()=>{
+ const h=harness(),s=h.service;
+ const g=await s.receiveCentralPo(h.tx,actor,'po',receive('60'),'receipt');
+ await s.recordCentralGrnQuality(h.tx,actor,g.grn.id,'PASS','',[]);
+ assert.equal(h.batchCalls.length,1);
+ assert.equal(h.batchCalls[0].batchInput.expiryStatus,'UNKNOWN');
+});
+
+test('receipt replay treats a different expiryDate/nonExpiring as a changed delivery (same guard as qty/batchNo)',async()=>{
+ const h=harness(),s=h.service;
+ await s.receiveCentralPo(h.tx,actor,'po',receive('60','B1',{expiryDate:'2027-06-01'}),'receipt');
+ await assert.rejects(()=>s.receiveCentralPo(h.tx,actor,'po',receive('60','B1',{expiryDate:'2027-07-01'}),'receipt'),e=>e.status===409);
+ await assert.rejects(()=>s.receiveCentralPo(h.tx,actor,'po',receive('60','B1',{nonExpiring:true}),'receipt'),e=>e.status===409);
 });
