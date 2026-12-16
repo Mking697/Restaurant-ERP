@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, lt, ne, notExists, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, ne, notExists, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/db/client";
 import { taskInstances } from "@/db/schema/tasks";
@@ -30,6 +30,13 @@ export interface PendingWorkItem {
   count: number;
   href: string;
   branchName?: string;
+  // Dec 2026 (UI/UX simplification audit): staff_escalation now carries the
+  // ACTUAL most-recent open escalation text inline, so the Dashboard/widget
+  // can show a dedicated card without forcing a click to /admin/staff-escalations
+  // just to see what happened.
+  detailErrorMessage?: string;
+  detailActorName?: string;
+  detailBranchName?: string;
 }
 
 function branchFilter(actor: Identity, column: AnyPgColumn) {
@@ -176,7 +183,28 @@ export async function getPendingWorkForActor(actor: Identity): Promise<PendingWo
   // Owner-only, same as the other money/approval-gating items.
   if (isOwner) {
     const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(staffEscalations).where(eq(staffEscalations.status, "OPEN"));
-    push("staff_escalation", row?.count ?? 0, "/admin/staff-escalations");
+    const openCount = row?.count ?? 0;
+    if (openCount > 0) {
+      const [latest] = await db
+        .select({ errorMessage: staffEscalations.errorMessage, actorName: staffEscalations.actorName, branchId: staffEscalations.branchId })
+        .from(staffEscalations)
+        .where(eq(staffEscalations.status, "OPEN"))
+        .orderBy(desc(staffEscalations.createdAt))
+        .limit(1);
+      let detailBranchName: string | undefined;
+      if (latest?.branchId) {
+        const [branchRow] = await db.select({ name: branches.name }).from(branches).where(eq(branches.id, latest.branchId));
+        detailBranchName = branchRow?.name;
+      }
+      items.push({
+        type: "staff_escalation",
+        count: openCount,
+        href: "/admin/staff-escalations",
+        detailErrorMessage: latest?.errorMessage,
+        detailActorName: latest?.actorName,
+        detailBranchName,
+      });
+    }
   }
 
   return items;

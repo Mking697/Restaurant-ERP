@@ -53,3 +53,14 @@ export async function listVendorRateHistory(tx: Executor, vendorId: string, rawM
     .orderBy(desc(vendorRates.lockedAt), desc(vendorRates.id));
   return rows.reverse(); // oldest first
 }
+
+// Dec 2026 (Owner-requested UI-simplification audit): the Vendor Rate
+// History dialog's material dropdown used to list EVERY raw material in
+// the system, even ones this vendor has never been bought from — read-only
+// distinct list of materials that have at least one locked rate (active or
+// superseded) for this vendor, so the picker only shows materials actually
+// relevant to them.
+export async function listVendorRatedMaterials(tx: Executor, vendorId: string) {
+  const rows = await tx.selectDistinct({ rawMaterialId: vendorRates.rawMaterialId }).from(vendorRates).where(eq(vendorRates.vendorId, vendorId));
+  return rows.map((r) => r.rawMaterialId);
+}

@@ -100,7 +100,7 @@ test('leave review controls never expose own requests or unverified identity met
   const allowed = render('src/app/workforce/leaves-panel.tsx',['LEAVE_APPROVAL'],'en','STAFF',()=>({employees:[{id:'person',name:'Person'}],leaves:[{...base,employeeUserId:null,employmentType:'OFF_ROLL'}]}));
   assert.match(allowed,/>Review request</); assert.match(allowed,/Off-roll: unpaid/);
   const unknown = render('src/app/workforce/leaves-panel.tsx',['LEAVE_APPROVAL'],'en','STAFF',()=>({employees:[],leaves:[base]}));
-  assert.match(unknown,/Review metadata unavailable/);assert.doesNotMatch(unknown,/>Review request</);
+  assert.match(unknown,/linked to a login yet/);assert.doesNotMatch(unknown,/>Review request</);
 });
 test('Payroll-only grant can view aggregate P&L but cannot post or inspect expenses', () => {
   const html = render('src/app/accounts/page-content.tsx',['PAYROLL']);

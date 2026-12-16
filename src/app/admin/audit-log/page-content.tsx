@@ -49,6 +49,113 @@ const ACTION_LABELS: Record<string, string> = {
   "factory_reset.selective": "Factory Reset — selective delete",
 };
 
+// Date-range presets for the filter row below — mirrors the shared
+// `from`/`to` (YYYY-MM-DD) pattern this codebase already uses on other
+// history/list pages (see restaurant-erp-feature-development skill's
+// DateRangeFilter pitfall note).
+const DATE_PRESETS = [
+  { value: "", label: "All time" },
+  { value: "7", label: "Last 7 days" },
+  { value: "30", label: "Last 30 days" },
+  { value: "90", label: "Last 90 days" },
+  { value: "custom", label: "Custom range" },
+] as const;
+
+function presetToRange(days: number): { from: string; to: string } {
+  const to = new Date();
+  const from = new Date(to.getTime() - days * 24 * 60 * 60 * 1000);
+  const fmt = (d: Date) => d.toISOString().slice(0, 10);
+  return { from: fmt(from), to: fmt(to) };
+}
+
+// Short, human-readable module names for the diff summary below — a
+// trimmed version of the full MODULE_LABELS catalog in
+// src/app/admin/users/page-content.tsx (not shared on purpose: this view
+// only needs a short noun, not the full description).
+const MODULE_SHORT_LABELS: Record<string, string> = {
+  DASHBOARD_OWNER: "Dashboard", BRANCH_ADMIN: "Branch Setup", USER_ADMIN: "Users & Access",
+  MENU_BOM: "Menu & BOM", VENDOR_RATES: "Vendor Master", INVENTORY: "Inventory",
+  WAREHOUSE_TRANSFER: "Warehouse & Transfers", PURCHASE_INDENT: "Indent", PURCHASE_ORDER: "Purchasing",
+  TASKS_RECURRING: "Recurring Tasks", TASKS_DELEGATION: "Tasks & Checklists", CHECKLISTS: "Checklists",
+  POS_CASHIER: "POS / Cashier", POS_KITCHEN: "Kitchen", POS_WAITER: "Waiter",
+  OFFICIAL_SALES_REPORTS: "Official Sales Reports", CASH_DROP: "Cash Drop", PETTY_CASH: "Accounts",
+  AGGREGATOR_RECON: "Aggregator Reconciliation", MIS_PERFORMANCE: "MIS Leaderboard", REPORTS: "Reports",
+  HO_STOCK_REVIEW: "HO Stock Review", WHATSAPP_LOGS: "WhatsApp Settings", VENDOR_REFUNDS: "Vendor Refunds",
+  ACCOUNTS_EXPENSES: "Accounts & Expenses", PAYROLL: "Payroll", ATTENDANCE: "Attendance",
+  LEAVE_APPROVAL: "Leave Approval", LEAVE_SELF: "Leave (Self)", SHIFT_MANAGEMENT: "Shifts",
+};
+function moduleLabel(key: string) { return MODULE_SHORT_LABELS[key] ?? key.replace(/_/g, " "); }
+const ROLE_SHORT_LABELS: Record<string, string> = {
+  SUPER_ADMIN: "Owner", CENTRAL_STORE_MGR: "Warehouse Manager", BASE_KITCHEN_MGR: "Base Kitchen Manager",
+  BRANCH_MANAGER: "Branch Manager", CASHIER: "Cashier", KITCHEN_STAFF: "Kitchen Staff", ACCOUNTANT: "Accountant",
+};
+function roleLabel(role: string) { return ROLE_SHORT_LABELS[role] ?? role.replace(/_/g, " "); }
+const BRANCH_FIELD_LABELS: Record<string, string> = {
+  name: "Branch name", address: "Address", geofenceRadiusM: "Branch radius", vatRatePercent: "VAT rate",
+  operatingConcept: "Operating concept", brandName: "Brand name", lat: "Latitude", lng: "Longitude",
+};
+const POLICY_FIELD_LABELS: Record<string, string> = {
+  indentValueThresholdTsh: "Indent HO-approval value threshold", costYieldTolerancePercent: "Cost/yield variance tolerance",
+  nearExpiryWarningDays: "Near-expiry warning window",
+};
+
+// Dec 2026 (UI/UX simplification audit): replace the raw
+// JSON.stringify({before, after}) diff dump with a plain-language sentence
+// per changed field, for the action types this app actually records. Any
+// action/field this mapping does NOT cover falls back to the raw JSON,
+// kept behind a "View raw data" toggle — never hidden, just not the
+// default lead sentence.
+function summarizeDiff(action: string, before: unknown, after: unknown): string[] {
+  const b = (before ?? {}) as Record<string, unknown>;
+  const a = (after ?? {}) as Record<string, unknown>;
+  const lines: string[] = [];
+
+  if (action === "user.updated") {
+    if (b.role !== undefined && a.role !== undefined && b.role !== a.role) {
+      lines.push(`Role changed from ${roleLabel(String(b.role))} to ${roleLabel(String(a.role))}`);
+    }
+    if (b.status !== undefined && a.status !== undefined && b.status !== a.status) {
+      lines.push(`Status changed from ${b.status} to ${a.status}`);
+    }
+    if (b.branchId !== undefined && a.branchId !== undefined && b.branchId !== a.branchId) {
+      lines.push(`Branch changed from ${b.branchId ?? "HQ"} to ${a.branchId ?? "HQ"}`);
+    }
+    const beforeModules = new Set((Array.isArray(b.moduleAccess) ? b.moduleAccess : []) as string[]);
+    const afterModules = new Set((Array.isArray(a.moduleAccess) ? a.moduleAccess : []) as string[]);
+    if (beforeModules.size || afterModules.size) {
+      const added = [...afterModules].filter((m) => !beforeModules.has(m));
+      const removed = [...beforeModules].filter((m) => !afterModules.has(m));
+      for (const m of added) lines.push(`Added grant: ${moduleLabel(m)}`);
+      for (const m of removed) lines.push(`Removed grant: ${moduleLabel(m)}`);
+    }
+  } else if (action === "branch.updated") {
+    for (const key of Object.keys(BRANCH_FIELD_LABELS)) {
+      if (key in b && key in a && String(b[key] ?? "") !== String(a[key] ?? "")) {
+        const unit = key === "geofenceRadiusM" ? "m" : key === "vatRatePercent" ? "%" : "";
+        lines.push(`${BRANCH_FIELD_LABELS[key]} changed from ${b[key] ?? "—"}${unit} to ${a[key] ?? "—"}${unit}`);
+      }
+    }
+  } else if (action === "settings.business_policy_updated") {
+    for (const key of Object.keys(POLICY_FIELD_LABELS)) {
+      if (String(b[key] ?? "") !== String(a[key] ?? "")) {
+        lines.push(`${POLICY_FIELD_LABELS[key]} changed from ${b[key] ?? "disabled"} to ${a[key] ?? "disabled"}`);
+      }
+    }
+  } else if (action === "factory_reset.full") {
+    const tableNames = Array.isArray(a.tableNames) ? (a.tableNames as string[]) : [];
+    lines.push(`Reset EVERYTHING — ${a.tablesReset ?? tableNames.length} table(s) wiped (full factory reset)`);
+    if (a.reason) lines.push(`Reason given: "${a.reason}"`);
+  } else if (action === "factory_reset.selective") {
+    const tableNames = Array.isArray(a.tableNames) ? (a.tableNames as string[]) : [];
+    lines.push(`Deleted ${a.tablesReset ?? tableNames.length} selected table(s): ${tableNames.join(", ") || "—"}`);
+    if (a.reason) lines.push(`Reason given: "${a.reason}"`);
+  } else if (action === "branch.deleted") {
+    lines.push(`Branch "${b.name ?? a.name ?? "—"}" deleted`);
+  }
+
+  return lines;
+}
+
 export default function AdminAuditLogPage() {
   const uiText = useUiCopy();
   const actor = useCurrentUser();
@@ -57,6 +164,9 @@ export default function AdminAuditLogPage() {
   const allowed = actor.ready && actor.authenticated && actor.status === "Active" && !actor.error && owner;
   const [branchFilter, setBranchFilter] = React.useState("");
   const [actionFilter, setActionFilter] = React.useState("");
+  const [datePreset, setDatePreset] = React.useState<string>("");
+  const [customFrom, setCustomFrom] = React.useState("");
+  const [customTo, setCustomTo] = React.useState("");
   const [state, setState] = React.useState<{ status: "idle" | "loading" | "error" | "done"; rows: AuditLogRow[]; cap: number }>({ status: "idle", rows: [], cap: 0 });
   const lifecycle = React.useRef({ active: true, sequence: 0 });
   React.useEffect(() => { const current = lifecycle.current; current.active = true; return () => { current.active = false; current.sequence++; }; }, []);
@@ -70,6 +180,14 @@ export default function AdminAuditLogPage() {
       const params = new URLSearchParams();
       if (branchFilter) params.set("branchId", branchFilter);
       if (actionFilter) params.set("action", actionFilter);
+      if (datePreset === "custom") {
+        if (customFrom) params.set("from", customFrom);
+        if (customTo) params.set("to", customTo);
+      } else if (datePreset) {
+        const { from, to } = presetToRange(Number(datePreset));
+        params.set("from", from);
+        params.set("to", to);
+      }
       const query = params.toString();
       const data = await requestJson<{ rows: AuditLogRow[]; cap: number }>(`/api/admin/audit-log${query ? `?${query}` : ""}`);
       if (!current.active || sequence !== current.sequence) return;
@@ -77,7 +195,7 @@ export default function AdminAuditLogPage() {
     } catch {
       if (current.active && sequence === current.sequence) setState((prev) => ({ ...prev, status: "error" }));
     }
-  }, [allowed, branchFilter, actionFilter]);
+  }, [allowed, branchFilter, actionFilter, datePreset, customFrom, customTo]);
 
   React.useEffect(() => { load(); }, [load]);
 
@@ -129,6 +247,26 @@ export default function AdminAuditLogPage() {
                 ))}
               </Select>
             </label>
+            <label className="block space-y-1 text-xs font-medium">
+              <span>{uiText("Date range")}</span>
+              <Select value={datePreset} onChange={(event) => setDatePreset(event.target.value)}>
+                {DATE_PRESETS.map((preset) => (
+                  <option key={preset.value} value={preset.value}>{uiText(preset.label)}</option>
+                ))}
+              </Select>
+            </label>
+            {datePreset === "custom" && (
+              <>
+                <label className="block space-y-1 text-xs font-medium">
+                  <span>{uiText("From")}</span>
+                  <input type="date" value={customFrom} onChange={(event) => setCustomFrom(event.target.value)} className="rounded-md border border-input bg-card px-3 py-2 text-sm" />
+                </label>
+                <label className="block space-y-1 text-xs font-medium">
+                  <span>{uiText("To")}</span>
+                  <input type="date" value={customTo} onChange={(event) => setCustomTo(event.target.value)} className="rounded-md border border-input bg-card px-3 py-2 text-sm" />
+                </label>
+              </>
+            )}
           </div>
           {state.status === "error" && (
             <p role="alert" className="mb-4 text-destructive">
@@ -174,12 +312,26 @@ export default function AdminAuditLogPage() {
                         </TableCell>
                         <TableCell className="text-muted-foreground">{branchName(row.branchId)}</TableCell>
                         <TableCell className="max-w-[28rem]">
-                          <details>
-                            <summary className="cursor-pointer text-xs underline">{uiText("View diff", "Diff dekhein")}</summary>
-                            <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-2 text-[11px]">
-                              {JSON.stringify({ before: row.beforeJson, after: row.afterJson }, null, 2)}
-                            </pre>
-                          </details>
+                          {(() => {
+                            const summary = summarizeDiff(row.action, row.beforeJson, row.afterJson);
+                            return (
+                              <>
+                                {summary.length > 0 ? (
+                                  <ul className="list-disc space-y-0.5 pl-4 text-xs">
+                                    {summary.map((line, i) => <li key={i}>{line}</li>)}
+                                  </ul>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">{uiText("No field-level summary for this action yet — see raw data.", "Is action ke liye summary nahi hai — raw data dekhein.")}</span>
+                                )}
+                                <details className="mt-1">
+                                  <summary className="cursor-pointer text-xs underline">{uiText("View raw data", "Raw data dekhein")}</summary>
+                                  <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-2 text-[11px]">
+                                    {JSON.stringify({ before: row.beforeJson, after: row.afterJson }, null, 2)}
+                                  </pre>
+                                </details>
+                              </>
+                            );
+                          })()}
                         </TableCell>
                       </TableRow>
                     ))}

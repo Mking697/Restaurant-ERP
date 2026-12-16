@@ -41,7 +41,7 @@ function environment(storage = memoryStorage()) {
     const h={cursor:0,slots:[],effects:[],tree:null};
     h.render=()=>{current=h;h.cursor=0;h.tree=Panel({branchId,month});while(h.effects.length)h.effects.shift()();return h.tree;};
     h.nodes=()=>{const all=[];const walk=x=>{if(!x)return;if(Array.isArray(x)){x.forEach(walk);return;}if(typeof x==='object'){all.push(x);walk(x.props?.children);}};walk(h.render());return all;};
-    h.fill=(label,value)=>{const field=h.nodes().find(n=>n.props?.label===label);const control=field.props.children;control.props.onChange({target:{value}});};
+    h.fill=(label,value)=>{const field=h.nodes().find(n=>n.props?.label===label);const children=field.props.children;const control=Array.isArray(children)?children.find(c=>c?.props?.onChange):children;control.props.onChange({target:{value}});};
     h.submit=()=>h.nodes().find(n=>n.type==='form').props.onSubmit({preventDefault(){}});
     h.unmount=()=>{for(const s of h.slots)s?.cleanup?.();};h.render();return h;
   }

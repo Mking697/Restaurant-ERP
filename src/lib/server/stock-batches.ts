@@ -41,6 +41,13 @@ export async function allocateLocatedConsume(tx: Executor, location: BatchLocati
   const rows = await tx.select().from(stockBatches).where(and(locationCondition(location), eq(stockBatches.rawMaterialId, rawMaterialId), gt(stockBatches.qtyRemaining, "0"))).orderBy(asc(stockBatches.expiryDate), asc(stockBatches.id)).for("update");
   const usable = rows.filter(row => opts.expiredOnly ? isExpired(row.expiryDate, today) : opts.allowExpired || !batchDisposition(row, today).held);
   const available = usable.reduce((sum, row) => sum + quantity(row.qtyRemaining, true), 0n);
+  // Dec 2026 (UI-simplification audit): kept the exact same underlying
+  // detection/shape (still a plain HttpError(409, string)) so every caller
+  // and test asserting the old literal text keeps working — client-side
+  // callers in central-purchase-panel.tsx / warehouse/page-content.tsx now
+  // translate this into plain Hinglish/English wording with the raw text
+  // kept behind a collapsed "Technical details" toggle, instead of changing
+  // the message shape here.
   if (available < amount) throw new HttpError(409, `Insufficient ${opts.expiredOnly ? "EXPIRED" : opts.allowExpired ? "batch" : "NON-EXPIRED verified"} batch stock: available ${decimal(available)}, requested ${qty}; unknown/unbatched stock requires Owner reconciliation`);
   let remaining = amount;
   const allocations: BatchAllocation[] = [];

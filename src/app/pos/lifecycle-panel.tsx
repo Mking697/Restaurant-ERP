@@ -5,11 +5,12 @@ import { PosTicketPreview } from "@/components/pos-ticket-preview";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { DiningTableGrid } from "./dining-table-grid";
+import { elapsedMinutes, ticketUrgency, urgencyBadgeClass, urgencyCardClass } from "@/lib/ticket-urgency";
 
 type DraftPayload = { channel: string; tableNo?: string; counterNo?: string; customerPhone?: string; customerName?: string; tenderType?: string; tenderCurrencyCode?: string; lines: { menuItemId: string; qty: number }[] };
 type Draft = { id: string; branchId: string; status: string; revision: number; payload: DraftPayload; orderId: string | null };
 type Event = { id: string; action: string; actorId: string; createdAt: string; revision: number; reason?: string };
-type Ticket = { id: string; branchId: string; status: string; revision: number; ticketNumber: string; allowedActions: string[] };
+type Ticket = { id: string; branchId: string; status: string; revision: number; ticketNumber: string; allowedActions: string[]; createdAt?: string };
 type LifecycleOrder = { id: string; branchId: string; orderNumber: string; tableNo: string; channel: string; operatingConcept: string; status: string; serviceStatus: string; revision: number; readyForBilling?: boolean; tickets: Ticket[]; history: Event[] };
 type LifecycleData = { drafts: Draft[]; orders: LifecycleOrder[]; visibilityScope: "actual" | "access-filtered"; limit: number; truncated: boolean; capabilities: { canCashier: boolean; canCancel: boolean; canPrepare: boolean } };
 export type LifecyclePending = { identity: string; branchId: string; entityId: string; action: string; url: string; method: string; body: string; hadUnknown?: boolean };
@@ -188,7 +189,12 @@ export function PosLifecyclePanel(props: Props) {
       const targetMatches = order.branchId === branchId;
       const paidLabel = order.status === "PAID" ? "Paid" : order.status === "VOIDED" ? "Cancelled" : order.status === "COMPLETED" ? "Paid" : "Unpaid";
       const serviceLabel = order.serviceStatus === "ACTIVE" ? "In service" : order.serviceStatus === "CLOSED" ? "Closed" : order.serviceStatus;
-      return <article key={order.id} className="space-y-3 rounded-xl border bg-card p-4 shadow-sm shadow-black/5 transition-shadow hover:shadow-md hover:shadow-black/10">
+      // Dec 2026 (shared ticket-urgency convention): escalate the WHOLE
+      // order card once its oldest unserved ticket crosses the amber/red
+      // thresholds -- same convention as Kitchen and Waiter.
+      const ticketAges = order.tickets.filter(ticket => ticket.createdAt && ticket.status !== "SERVED" && ticket.status !== "CANCELLED").map(ticket => elapsedMinutes(ticket.createdAt!, Date.now()));
+      const orderUrgency = ticketUrgency(ticketAges.length ? Math.max(...ticketAges) : 0);
+      return <article key={order.id} className={`space-y-3 rounded-xl border bg-card p-4 shadow-sm shadow-black/5 transition-shadow hover:shadow-md hover:shadow-black/10 ${urgencyCardClass(orderUrgency)}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-lg font-bold">{order.channel === "DINE_IN" ? `Table ${order.tableNo || "—"}` : channelLabel(order.channel)}</p>
@@ -203,12 +209,13 @@ export function PosLifecyclePanel(props: Props) {
         {!targetMatches && <p>Select this order’s explicit branch before service actions. Target concept and version come from the saved order, not today’s branch settings.</p>}
         <div className="space-y-1">
           <p className="text-sm font-medium">Kitchen tickets</p>
-          {order.tickets.map(ticket => <div key={ticket.id} className="flex flex-wrap items-center gap-2 text-sm">
+          {order.tickets.map(ticket => { const minutes = ticket.createdAt ? elapsedMinutes(ticket.createdAt, Date.now()) : 0; const urgency = ticket.createdAt ? ticketUrgency(minutes) : "normal"; return <div key={ticket.id} className="flex flex-wrap items-center gap-2 text-sm">
             <span title={ticket.status} className={`rounded-full px-2 py-0.5 text-xs font-semibold ${ticket.status === "SERVED" ? "bg-emerald-100 text-emerald-800" : ticket.status === "CANCELLED" ? "bg-destructive/10 text-destructive" : ticket.status === "READY" ? "bg-sky-100 text-sky-800" : "bg-amber-100 text-amber-800"}`}>{ticket.status === "SERVED" ? "Served" : ticket.status === "CANCELLED" ? "Cancelled" : ticket.status === "READY" ? "Ready to serve" : ticket.status === "PREPARING" ? "Preparing" : "Sent to kitchen"}</span>
+            {ticket.createdAt && ticket.status !== "SERVED" && ticket.status !== "CANCELLED" && <span title={`${minutes} minutes since this ticket was sent`} className={`rounded-full px-2 py-0.5 text-xs font-semibold ${urgencyBadgeClass(urgency)}`}>{minutes} min ago</span>}
             <span className="text-muted-foreground">{ticket.ticketNumber}</span>
             <button className={buttonClass} onClick={() => setTicketId(ticket.id)}>View / reprint ticket</button>
             {(ticket.status === "READY" || ticket.status === "SENT") && ticket.allowedActions.includes("SERVE") && active && <button className={buttonClass} disabled={!ready || frozen || !targetMatches || ticket.branchId !== branchId} onClick={() => { if (!targetMatches || ticket.branchId !== branchId) return; return mutate(ticket.id, "SERVE", `/api/pos/tickets/${encodeURIComponent(ticket.id)}/action`, "POST", { action: "SERVE", expectedRevision: ticket.revision }); }}>Mark served</button>}
-          </div>)}
+          </div>; })}
           {!order.tickets.length && <p className="text-sm text-muted-foreground">No kitchen tickets yet.</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -222,10 +229,10 @@ export function PosLifecyclePanel(props: Props) {
         </div>}
         {!canClose && active && <p className="text-sm text-muted-foreground">Close once the bill is fully paid and every ticket is served. Use "Settle order" to take payment — paying does not automatically mark tickets served.</p>}
         {order.status === "PAID" && <p className="text-sm text-muted-foreground">Need to cancel or refund a paid order? That is done from the Payments &amp; Void tab, not here.</p>}
-        <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Technical details &amp; history</summary>
+        {owner && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Technical details &amp; history</summary>
           <p>Order ID {order.id}; branch {order.branchId}; concept {order.operatingConcept}; revision {order.revision}.</p>
           {order.history.length ? <ul className="list-disc pl-4">{order.history.map(event => <li key={event.id}>{new Date(event.createdAt).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })} — {actionLabel(event.action)} ({event.action}); revision {event.revision}{event.reason ? `; ${event.reason}` : ""}</li>)}</ul> : <p>No saved lifecycle events.</p>}
-        </details>
+        </details>}
       </article>;
     })}
     </div>

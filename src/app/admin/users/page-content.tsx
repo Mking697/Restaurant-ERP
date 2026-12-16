@@ -143,6 +143,13 @@ export const KEYWORD_MODULE_SUGGESTIONS: Array<{
     modules: () => ["WAREHOUSE_TRANSFER"],
   },
 ];
+const UNUSUAL_MODULES_FOR_NON_MANAGERIAL = new Set<ModuleKey>(["ACCOUNTS_EXPENSES", "PAYROLL", "USER_ADMIN", "BRANCH_ADMIN", "VENDOR_RATES"]);
+// Roles expected to legitimately hold finance/admin modules as part of
+// their normal job (Accountant genuinely needs ACCOUNTS_EXPENSES/PAYROLL,
+// managers run their own warehouse/branch). Anyone else (Cashier, Kitchen
+// Staff) holding one of the modules above is flagged as unusual in the
+// confirm-before-save step.
+const MANAGERIAL_ROLES = new Set(["SUPER_ADMIN", "CENTRAL_STORE_MGR", "BASE_KITCHEN_MGR", "BRANCH_MANAGER", "ACCOUNTANT"]);
 const inputClass = "w-full rounded-md border border-input bg-card px-3 py-2 text-sm";
 function statusPill(label: string, active: boolean) {
   return <Badge variant={active ? "success" : "secondary"}>{label}</Badge>;
@@ -163,6 +170,11 @@ export default function UsersAdminPage() {
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [dismissedSuggestion, setDismissedSuggestion] = React.useState<string | null>(null);
+  // Dec 2026 (UI/UX simplification audit): confirm-before-save step — the
+  // first "Save" click only reveals a summary of exactly what's about to
+  // be granted (with any unusual financial/admin module highlighted); the
+  // actual POST/PATCH only happens on the explicit "Confirm & Save" click.
+  const [confirmStep, setConfirmStep] = React.useState(false);
   const scopeKey = `${actor.id}:${selected}:${actor.moduleAccess.join(",")}`;
   const [loadedScope, setLoadedScope] = React.useState("");
   const url = "/api/users" + (selected !== "all" ? `?branchId=${encodeURIComponent(selected)}` : "");
@@ -175,22 +187,30 @@ export default function UsersAdminPage() {
   }, [allowed, url, scopeKey]);
   function canEdit(user: UserRow) { return owner || (user.id !== actor.id && user.branchId === actor.branchId && ["BRANCH_MANAGER", "CASHIER", "KITCHEN_STAFF", "ACCOUNTANT"].includes(user.role) && user.moduleAccess.every(key => actor.moduleAccess.includes(key))); }
   function open(user?: UserRow) {
-    setError(""); setMessage(""); setPassword(""); setDismissedSuggestion(null);
+    setError(""); setMessage(""); setPassword(""); setDismissedSuggestion(null); setConfirmStep(false);
     setEditing(user ? { ...user, phoneE164: user.phoneE164 ? user.phoneE164.replace(/^\+255(?=\d{9}$)/, "") : "", moduleAccess: [...user.moduleAccess] } : { id: "", name: "", email: "", phoneE164: "", role: "KITCHEN_STAFF", branchId: owner ? (selected === "all" ? "" : selected) : actor.branchId, moduleAccess: [], status: "Active" });
   }
-  async function save(event: React.FormEvent) {
-    event.preventDefault(); if (!editing || !allowed) return;
+  async function performSave() {
+    if (!editing || !allowed) return;
     setBusy(true); setError(""); setMessage("");
     try {
       const { id, ...fields } = editing;
       const result = await requestJson<{ user: UserRow }>(id ? `/api/users/${encodeURIComponent(id)}` : "/api/users", { method: id ? "PATCH" : "POST", body: JSON.stringify({ ...fields, ...(password ? { password } : {}) }) });
       await requestJson(`/api/users/${encodeURIComponent(result.user.id)}`);
-      setPassword(""); setEditing(null);
+      setPassword(""); setEditing(null); setConfirmStep(false);
       if (result.user.id === actor.id) { await refreshCurrentUser(); return; }
       const data = await requestJson<{ users: UserRow[] }>(url); setUsers(data.users); setLoadedScope(scopeKey);
       setMessage("User saved and reloaded from database.");
     } catch (err) { setError(err instanceof Error ? err.message : "Save failed"); }
     finally { setBusy(false); }
+  }
+  // First Save click (not yet confirmed) only advances to the confirm
+  // summary — no network call. The second click, once the form already
+  // shows "Confirm & Save", performs the real submit.
+  function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!confirmStep) { setConfirmStep(true); return; }
+    void performSave();
   }
   const hq = editing && ["SUPER_ADMIN", "CENTRAL_STORE_MGR", "BASE_KITCHEN_MGR"].includes(editing.role);
   const grants = owner ? MODULE_KEYS : MODULE_KEYS.filter(key => actor.moduleAccess.includes(key));
@@ -226,7 +246,7 @@ export default function UsersAdminPage() {
           {!loading && !error && !users.length && <EmptyState icon={Users} title={uiText("No users in this scope.")} />}
         </CardContent></Card>
         {editing && <Card><CardHeader><CardTitle className="flex items-center gap-2 text-foreground text-base font-semibold">{editing.id ? <UserCog className="h-4 w-4 text-primary" /> : <UserPlus className="h-4 w-4 text-primary" />}{editing.id ? uiText("Edit User") : uiText("New User")}</CardTitle><CardDescription>{uiText("Saved changes revoke this user’s existing sessions. Password is never stored in browser storage.")}</CardDescription></CardHeader><CardContent>
-          <form onSubmit={save} className="space-y-3"><fieldset disabled={busy} className="space-y-3">
+          <form onSubmit={handleSubmit} className="space-y-3"><fieldset disabled={busy} className="space-y-3">
             <Field label={uiText("Name")}><Input required value={editing.name} onChange={event => setEditing({ ...editing, name: event.target.value })} /></Field>
             <Field label={t("Email (used to sign in)", "Email (login ke liye)")}><Input required type="email" maxLength={254} value={editing.email} onChange={event => setEditing({ ...editing, email: event.target.value })} /></Field>
             <Field label={t("Mobile number (optional — WhatsApp reminders only, not used to sign in)", "Mobile number (optional — sirf WhatsApp reminders ke liye, login ke liye nahi)")}><Input type="tel" pattern="([67][0-9]{8})|(0[67][0-9]{8})|(\+[1-9][0-9]{7,14})" minLength={9} maxLength={16} value={editing.phoneE164} onChange={event => setEditing({ ...editing, phoneE164: event.target.value })} /></Field>
@@ -235,7 +255,37 @@ export default function UsersAdminPage() {
             <Field label={uiText("Branch")}><Select required={!hq} disabled={!!hq || !owner} value={editing.branchId ?? ""} onChange={event => setEditing({ ...editing, branchId: event.target.value })}><option value="">{hq ? uiText("HQ — no branch") : uiText("Select branch")}</option>{branches.map(branch => <option key={branch.id} value={branch.id}>{branch.code} — {branch.name}</option>)}</Select></Field>
             <Field label={uiText("Module grants")} icon={ShieldCheck}>{showSuggestion && nameSuggestion && <div className="mb-2 flex items-start justify-between gap-2 rounded-md border border-primary/40 bg-primary/5 px-2 py-1.5 text-[11px]"><span>{uiText(`This name looks like a ${nameSuggestion.label} — suggested modules: ${suggestedModules.map(key => (MODULE_LABELS[key] ?? key).split(" — ")[0]).join(", ")}`)}</span><span className="flex shrink-0 items-center gap-1"><Button type="button" size="sm" variant="outline" onClick={applySuggestion}>{uiText("Apply suggestion")}</Button><button type="button" aria-label="Dismiss suggestion" onClick={() => setDismissedSuggestion(nameSuggestion.id)} className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground">×</button></span></div>}<div className="grid max-h-56 gap-2 overflow-y-auto rounded-md border bg-muted/30 p-2">{grants.map(key => <React.Fragment key={key}><label className="flex items-center gap-2 rounded-sm px-1.5 py-1 text-xs transition-colors hover:bg-muted"><input type="checkbox" checked={editing.moduleAccess.includes(key)} onChange={event => setEditing({ ...editing, moduleAccess: event.target.checked ? [...editing.moduleAccess, key] : editing.moduleAccess.filter(grant => grant !== key) })} />{MODULE_LABELS[key] ?? key.replace(/_/g, " ")}</label>{key === "REPORTS" && <p className="ml-6 text-[11px] text-muted-foreground">{uiText("Unlocks the Reports page and most report cards. 5 of 9 report cards need a SEPARATE grant too: Performance scorecards (MIS_PERFORMANCE), Inventory Variance & End-of-Day Stock (INVENTORY), Aggregator Reconciliation (AGGREGATOR_RECON), Indent Status (PURCHASE_INDENT), Warehouse/Base Kitchen Purchase Status (PURCHASE_ORDER).")}</p>}</React.Fragment>)}</div></Field>
             <Field label={uiText("Status")}><Select value={editing.status} onChange={event => setEditing({ ...editing, status: event.target.value as UserRow["status"] })}><option value="Active">{uiText("Active")}</option><option value="Inactive">{uiText("Inactive")}</option></Select></Field>
-            <div className="flex gap-2"><Button type="submit" disabled={busy}>{busy ? uiText("Saving…") : uiText("Save")}</Button><Button type="button" variant="outline" onClick={() => { setEditing(null); setPassword(""); }}>{uiText("Cancel")}</Button></div>
+            {confirmStep && (
+              <div className="space-y-2 rounded-md border border-warning/40 bg-warning/5 p-3 text-xs">
+                <p className="font-semibold">{uiText("Confirm before saving — modules about to be granted:", "Save karne se pehle confirm karein — ye modules grant honge:")}</p>
+                {editing.moduleAccess.length === 0 ? (
+                  <p className="text-muted-foreground">{uiText("No modules selected.", "Koi module select nahi hua.")}</p>
+                ) : (
+                  <ul className="list-disc space-y-0.5 pl-4">
+                    {editing.moduleAccess.map(key => {
+                      const unusual = UNUSUAL_MODULES_FOR_NON_MANAGERIAL.has(key) && !MANAGERIAL_ROLES.has(editing.role);
+                      return (
+                        <li key={key} className={unusual ? "font-semibold text-destructive" : undefined}>
+                          {(MODULE_LABELS[key] ?? key).split(" — ")[0]}
+                          {unusual && <Badge variant="destructive" className="ml-1.5">{uiText("Unusual for this role", "Is role ke liye unusual")}</Badge>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+            <div className="flex gap-2">
+              {!confirmStep ? (
+                <Button type="submit" disabled={busy}>{uiText("Save")}</Button>
+              ) : (
+                <>
+                  <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirmStep(false)}>{uiText("Back")}</Button>
+                  <Button type="submit" disabled={busy}>{busy ? uiText("Saving…") : uiText("Confirm & Save")}</Button>
+                </>
+              )}
+              <Button type="button" variant="outline" onClick={() => { setEditing(null); setPassword(""); setConfirmStep(false); }}>{uiText("Cancel")}</Button>
+            </div>
           </fieldset></form>
         </CardContent></Card>}
       </div>

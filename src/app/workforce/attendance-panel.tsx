@@ -24,7 +24,7 @@ function AttendanceDay({branchId,date}:{branchId:string;date:string}) {
   const [pending,setPending] = React.useState<Record<string,string>>({});
   React.useEffect(() => { setPending({}); }, [date, resource.data]);
   const markable = resource.data ? resource.data.employees.filter(employee => {
-    const leave = resource.data!.leaves.find(row => row.employeeId === employee.id && (!row.status || row.status === "APPROVED"));
+    const leave = resource.data!.leaves.find(row => row.employeeId === employee.id && row.status === "APPROVED");
     return !leave;
   }) : [];
   const savedStatus = (employeeId:string) => resource.data?.attendance.find(row => row.employeeId === employeeId)?.status ?? "";
@@ -37,6 +37,13 @@ function AttendanceDay({branchId,date}:{branchId:string;date:string}) {
       return next;
     });
   };
+  const markRemainingAbsent = () => {
+    setPending(current => {
+      const next = {...current};
+      for (const employee of markable) if (!savedStatus(employee.id) && next[employee.id] === undefined) next[employee.id] = "ABSENT";
+      return next;
+    });
+  };
   const saveAllChanged = async () => {
     if (!changed.length || date > today()) return;
     await action.run(async () => {
@@ -44,10 +51,10 @@ function AttendanceDay({branchId,date}:{branchId:string;date:string}) {
       await resource.reload();
     }, t(`${changed.length} attendance row(s) saved and reloaded.`, `${changed.length} attendance row save hui aur reload hui.`));
   };
-  return <Panel><div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold">{t("Daily attendance", "Roz ki attendance")}</h2><div className="flex gap-2"><Button variant="outline" disabled={resource.loading || action.busy || !markable.length} onClick={markAllPresent}>{t("Mark all Present", "Sabko Present mark karo")}</Button><Button disabled={resource.loading || action.busy || !changed.length} onClick={() => void saveAllChanged()}>{t(`Save all changed rows (${changed.length})`, `Sab badli hui rows save karo (${changed.length})`)}</Button><Button variant="outline" disabled={resource.loading || action.busy} onClick={() => void resource.reload().catch(() => {})}>{t("Reload", "Reload karo")}</Button></div></div><p className="text-sm text-muted-foreground">{t("Present = 1 unit; half-day = 0.5; absent = 0. Missing dates are not assumed present or absent. Approved leave is read-only. Finalized payroll dates are locked by the server.", "Present = 1 unit; half-day = 0.5; absent = 0. Missing dates ko present ya absent nahi maana jata. Approved leave read-only hai. Final payroll ki dates server par locked hain.")}</p><LoadState {...resource} empty={!resource.data?.employees.length} /><ActionState action={action} />
+  return <Panel><div className="flex flex-wrap justify-between gap-2"><h2 className="font-semibold">{t("Daily attendance", "Roz ki attendance")}</h2><div className="flex gap-2"><Button variant="outline" disabled={resource.loading || action.busy || !markable.length} onClick={markAllPresent}>{t("Mark all Present", "Sabko Present mark karo")}</Button><Button variant="outline" disabled={resource.loading || action.busy || !markable.length} onClick={markRemainingAbsent}>{t("Mark remaining unmarked as Absent", "Baaki unmarked ko Absent mark karo")}</Button><Button disabled={resource.loading || action.busy || !changed.length} onClick={() => void saveAllChanged()}>{t(`Save all changed rows (${changed.length})`, `Sab badli hui rows save karo (${changed.length})`)}</Button><Button variant="outline" disabled={resource.loading || action.busy} onClick={() => void resource.reload().catch(() => {})}>{t("Reload", "Reload karo")}</Button></div></div><p className="text-sm text-muted-foreground">{t("Present = 1 unit; half-day = 0.5; absent = 0. Missing dates are not assumed present or absent. Approved leave is read-only. Finalized payroll dates are locked by the server.", "Present = 1 unit; half-day = 0.5; absent = 0. Missing dates ko present ya absent nahi maana jata. Approved leave read-only hai. Final payroll ki dates server par locked hain.")}</p><LoadState {...resource} empty={!resource.data?.employees.length} /><ActionState action={action} />
     {resource.data && <DataTable headers={[t("Employee", "Employee"),t("Saved status", "Saved status"),t("Mark attendance", "Attendance mark karo")]}>{resource.data.employees.map(employee => {
-      const mark = resource.data!.attendance.find(row => row.employeeId === employee.id); const leave = resource.data!.leaves.find(row => row.employeeId === employee.id && (!row.status || row.status === "APPROVED"));
-      return <tr key={employee.id}><td className="min-w-40">{employee.name}</td><td>{leave ? <span>{t("Approved leave · read-only", "Approved chhutti · read-only")} · {leave.payType === "PAID" ? t("Paid", "Paid") : t("Unpaid", "Unpaid")}</span> : mark ? statusLabel(mark.status,t) : t("Unmarked", "Mark nahi hua")}</td><td>{!leave && <MarkRow employeeId={employee.id} employeeName={employee.name} date={date} value={effective(employee.id)} disabled={action.busy || date > today()} onChange={status => setPending(current => ({...current, [employee.id]: status}))} save={async status => {await action.run(async () => {await post("/api/workforce/attendance",{employeeId:employee.id,date,status});await resource.reload();},t("Attendance saved and reloaded.", "Attendance save hui aur reload hui."));}} />}</td></tr>;
+      const mark = resource.data!.attendance.find(row => row.employeeId === employee.id); const leave = resource.data!.leaves.find(row => row.employeeId === employee.id && row.status === "APPROVED"); const unclear = !leave && resource.data!.leaves.find(row => row.employeeId === employee.id && !row.status);
+      return <tr key={employee.id}><td className="min-w-40">{employee.name}</td><td>{leave ? <span>{t("Approved leave · read-only", "Approved chhutti · read-only")} · {leave.payType === "PAID" ? t("Paid", "Paid") : t("Unpaid", "Unpaid")}</span> : unclear ? <span className="text-destructive">{t("Leave status unclear — contact admin", "Leave status unclear — admin se baat karo")}</span> : mark ? statusLabel(mark.status,t) : t("Unmarked", "Mark nahi hua")}</td><td>{!leave && <MarkRow employeeId={employee.id} employeeName={employee.name} date={date} value={effective(employee.id)} disabled={action.busy || date > today()} onChange={status => setPending(current => ({...current, [employee.id]: status}))} save={async status => {await action.run(async () => {await post("/api/workforce/attendance",{employeeId:employee.id,date,status});await resource.reload();},t("Attendance saved and reloaded.", "Attendance save hui aur reload hui."));}} />}</td></tr>;
     })}</DataTable>}
   </Panel>;
 }

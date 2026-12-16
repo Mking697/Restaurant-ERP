@@ -7,7 +7,7 @@ import { useTranslation } from "@/lib/i18n";
 import { LayoutDashboard, FileBarChart, Trophy, ListChecks, Boxes, ShoppingCart, CreditCard, Wallet, Landmark, Users, Building2, MessageCircle, BookOpenCheck, ChefHat, Warehouse as WarehouseIcon, Menu, Clock, SlidersHorizontal, KeyRound, ClipboardList, Download, Gift, ChevronsLeft, ChevronsRight, AlertTriangle, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { NAV_ITEMS } from "@/lib/nav";
+import { NAV_ITEMS, NAV_SECTIONS } from "@/lib/nav";
 import { Sheet, SheetContent, SheetCloseButton } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { clearCurrentUser, hasCurrentModule, refreshCurrentUser, requestJson, useCurrentUser, type CurrentUser } from "@/lib/current-user";
@@ -41,10 +41,20 @@ const NAV_HINGLISH: Record<string, string> = {
   "/workforce": "Staff, Attendance aur Salary", "/pos": "POS / Cashier", "/kitchen": "Kitchen / Bar Queue", "/waiter": "Waiter — Order Lo", "/cash-drop": "Blind Cash Jama", "/accounts": "Hisaab",
   "/admin/settings/restaurant": "Restaurant ki Settings", "/admin/users": "Users aur Permissions", "/admin/branches": "Branch Setup", "/admin/settings/whatsapp": "WhatsApp Settings", "/admin/settings/business-policy": "Business Policy Settings", "/admin/settings/factory-reset": "Factory Reset", "/guide": "Guide Book", "/app-downloads": "App Downloads",
 };
+const NAV_SECTION_HINGLISH: Record<string, string> = {
+  "Operations": "Operations", "Supply Chain": "Supply Chain", "Reports & Performance": "Reports & Performance",
+  "Admin": "Admin", "Money & People": "Paisa & Staff",
+};
+// Dec 2026 (UI/UX simplification audit): group the sidebar's flat 20+-item
+// list under small section headers (see NAV_SECTIONS in src/lib/nav.ts) —
+// purely presentational, every item keeps its exact filtered href/module
+// gate from canNavigate above; grouping only changes how the already-
+// filtered list is laid out.
 function NavList({ user, activeHref, onNavigate, collapsed }: { user: CurrentUser; activeHref?: string; onNavigate?: () => void; collapsed?: boolean }) {
   const { t } = useTranslation();
-  const items = [...NAV_ITEMS.filter(item => canNavigate(user, item.href, item.module)), { href: "/app-downloads", label: "App Downloads", icon: "Download" }, { href: "/guide", label: "Guide Book", icon: "BookOpenCheck" }];
-  return <nav className="flex-1 space-y-1 overflow-y-auto p-2">{items.map(item => {
+  const allowedItems = NAV_ITEMS.filter(item => canNavigate(user, item.href, item.module));
+  const extraItems = [{ href: "/app-downloads", label: "App Downloads", icon: "Download" }, { href: "/guide", label: "Guide Book", icon: "BookOpenCheck" }];
+  function renderItem(item: { href: string; label: string; icon: string }) {
     const Icon = ICONS[item.icon];
     const active = activeHref === item.href;
     const label = t(item.label, NAV_HINGLISH[item.href]);
@@ -53,7 +63,21 @@ function NavList({ user, activeHref, onNavigate, collapsed }: { user: CurrentUse
       collapsed && "justify-center px-2",
       active ? "border-l-primary bg-sidebar-active text-foreground font-semibold shadow-sm" : "border-l-transparent text-sidebar-foreground/75 hover:border-l-primary/50 hover:bg-sidebar-active/70 hover:text-foreground"
     )}><Icon className={cn("size-4 shrink-0", active ? "text-primary" : "text-muted-foreground")} />{collapsed ? <span className="sr-only">{label}</span> : label}</Link>;
-  })}</nav>;
+  }
+  return <nav className="flex-1 space-y-1 overflow-y-auto p-2">
+    {NAV_SECTIONS.map(section => {
+      const sectionItems = allowedItems.filter(item => item.section === section);
+      if (!sectionItems.length) return null;
+      return <div key={section} className="space-y-1">
+        {!collapsed && <div className="px-3 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/50 first:pt-1">{t(section, NAV_SECTION_HINGLISH[section])}</div>}
+        {sectionItems.map(renderItem)}
+      </div>;
+    })}
+    <div className="space-y-1">
+      {!collapsed && <div className="px-3 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/50">{t("More", "Aur")}</div>}
+      {extraItems.map(renderItem)}
+    </div>
+  </nav>;
 }
 export function AppShell({ children, activeHref }: { children: React.ReactNode; activeHref?: string }) {
   const router = useRouter();

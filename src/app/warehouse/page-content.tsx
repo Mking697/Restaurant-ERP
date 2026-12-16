@@ -38,6 +38,31 @@ interface PendingRequirementRow { kind: "INDENT" | "REQUISITION"; lineId: string
 
 const STATUS_VARIANT: Record<string, "warning" | "success" | "destructive"> = { DISPATCHED: "warning", RECEIVED: "success", CANCELLED: "destructive" };
 
+// Dec 2026 (Owner-requested UI-simplification audit): the raw HELD/
+// unverified-expiry dispatch-block error from allocateLocatedConsume
+// ("Insufficient NON-EXPIRED verified batch stock...") is correct but
+// unreadable for a dispatcher — rewrite it to plain language here, in the
+// component that actually displays it, while keeping the exact original
+// text available behind a collapsed "Technical details" toggle (both for
+// debugging and so nothing that greps for the raw string breaks).
+function isUnverifiedExpiryBlock(message: string): boolean {
+  return /NON-EXPIRED verified batch stock/i.test(message) || /requires Owner reconciliation/i.test(message);
+}
+function DispatchBlockError({ message, uiText }: { message: string; uiText: (en: string, hi?: string) => string }) {
+  if (!isUnverifiedExpiryBlock(message)) return <p role="alert" className="text-destructive">{uiText(message)}</p>;
+  return <div role="alert" className="text-destructive">
+    <p>{uiText(
+      "Is material ka kuch stock abhi verified nahi hai, isliye bheja/becha nahi ja sakta. Owner se Expiry & Batches me jaake verify karne ko kahen.",
+      "Is material ka kuch stock abhi verified nahi hai, isliye bheja/becha nahi ja sakta. Owner se Expiry & Batches me jaake verify karne ko kahen."
+    )}</p>
+    <p>{uiText(
+      "Some of this material's stock has no verified expiry yet, so it can't be dispatched. Ask the Owner to verify it in Warehouse & Transfers > Expiry & Batches.",
+      "Kuch stock ki expiry verify nahi hui, isliye dispatch nahi ho sakta. Owner se Warehouse & Transfers > Expiry & Batches me verify karwayein."
+    )}</p>
+    <details className="mt-1 text-xs text-muted-foreground"><summary className="cursor-pointer">{uiText("Technical details", "Technical details")}</summary>{message}</details>
+  </div>;
+}
+
 export default function WarehousePage() {
   const uiText = useUiCopy();
   const actor = useCurrentUser();
@@ -404,11 +429,11 @@ export default function WarehousePage() {
     return <Tabs defaultValue="inventory" value={type === "BASE_KITCHEN" ? baseKitchenTab : centralTab} onValueChange={type === "BASE_KITCHEN" ? setBaseKitchenTab : setCentralTab}>
       <TabsList className="h-auto flex-wrap">
         <TabsTrigger value="inventory">{uiText("Inventory")}</TabsTrigger>
-        <TabsTrigger value="item-master">{uiText("Item Master")}</TabsTrigger>
+        <TabsTrigger value="item-master" title={uiText("Raw material catalog", "Raw material catalog")}>{uiText("Item Master")}</TabsTrigger>
         <TabsTrigger value="warehouses">{uiText("Warehouses")}</TabsTrigger>
         <TabsTrigger value="expiry">{uiText("Expiry & Batches", "Expiry aur Batches")}</TabsTrigger>
         <TabsTrigger value="transfer">{uiText("Stock Transfer")}</TabsTrigger>
-        <TabsTrigger value="pending">{uiText("Pending Request")}</TabsTrigger>
+        <TabsTrigger value="pending" title={uiText("Requests from branches for you to send stock", "Branches se stock bhejne ki requests")}>{uiText("Branches waiting on dispatch", "Dispatch ka intezaar kar rahi branches")}</TabsTrigger>
         {type === "BASE_KITCHEN" && <TabsTrigger value="production">{uiText("Catalog & Production", "Catalog aur production")}</TabsTrigger>}
         {type === "BASE_KITCHEN" && <TabsTrigger value="prepared-dispatch">{uiText("Prepared Dispatch", "Taiyar stock dispatch")}</TabsTrigger>}
         {type === "BASE_KITCHEN" && <TabsTrigger value="prepared-lots">{uiText("Prepared Lots & Expiry", "Taiyar lots aur expiry")}</TabsTrigger>}
@@ -478,8 +503,8 @@ export default function WarehousePage() {
     {allowed && <Dialog open={dispatchOpen && loadedScope === scopeKey} onOpenChange={(v) => { setDispatchOpen(v); if (v) { setError(""); } }}>
       <DialogContent><DialogHeader><DialogTitle>{uiText("Dispatch Stock Transfer")}</DialogTitle><DialogDescription>{uiText("Central or Base Kitchen → Branch only. FEFO selects eligible lots and preserves original expiry. Expired / HELD / unknown-expiry stock is blocked. Branch inventory updates on receipt.", "Central ya Base Kitchen → Branch hi. Branch inventory sirf receive confirm hone par update hoti hai.")}</DialogDescription></DialogHeader>
         {(!centralWarehouses.length && !baseKitchenWarehouses.length) || !branchWarehouses.length ? <p role="alert" className="text-destructive">{uiText("Create a CENTRAL or BASE_KITCHEN warehouse and a BRANCH warehouse first.")}</p> : <form onSubmit={dispatchTransfer}><fieldset disabled={dispatchBusy} className="space-y-3">
-          {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
-          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Raw material")}</span><Select required value={rawMaterialId} onChange={(e) => setRawMaterialId(e.target.value)}><option value="">{uiText("Select")}</option>{materials.filter(m => m.isActive !== false).map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}</Select></label>
+          {error && <DispatchBlockError message={error} uiText={uiText} />}
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Raw material")}</span><Select required value={rawMaterialId} onChange={(e) => setRawMaterialId(e.target.value)}><option value="">{uiText("Select")}</option>{materials.filter(m => m.isActive !== false).map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit}) {m.sourceWarehouseType === "BASE_KITCHEN" ? `(${uiText("Base Kitchen")})` : `(${uiText("Central Warehouse")})`}</option>)}</Select></label>
           <label className="block space-y-1 text-xs font-medium"><span>{selectedMaterialSource === "BASE_KITCHEN" ? uiText("From (Base Kitchen)", "From (Base Kitchen)") : uiText("From (Central)")}</span><Select required value={fromWarehouseId} onChange={(e) => setFromWarehouseId(e.target.value)}>{!fromOptions.length && <option value="">{uiText("No matching warehouse yet")}</option>}{fromOptions.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</Select></label>
           <label className="block space-y-1 text-xs font-medium"><span>{uiText("To (Branch)")}</span><Select required disabled={!isOwner} value={toWarehouseId} onChange={(e) => setToWarehouseId(e.target.value)}><option value="">{uiText("Select")}</option>{branchWarehouses.map((w) => <option key={w.id} value={w.id}>{w.name} — {branchLabel(w.branchId)}</option>)}</Select></label>
           <label className="block space-y-1 text-xs font-medium"><span>{uiText("Qty dispatched")}</span><Input required type="number" min="0.001" step="0.001" value={qtyDispatched} onChange={(e) => setQtyDispatched(e.target.value)} /></label>
@@ -505,7 +530,7 @@ export default function WarehousePage() {
     <PendingWorkWidget />
 
     {!allowed ? <p role="alert">{uiText("Inventory permission is required.")}</p> : <>
-      {error && <p role="alert" className="mb-4 text-destructive">{uiText(error)}</p>}{message && <p role="status" className="mb-4">{uiText(message)}</p>}
+      {error && <DispatchBlockError message={error} uiText={uiText} />}{message && <p role="status" className="mb-4">{uiText(message)}</p>}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label={uiText("Warehouses")} value={String(warehouses.length)} icon={WarehouseIcon} accent="primary" hint={uiText("Central + Base Kitchen + Branch")} loading={loading} />
         <StatCard label={uiText("Branch Stores")} value={String(branchWarehouses.length)} icon={Store} accent="chart-2" loading={loading} />
@@ -569,7 +594,12 @@ export default function WarehousePage() {
         </p>
       )}
       <Tabs value={outerTab} onValueChange={setOuterTab}>
-        <TabsList><TabsTrigger value="central-warehouse" className="gap-1.5"><WarehouseIcon className="size-4" />{uiText("Central Warehouse")}</TabsTrigger><TabsTrigger value="base-kitchen" className="gap-1.5"><Store className="size-4" />{uiText("Base Kitchen")}</TabsTrigger><TabsTrigger value="branch-stores" className="gap-1.5"><Store className="size-4" />{uiText("Branch Stores")}</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="central-warehouse" className="gap-1.5"><WarehouseIcon className="size-4" />{uiText("Central Warehouse")}</TabsTrigger><TabsTrigger value="base-kitchen" className="gap-1.5"><Store className="size-4" />{uiText("Base Kitchen")}</TabsTrigger><TabsTrigger value="branch-stores" className="gap-1.5">{/* Dec 2026 (UI-simplification audit): same tab value/logic — only the
+            visible label changes. A branch-scoped user (not Owner) only ever
+            sees their OWN branch's store here, so "Branch Stores" (plural,
+            implying every branch) reads oddly; "My Branch / Receiving" is
+            the branch-scoped framing. Owner still sees every branch, so
+            keeps the original plural label. */}<Store className="size-4" />{isOwner ? uiText("Branch Stores") : uiText("My Branch / Receiving", "Meri Branch / Receiving")}</TabsTrigger></TabsList>
         <TabsContent value="central-warehouse">{renderWarehouseTypeWorkspace("CENTRAL")}</TabsContent>
         <TabsContent value="base-kitchen">{renderWarehouseTypeWorkspace("BASE_KITCHEN")}</TabsContent>
         <TabsContent value="branch-stores">

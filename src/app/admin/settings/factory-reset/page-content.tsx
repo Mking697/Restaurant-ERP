@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useConfirm } from "@/components/confirm-dialog";
-import { AlertTriangle, CheckCircle2, XCircle, ShieldCheck, Trash2, History, DatabaseBackup, ListChecks } from "lucide-react";
+import { AlertTriangle, CheckCircle2, XCircle, ShieldCheck, Trash2, History, Flame, ListChecks } from "lucide-react";
 
 const CONFIRMATION_PHRASE = "RESET EVERYTHING";
 // Kept in sync by hand with src/lib/server/factory-reset.ts's
@@ -254,8 +254,8 @@ export default function FactoryResetPage() {
         <Card>
           <CardHeader>
             <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary">
-                <DatabaseBackup className="h-5 w-5" />
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-destructive/30 bg-destructive/10 text-destructive">
+                <Flame className="h-5 w-5" />
               </div>
               <div className="min-w-0">
                 <CardTitle>{uiText("Confirm the reset", "Reset confirm karein")}</CardTitle>
@@ -284,6 +284,9 @@ export default function FactoryResetPage() {
               <label className="mb-1 block text-xs font-medium text-muted-foreground">
                 {uiText(`Type the exact phrase to confirm: "${CONFIRMATION_PHRASE}"`, `Confirm karne ke liye exact phrase type karein: "${CONFIRMATION_PHRASE}"`)}
               </label>
+              <p className="mb-1.5 text-xs font-medium text-destructive">
+                {uiText("This will delete the ENTIRE restaurant's data — every branch, menu, vendor, order, account. Only Branches, Users, Shift timing and WhatsApp settings survive.", "Ye PURE restaurant ka data delete karega — har branch, menu, vendor, order, account. Sirf Branches, Users, Shift timing aur WhatsApp settings bachengi.")}
+              </p>
               <Input value={phrase} onChange={(e) => setPhrase(e.target.value)} placeholder={CONFIRMATION_PHRASE} />
               {phrase.length > 0 && !phraseMatches && <p className="mt-1 text-xs text-destructive">{uiText("Phrase does not match", "Phrase match nahi karta")}</p>}
             </div>
@@ -307,10 +310,10 @@ export default function FactoryResetPage() {
           </CardContent>
         </Card>
 
-        <Card className="border-chart-2/30">
+        <Card className="border-warning/40">
           <CardHeader>
             <div className="flex items-start gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-chart-2/20 bg-chart-2/10 text-chart-2">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-warning/30 bg-warning/10 text-warning">
                 <ListChecks className="h-5 w-5" />
               </div>
               <div className="min-w-0">
@@ -371,6 +374,9 @@ export default function FactoryResetPage() {
               <label className="mb-1 block text-xs font-medium text-muted-foreground">
                 {uiText(`Type the exact phrase to confirm: "${SELECTIVE_CONFIRMATION_PHRASE}"`, `Confirm karne ke liye exact phrase type karein: "${SELECTIVE_CONFIRMATION_PHRASE}"`)}
               </label>
+              <p className="mb-1.5 text-xs font-medium text-warning">
+                {uiText("This will delete ONLY the tables you selected above (plus any linked data shown) — everything else is left untouched.", "Ye SIRF upar selected tables delete karega (aur linked data) — baaki sab untouched rahega.")}
+              </p>
               <Input value={selPhrase} onChange={(e) => setSelPhrase(e.target.value)} placeholder={SELECTIVE_CONFIRMATION_PHRASE} />
               {selPhrase.length > 0 && !selPhraseMatches && <p className="mt-1 text-xs text-destructive">{uiText("Phrase does not match", "Phrase match nahi karta")}</p>}
             </div>

@@ -81,12 +81,27 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
   // are now both chosen at PO-creation time (not Indent), so this now keys
   // off the PO dialog's own vendor select; prefills the line's rate ONLY if
   // that field is still empty — never overwrites a rate someone already typed.
+  // Dec 2026 (UI-simplification audit): the Purchaser used to see a number
+  // silently appear with no indication of where it came from — now also
+  // cache the last-paid rate + date per line so a visible caption under the
+  // Rate input can show it ("Last paid: TSh 4,500 on 12 Nov"), even once the
+  // field is autofilled or later edited by hand.
+  const [lastRateHint, setLastRateHint] = React.useState<Record<number, { rate: string; boughtAt: string | null }>>({});
   async function suggestLastRateForPoDialog(i: number, rawMaterialId: string) {
-    if (!rawMaterialId || !poDialogVendorId) return;
+    if (!rawMaterialId || !poDialogVendorId) { setLastRateHint((prev) => { const next = { ...prev }; delete next[i]; return next; }); return; }
     try {
-      const data = await requestJson<{ lastRate: string | null }>(`/api/central-purchase/vendor-rates?vendorId=${encodeURIComponent(poDialogVendorId)}&rawMaterialId=${encodeURIComponent(rawMaterialId)}`);
-      if (data.lastRate) setPoDialogLines((prev) => prev.map((l, idx) => (idx === i && !l.rate ? { ...l, rate: data.lastRate! } : l)));
+      const data = await requestJson<{ lastRate: string | null; lastBoughtAt?: string | null }>(`/api/central-purchase/vendor-rates?vendorId=${encodeURIComponent(poDialogVendorId)}&rawMaterialId=${encodeURIComponent(rawMaterialId)}`);
+      if (data.lastRate) {
+        setLastRateHint((prev) => ({ ...prev, [i]: { rate: data.lastRate!, boughtAt: data.lastBoughtAt ?? null } }));
+        setPoDialogLines((prev) => prev.map((l, idx) => (idx === i && !l.rate ? { ...l, rate: data.lastRate! } : l)));
+      } else setLastRateHint((prev) => { const next = { ...prev }; delete next[i]; return next; });
     } catch { /* best-effort suggestion only — never block the form */ }
+  }
+  function lastRateCaption(i: number): string | undefined {
+    const hint = lastRateHint[i];
+    if (!hint) return undefined;
+    const dateStr = hint.boughtAt ? new Date(hint.boughtAt).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";
+    return dateStr ? uiText(`Last paid: TSh ${hint.rate} on ${dateStr}`, `Pichli baar: TSh ${hint.rate}, ${dateStr} ko`) : uiText(`Last paid: TSh ${hint.rate}`, `Pichli baar: TSh ${hint.rate}`);
   }
   function locationsSummary(rawMaterialId: string, uiText: (en: string, hi?: string) => string): string {
     const entry = locationsCache[rawMaterialId];
@@ -379,6 +394,8 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     setPoDialogVendorId("");
     setPoDialogLines(selected.flatMap((r) => r.linesJson.map((l) => ({ rawMaterialId: l.rawMaterialId, qty: l.qty, rate: "", warehouseId: l.warehouseId || r.warehouseId, vatPercent: "18" }))));
     setOverQtyConfirmed(false);
+    setLastRateHint({});
+    setPoCsvText(""); setPoCsvError(""); setPoCsvResult("");
     setPoDialogOpen(true);
   }
   function openDirectPoDialog() {
@@ -386,11 +403,58 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     setPoDialogVendorId("");
     setPoDialogLines([{ rawMaterialId: "", qty: "", rate: "", warehouseId, vatPercent: "18" }]);
     setOverQtyConfirmed(false);
+    setLastRateHint({});
+    setPoCsvText(""); setPoCsvError(""); setPoCsvResult("");
     setPoDialogOpen(true);
   }
   function updatePoDialogLine(i: number, patch: Partial<LineInput & { vatPercent: string }>) {
     setPoDialogLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
   }
+  // Dec 2026 (Owner-requested UI-simplification audit): bulk-add PO lines
+  // from a CSV instead of typing each one manually. Reuses the exact same
+  // client-side line shape the manual rows already use (material matched by
+  // name, qty, rate, VAT%, destination warehouse matched by name) — the
+  // submit path (submitPoDialog -> POST /api/central-purchase/orders) and
+  // its validation are completely unchanged; this only appends parsed rows
+  // to poDialogLines, same as typing them in by hand.
+  const [poCsvText, setPoCsvText] = React.useState("");
+  const [poCsvError, setPoCsvError] = React.useState("");
+  const [poCsvResult, setPoCsvResult] = React.useState("");
+  function importPoLinesCsv() {
+    setPoCsvError(""); setPoCsvResult("");
+    const lines = poCsvText.split("\n").map((l) => l.trim()).filter(Boolean);
+    if (lines.length < 2) { setPoCsvError(uiText("Paste at least a header row and one data row.")); return; }
+    const header = lines[0].split(",").map((h) => h.trim().toLowerCase());
+    const col = (name: string) => header.indexOf(name);
+    const materialCol = col("material"), qtyCol = col("qty"), rateCol = col("rate"), vatCol = col("vat"), destCol = col("destination");
+    if (materialCol < 0 || qtyCol < 0 || rateCol < 0) { setPoCsvError(uiText("Header row must include at least: material,qty,rate (vat,destination are optional).")); return; }
+    const rows = lines.slice(1).map((line) => line.split(",").map((v) => v.trim()));
+    const newLines: (LineInput & { vatPercent: string })[] = [];
+    const failures: string[] = [];
+    for (const row of rows) {
+      const name = row[materialCol] ?? "";
+      const material = materials.find((m) => m.name.toLowerCase() === name.toLowerCase());
+      if (!material) { failures.push(`${name || "(blank)"}: ${uiText("material not found")}`); continue; }
+      const qty = row[qtyCol] ?? "", rate = row[rateCol] ?? "";
+      if (!qty || !rate) { failures.push(`${name}: ${uiText("missing qty or rate")}`); continue; }
+      const destName = destCol >= 0 ? (row[destCol] ?? "") : "";
+      const dest = destName ? warehouses.find((w) => w.name.toLowerCase() === destName.toLowerCase()) : undefined;
+      newLines.push({ rawMaterialId: material.id, qty, rate, warehouseId: dest?.id || warehouseId, vatPercent: (vatCol >= 0 ? row[vatCol] : "") || "18" });
+    }
+    if (newLines.length) setPoDialogLines((prev) => [...prev.filter((l) => l.rawMaterialId || l.qty), ...newLines]);
+    setPoCsvResult(uiText(`${newLines.length} of ${rows.length} rows added.`) + (failures.length ? ` ${uiText("Failed")}: ${failures.join("; ")}` : ""));
+    if (newLines.length && !failures.length) setPoCsvText("");
+  }
+  // Dec 2026 (Owner-requested UI-simplification audit): VAT% and
+  // Destination used to render a live dropdown on EVERY line even though
+  // almost every line just wants the PO-level default (18% VAT, header
+  // warehouse) — demote both to collapsed/secondary text unless a line
+  // explicitly differs, with a small toggle to reveal the real control for
+  // that one exceptional line. Per-dialog-open only (keys are line index).
+  const [poLineDestOverride, setPoLineDestOverride] = React.useState<Set<number>>(new Set());
+  const [poLineVatOverride, setPoLineVatOverride] = React.useState<Set<number>>(new Set());
+  function toggleDestOverride(i: number) { setPoLineDestOverride((prev) => { const next = new Set(prev); if (next.has(i)) next.delete(i); else next.add(i); return next; }); }
+  function toggleVatOverride(i: number) { setPoLineVatOverride((prev) => { const next = new Set(prev); if (next.has(i)) next.delete(i); else next.add(i); return next; }); }
   // Dec 2026: whenever a vendor is picked/changed in the PO dialog, try to
   // suggest that vendor's last rate for every line already in the dialog
   // (covers the Indent-sourced flow, where material is fixed and only
@@ -446,6 +510,57 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     if (receiptIntent.current) return;
     setReceiveFor(po);
     setReceiveLines(deliveryLines(po));
+    setGrnApplyBatch(""); setGrnApplyExpiry(""); setGrnCsvText(""); setGrnCsvError(""); setGrnCsvResult("");
+  }
+  // Dec 2026 (Owner-requested UI-simplification audit): "Apply to all lines"
+  // quick-fill for Batch number and Expiry date — fills every line's own
+  // field at once, still editable per-line afterward for an exception (a
+  // mixed delivery with two different batches, say).
+  const [grnApplyBatch, setGrnApplyBatch] = React.useState("");
+  const [grnApplyExpiry, setGrnApplyExpiry] = React.useState("");
+  function applyBatchToAllLines() {
+    if (!grnApplyBatch.trim()) return;
+    setReceiveLines((prev) => prev.map((x) => ({ ...x, batchNo: grnApplyBatch.trim() })));
+  }
+  function applyExpiryToAllLines() {
+    if (!grnApplyExpiry) return;
+    setReceiveLines((prev) => prev.map((x) => ({ ...x, expiryDate: grnApplyExpiry, nonExpiring: false })));
+  }
+  // Dec 2026 (Owner-requested UI-simplification audit): bulk-fill received
+  // qty/batch/expiry per line from a CSV, same parse-row-then-apply-to-the-
+  // existing-line pattern as central-stock-panel.tsx's stock-in CSV — this
+  // never calls a new endpoint, it only fills receiveLines which the
+  // existing "Confirm Receive" button still submits exactly as before.
+  const [grnCsvText, setGrnCsvText] = React.useState("");
+  const [grnCsvError, setGrnCsvError] = React.useState("");
+  const [grnCsvResult, setGrnCsvResult] = React.useState("");
+  function importGrnCsv() {
+    setGrnCsvError(""); setGrnCsvResult("");
+    if (!receiveFor) return;
+    const lines = grnCsvText.split("\n").map((l) => l.trim()).filter(Boolean);
+    if (lines.length < 2) { setGrnCsvError(uiText("Paste at least a header row and one data row.")); return; }
+    const header = lines[0].split(",").map((h) => h.trim().toLowerCase());
+    const col = (name: string) => header.indexOf(name);
+    const materialCol = col("material"), qtyCol = col("qtyreceived"), batchCol = col("batchno"), expiryCol = col("expirydate"), noteCol = col("note");
+    if (materialCol < 0 || qtyCol < 0) { setGrnCsvError(uiText("Header row must include at least: material,qtyReceived (batchNo,expiryDate,note are optional).")); return; }
+    const rows = lines.slice(1).map((line) => line.split(",").map((v) => v.trim()));
+    let ok = 0; const failures: string[] = [];
+    setReceiveLines((prev) => {
+      let next = [...prev];
+      for (const row of rows) {
+        const name = row[materialCol] ?? "";
+        const idx = receiveFor.lines.findIndex((l) => materialLabel(l.rawMaterialId).toLowerCase().startsWith(name.toLowerCase()));
+        if (idx < 0) { failures.push(`${name || "(blank)"}: ${uiText("line not found on this PO")}`); continue; }
+        const qty = row[qtyCol] ?? "";
+        if (!qty) { failures.push(`${name}: ${uiText("missing qtyReceived")}`); continue; }
+        const batch = batchCol >= 0 ? row[batchCol] : "", expiry = expiryCol >= 0 ? row[expiryCol] : "", note = noteCol >= 0 ? row[noteCol] : "";
+        next = next.map((x, i) => (i === idx ? { ...x, qtyReceived: qty, ...(batch ? { batchNo: batch } : {}), ...(expiry ? { expiryDate: expiry, nonExpiring: false } : {}), ...(note ? { note } : {}) } : x));
+        ok++;
+      }
+      return next;
+    });
+    setGrnCsvResult(uiText(`${ok} of ${rows.length} rows filled.`) + (failures.length ? ` ${uiText("Failed")}: ${failures.join("; ")}` : ""));
+    if (ok && !failures.length) setGrnCsvText("");
   }
 
   async function sendReceipt(url: string, body: unknown) {
@@ -522,7 +637,30 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
     finally { setBusy(false); }
   }
 
-  const STATUS_VARIANT: Record<string, "warning" | "success" | "destructive" | "outline" | "default"> = {
+  // Dec 2026 (Owner-requested UI-simplification audit): same plain-language
+  // rewrite as warehouse/page-content.tsx's DispatchBlockError for the
+  // identical raw stock-batches.ts HELD/unverified-expiry block message —
+  // kept as its own local helper here (not a shared file) per the audit's
+  // explicit instruction. See isUnverifiedExpiryBlock there for the pattern.
+  function isUnverifiedExpiryBlock(message: string): boolean {
+    return /NON-EXPIRED verified batch stock/i.test(message) || /requires Owner reconciliation/i.test(message);
+  }
+  function renderBlockError(message: string) {
+    if (!isUnverifiedExpiryBlock(message)) return <p role="alert" className="text-destructive">{uiText(message)}</p>;
+    return <div role="alert" className="text-destructive">
+      <p>{uiText(
+        "Is material ka kuch stock abhi verified nahi hai, isliye bheja/becha nahi ja sakta. Owner se Expiry & Batches me jaake verify karne ko kahen.",
+        "Is material ka kuch stock abhi verified nahi hai, isliye bheja/becha nahi ja sakta. Owner se Expiry & Batches me jaake verify karne ko kahen."
+      )}</p>
+      <p>{uiText(
+        "Some of this material's stock has no verified expiry yet, so it can't be dispatched. Ask the Owner to verify it in Warehouse & Transfers > Expiry & Batches.",
+        "Kuch stock ki expiry verify nahi hui, isliye dispatch nahi ho sakta. Owner se Warehouse & Transfers > Expiry & Batches me verify karwayein."
+      )}</p>
+      <details className="mt-1 text-xs text-muted-foreground"><summary className="cursor-pointer">{uiText("Technical details", "Technical details")}</summary>{message}</details>
+    </div>;
+  }
+
+const STATUS_VARIANT: Record<string, "warning" | "success" | "destructive" | "outline" | "default"> = {
     PENDING_APPROVAL: "warning", APPROVED: "success", REJECTED: "destructive", CONSUMED: "outline", CANCELLED: "outline",
     CREATED: "default", PENDING_OWNER_APPROVAL: "warning", PARTIALLY_RECEIVED: "warning", RECEIVED: "success", CLOSED: "outline", PASS: "success", FAIL: "destructive", PARTIAL: "warning",
   };
@@ -584,7 +722,7 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
         <DialogFooter><Button type="button" variant="outline" onClick={() => setEditAddressOpen(false)}>{uiText("Cancel")}</Button><Button type="submit">{editAddressBusy ? uiText("Saving…") : uiText("Save")}</Button></DialogFooter>
       </fieldset></form>
     </DialogContent></Dialog>
-    {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+    {error && renderBlockError(error)}
     {receiptIntent.current && <div role="status" className="rounded border p-3 text-sm"><p>{uiText("Delivery acknowledgement not confirmed. Retry the exact saved receipt; do not enter this delivery again.")}</p><Button disabled={busy} onClick={() => sendReceipt(receiptIntent.current!.url, JSON.parse(receiptIntent.current!.body))}>{uiText("Retry saved receipt")}</Button></div>}
 
     <Card>
@@ -712,13 +850,44 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
                   <TableCell><Input type="number" min="0.001" step="0.001" placeholder={uiText("Qty")} value={l.qty} onChange={(e) => updatePoDialogLine(i, { qty: e.target.value })} /></TableCell>
                 </>}
             {!!poDialogSourceRequestIds.length && <TableCell className="text-xs text-muted-foreground">{requiredQtyByMaterial.get(l.rawMaterialId) ?? "—"}</TableCell>}
-            <TableCell><Input type="number" min="0.01" step="0.01" placeholder={uiText("Rate (TSh)")} value={l.rate} onChange={(e) => updatePoDialogLine(i, { rate: e.target.value })} /></TableCell>
-            <TableCell className="w-24"><Select aria-label={uiText("VAT percent")} className="min-w-20" value={l.vatPercent} onChange={(e) => updatePoDialogLine(i, { vatPercent: e.target.value })}><option value="18">18%</option><option value="0">0%</option></Select></TableCell>
-            <TableCell><Select aria-label={uiText("Destination")} value={l.warehouseId || warehouseId} onChange={(e) => updatePoDialogLine(i, { warehouseId: e.target.value })}>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}{w.type ? ` (${w.type === "CENTRAL" ? uiText("Central Warehouse") : uiText("Base Kitchen")})` : ""}</option>)}</Select></TableCell>
+            <TableCell><Input type="number" min="0.01" step="0.01" placeholder={uiText("Rate (TSh)")} value={l.rate} onChange={(e) => updatePoDialogLine(i, { rate: e.target.value })} />{lastRateCaption(i) && <p className="mt-0.5 text-[11px] text-muted-foreground">{lastRateCaption(i)}</p>}</TableCell>
+            <TableCell className="w-24">
+              {/* Dec 2026 (UI-simplification audit): collapsed to plain text
+                  at the PO-level default (18%) — a toggle reveals the real
+                  Select only for the rare line that needs a different VAT. */}
+              {l.vatPercent === "18" && !poLineVatOverride.has(i)
+                ? <span className="flex items-center gap-1 text-xs"><span>18%</span><button type="button" className="text-[11px] underline text-muted-foreground" onClick={() => toggleVatOverride(i)}>{uiText("different VAT", "alag VAT")}</button></span>
+                : <span className="flex items-center gap-1"><Select aria-label={uiText("VAT percent")} className="min-w-20" value={l.vatPercent} onChange={(e) => updatePoDialogLine(i, { vatPercent: e.target.value })}><option value="18">18%</option><option value="0">0%</option></Select>{l.vatPercent === "18" && <button type="button" className="text-[11px] underline text-muted-foreground" onClick={() => toggleVatOverride(i)}>{uiText("hide")}</button>}</span>}
+            </TableCell>
+            <TableCell>
+              {/* Dec 2026 (UI-simplification audit): same collapse — most
+                  lines just use the PO header's own warehouse. */}
+              {(l.warehouseId || warehouseId) === warehouseId && !poLineDestOverride.has(i)
+                ? <span className="flex items-center gap-1 text-xs"><span>{warehouseLabel(warehouseId)}</span><button type="button" className="text-[11px] underline text-muted-foreground" onClick={() => toggleDestOverride(i)}>{uiText("different destination for this line", "is line ke liye alag destination")}</button></span>
+                : <span className="flex items-center gap-1"><Select aria-label={uiText("Destination")} value={l.warehouseId || warehouseId} onChange={(e) => updatePoDialogLine(i, { warehouseId: e.target.value })}>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}{w.type ? ` (${w.type === "CENTRAL" ? uiText("Central Warehouse") : uiText("Base Kitchen")})` : ""}</option>)}</Select>{(l.warehouseId || warehouseId) === warehouseId && <button type="button" className="text-[11px] underline text-muted-foreground" onClick={() => toggleDestOverride(i)}>{uiText("hide")}</button>}</span>}
+            </TableCell>
             {!poDialogSourceRequestIds.length && <TableCell><Button type="button" variant="outline" size="sm" onClick={() => setPoDialogLines((prev) => prev.filter((_, idx) => idx !== i))} disabled={poDialogLines.length === 1}>{uiText("✕")}</Button></TableCell>}
           </TableRow>)}
         </TableBody></Table>
-        {!poDialogSourceRequestIds.length && <Button type="button" variant="outline" size="sm" onClick={() => setPoDialogLines((prev) => [...prev, { rawMaterialId: "", qty: "", rate: "", warehouseId, vatPercent: "18" }])}>{uiText("+ Add line")}</Button>}
+        {!poDialogSourceRequestIds.length && <>
+          <Button type="button" variant="outline" size="sm" onClick={() => setPoDialogLines((prev) => [...prev, { rawMaterialId: "", qty: "", rate: "", warehouseId, vatPercent: "18" }])}>{uiText("+ Add line")}</Button>
+          {/* Dec 2026 (Owner-requested UI-simplification audit): bulk-add PO
+              lines from a CSV, same convention as central-stock-panel.tsx's
+              stock-in CSV import — paste/upload once instead of typing each
+              line. Only available for a direct PO (no Indent lines to merge
+              against). */}
+          <div className="max-w-md space-y-2 rounded-lg border p-3">
+            <p className="text-xs font-semibold">{uiText("Bulk-add lines (CSV)", "Lines bulk-add karein (CSV)")}</p>
+            <p className="text-xs text-muted-foreground">{uiText("Header row required: material,qty,rate,vat,destination — vat/destination may be left blank (vat defaults to 18%, destination defaults to the header warehouse above). Material and destination are matched by exact name.", "Header row zaroori: material,qty,rate,vat,destination — vat/destination khali chhod sakte ho (vat default 18%, destination header warehouse). Material aur destination exact naam se match hote hain.")}</p>
+            <textarea aria-label={uiText("PO lines CSV data")} className="min-h-20 w-full rounded-md border border-input bg-card p-2 font-mono text-xs" placeholder={"material,qty,rate,vat,destination"} value={poCsvText} onChange={(e) => setPoCsvText(e.target.value)} />
+            <div className="flex flex-wrap items-center gap-2">
+              <input type="file" accept=".csv,text/csv,text/plain" aria-label={uiText("Choose CSV file")} onChange={(e) => { const file = e.target.files?.[0]; if (!file) return; file.text().then((text) => setPoCsvText(text)).catch(() => setPoCsvError(uiText("Could not read that file."))); e.target.value = ""; }} />
+              <Button type="button" size="sm" disabled={!poCsvText.trim()} onClick={importPoLinesCsv}>{uiText("Add lines from CSV", "CSV se lines add karein")}</Button>
+            </div>
+            {poCsvError && <p role="alert" className="text-destructive text-xs">{poCsvError}</p>}
+            {poCsvResult && <p role="status" className="text-xs">{poCsvResult}</p>}
+          </div>
+        </>}
         <p className="text-sm font-medium">{uiText("Total (excl. VAT)", "Total (VAT ke bina)")}: TSh {poDialogLines.reduce((sum, l) => sum + (Number(l.qty) || 0) * (Number(l.rate) || 0), 0).toFixed(2)}</p>
         {poOverQtyMaterials.length > 0 && <div role="alert" className="space-y-2 rounded border border-amber-400 bg-amber-50 p-2 text-xs text-amber-800">
           <p>{uiText("This PO orders more than the selected Indent(s) asked for:", "Ye PO chuni hui Indent(s) se zyada order kar raha hai:")} {poOverQtyMaterials.map((m) => `${materialLabel(m.rawMaterialId)} (${uiText("ordering")} ${m.qty}, ${uiText("requested")} ${m.requested})`).join(", ")}.</p>
@@ -756,6 +925,15 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
 
     <Dialog open={!!receiveFor} onOpenChange={(v) => { if (!busy && !v) setReceiveFor(null); }}><DialogContent className="max-w-3xl"><DialogHeader><DialogTitle>{uiText("Receive Material — verify actual qty")}</DialogTitle><DialogDescription>{uiText("Enter what actually arrived for each line, not just what was ordered. A real batch number is mandatory for any line with a received qty above zero. Notes, Expiry date and Non-expiring are all optional — leave Expiry blank to verify it later from Warehouse & Transfers > Expiry & Batches.", "Har line ke liye jo asal me aaya hai wo likho, sirf order ki hui qty nahi. Jis line me kuch bhi received qty ho (zero se zyada) usme asli batch number dena zaroori hai. Notes, Expiry date aur Non-expiring sab optional hain — Expiry khali chhodo to baad me Warehouse & Transfers > Expiry & Batches se verify kar sakte ho.")}</DialogDescription></DialogHeader>
       {receiveFor && <div className="space-y-3">
+        {/* Dec 2026 (Owner-requested UI-simplification audit): "Apply to
+            all lines" quick-fill for Batch number and Expiry date — see
+            applyBatchToAllLines/applyExpiryToAllLines. */}
+        <div className="flex flex-wrap items-end gap-2 rounded-lg border p-2">
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Apply this Batch number to all lines", "Ye Batch number sab lines par apply karein")}</span><Input aria-label={uiText("Apply batch to all lines")} disabled={busy || !!receiptIntent.current} value={grnApplyBatch} onChange={(e) => setGrnApplyBatch(e.target.value)} /></label>
+          <Button type="button" size="sm" variant="outline" disabled={busy || !!receiptIntent.current || !grnApplyBatch.trim()} onClick={applyBatchToAllLines}>{uiText("Apply", "Apply karein")}</Button>
+          <label className="block space-y-1 text-xs font-medium"><span>{uiText("Apply this Expiry date to all lines", "Ye Expiry date sab lines par apply karein")}</span><Input type="date" aria-label={uiText("Apply expiry to all lines")} disabled={busy || !!receiptIntent.current} value={grnApplyExpiry} onChange={(e) => setGrnApplyExpiry(e.target.value)} /></label>
+          <Button type="button" size="sm" variant="outline" disabled={busy || !!receiptIntent.current || !grnApplyExpiry} onClick={applyExpiryToAllLines}>{uiText("Apply", "Apply karein")}</Button>
+        </div>
         <Table><TableHeader><TableRow><TableHead>{uiText("Item")}</TableHead><TableHead>{uiText("Destination")}</TableHead><TableHead>{uiText("Ordered qty")}</TableHead><TableHead>{uiText("Actually received qty")}</TableHead><TableHead>{uiText("Batch number")}</TableHead><TableHead>{uiText("Expiry date (optional)", "Expiry date (optional)")}</TableHead><TableHead>{uiText("Non-expiring", "Non-expiring")}</TableHead><TableHead>{uiText("Notes")}</TableHead></TableRow></TableHeader><TableBody>
           {receiveFor.lines.map((l, i) => <TableRow key={l.id}>
             <TableCell>{materialLabel(l.rawMaterialId)}</TableCell><TableCell>{warehouseLabel(l.warehouseId)}</TableCell><TableCell>{l.remainingQty ?? l.qty}</TableCell>
@@ -766,7 +944,21 @@ export function CentralPurchasePanel({ warehouses, materials, warehouseTypeLabel
             <TableCell><Input aria-label={uiText("Notes")} disabled={busy || !!receiptIntent.current} placeholder={uiText("Optional")} value={receiveLines[i]?.note ?? ""} onChange={(e) => setReceiveLines((prev) => prev.map((x, idx) => (idx === i ? { ...x, note: e.target.value } : x)))} /></TableCell>
           </TableRow>)}
         </TableBody></Table>
-        <p className="text-xs text-muted-foreground">{uiText("Pre-filled with the remaining outstanding qty. Enter only this delivery's actual quantity; earlier receipts are preserved. Batch numbers are required only for positive received quantities. Expiry date / Non-expiring are optional — supplying either here means this lot is usable/dispatchable immediately after Quality, skipping the separate Verify Lot step.", "Pre-fill kiya gaya hai baaki outstanding qty se. Sirf is delivery ki asal quantity daalein; pehle ke receipts preserved rehte hain. Batch number sirf positive received qty ke liye zaroori hai. Expiry date / Non-expiring optional hain — koi bhi diya gaya ho to ye lot Quality ke baad seedhe usable/dispatchable ho jaata hai, alag Verify Lot step ki zaroorat nahi padti.")}</p>
+        {/* Dec 2026 (Owner-requested UI-simplification audit): bulk-fill
+            received qty/batch/expiry from a CSV instead of typing each
+            line by hand — see importGrnCsv. */}
+        <div className="max-w-md space-y-2 rounded-lg border p-3">
+          <p className="text-xs font-semibold">{uiText("Bulk-fill lines (CSV)", "Lines bulk-fill karein (CSV)")}</p>
+          <p className="text-xs text-muted-foreground">{uiText("Header row required: material,qtyReceived,batchNo,expiryDate,note — batchNo/expiryDate/note may be left blank. Material is matched against this PO's own lines by name.", "Header row zaroori: material,qtyReceived,batchNo,expiryDate,note — batchNo/expiryDate/note khali chhod sakte ho.")}</p>
+          <textarea aria-label={uiText("GRN lines CSV data")} className="min-h-20 w-full rounded-md border border-input bg-card p-2 font-mono text-xs" placeholder="material,qtyReceived,batchNo,expiryDate,note" value={grnCsvText} onChange={(e) => setGrnCsvText(e.target.value)} disabled={busy || !!receiptIntent.current} />
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="file" accept=".csv,text/csv,text/plain" aria-label={uiText("Choose CSV file")} disabled={busy || !!receiptIntent.current} onChange={(e) => { const file = e.target.files?.[0]; if (!file) return; file.text().then((text) => setGrnCsvText(text)).catch(() => setGrnCsvError(uiText("Could not read that file."))); e.target.value = ""; }} />
+            <Button type="button" size="sm" disabled={busy || !!receiptIntent.current || !grnCsvText.trim()} onClick={importGrnCsv}>{uiText("Fill from CSV", "CSV se fill karein")}</Button>
+          </div>
+          {grnCsvError && <p role="alert" className="text-destructive text-xs">{grnCsvError}</p>}
+          {grnCsvResult && <p role="status" className="text-xs">{grnCsvResult}</p>}
+        </div>
+        <p className="text-xs text-muted-foreground">{uiText("Pre-filled with the remaining outstanding qty.")}</p>
         <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setReceiveFor(null)}>{uiText("Cancel")}</Button><Button type="button" disabled={busy || receiveLines.some((l) => !/^\d{1,9}(\.\d{1,3})?$/.test(l.qtyReceived) || (Number(l.qtyReceived) > 0 && !l.batchNo.trim()))} onClick={() => receivePo(receiveFor, receiveLines)}>{busy ? uiText("Recording…") : uiText("Confirm Receive")}</Button></DialogFooter>
       </div>}
     </DialogContent></Dialog>

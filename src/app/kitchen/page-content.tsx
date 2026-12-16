@@ -9,6 +9,7 @@ import { useSelectedBranchId } from "@/lib/current-branch";
 import { PwaInstall } from "@/components/pwa-install";
 import { useToast } from "@/components/toast";
 import { useOrderWriteGuard } from "@/lib/order-write-guard";
+import { ELAPSED_AMBER_MIN, elapsedMinutes, ticketUrgency, urgencyBadgeClass, urgencyCardClass } from "@/lib/ticket-urgency";
 
 interface Queue { tickets: PosTicket[]; limit: number; truncated: boolean; capabilities: { canPrepare: boolean; canCashier: boolean; canCancel: boolean } }
 interface Intent { ticketId: string; ticketNumber: string; branchId: string; action: TicketAction; expectedRevision: number; requestKey: string; hadUnknown?: boolean }
@@ -28,23 +29,12 @@ const STATUS_BORDER: Record<string, string> = { SENT: "border-l-warning", PREPAR
 // Dec 2026 (Owner-requested: kitchen elapsed-wait visibility) — a plain
 // "X min ago" badge on every ticket card, visible to every role that can
 // even see the kitchen queue (never gated behind SUPER_ADMIN, unlike the
-// separate "Technical details" block below), amber past 10 minutes, red
-// past 15 minutes (inside the owner's requested 15-20min escalation
-// window). The queue itself is already oldest-first — listPosKitchen
-// orders tickets by asc(createdAt) server-side — this just surfaces how
-// stale the oldest ones are.
-const ELAPSED_AMBER_MIN = 10;
-const ELAPSED_RED_MIN = 15;
-function elapsedMinutes(createdAt: string, nowMs: number) {
-  const created = new Date(createdAt).getTime();
-  if (!Number.isFinite(created)) return 0;
-  return Math.max(0, Math.floor((nowMs - created) / 60000));
-}
-function elapsedBadgeClass(minutes: number) {
-  if (minutes >= ELAPSED_RED_MIN) return "bg-destructive/15 text-destructive ring-1 ring-destructive/30";
-  if (minutes > ELAPSED_AMBER_MIN) return "bg-warning/20 text-warning ring-1 ring-warning/30";
-  return "bg-muted text-muted-foreground ring-1 ring-border";
-}
+// separate "Technical details" block below). Amber/red thresholds and the
+// badge/card classes now come from the ONE shared convention in
+// @/lib/ticket-urgency, reused identically by Waiter and POS. The queue
+// itself is already oldest-first — listPosKitchen orders tickets by
+// asc(createdAt) server-side — this just surfaces how stale the oldest
+// ones are.
 const actionButtonClass = "inline-flex items-center gap-2 rounded-lg bg-gradient-to-b from-primary to-[var(--primary-glow)] px-5 py-3 text-base font-semibold text-primary-foreground shadow-sm shadow-primary/30 transition-all hover:shadow-md hover:shadow-primary/40 hover:-translate-y-px active:translate-y-0 disabled:pointer-events-none disabled:opacity-50";
 const ghostButtonClass = "inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground hover:border-primary/40 disabled:pointer-events-none disabled:opacity-50";
 export default function KitchenPage() {
@@ -69,6 +59,11 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
   const { notify, notifyError, ToastHost } = useToast();
   const [station, setStation] = React.useState("ALL");
   const [includeServed, setIncludeServed] = React.useState(false);
+  // Dec 2026 (Owner-requested UI/UX simplification audit): one-tap
+  // client-side filter next to Station/Include-served -- shows only
+  // tickets already past the existing amber threshold. Purely a view
+  // filter over the already-loaded queue; never triggers a reload.
+  const [urgentOnly, setUrgentOnly] = React.useState(false);
   const [queue, setQueue] = React.useState<Queue | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
@@ -165,6 +160,7 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
           <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-primary/50 via-primary/15 to-transparent" />
           <label className="flex items-center gap-2 text-sm font-medium"><Filter className="h-4 w-4 text-muted-foreground" aria-hidden="true" />Station <select value={station} disabled={locked} onChange={event => { if (intent.current || inFlight.current) return; setQueue(null); setPreviewId(null); setStation(event.target.value); }} className="rounded-full border bg-background px-3 py-1.5 text-sm"><option value="ALL">All stations</option><option value="KITCHEN">Kitchen</option><option value="BAR">Bar</option></select></label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includeServed} disabled={locked} onChange={event => { if (intent.current || inFlight.current) return; setQueue(null); setPreviewId(null); setIncludeServed(event.target.checked); }} />Include served / cancelled history</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={urgentOnly} disabled={locked} onChange={event => setUrgentOnly(event.target.checked)} />Urgent only (past {ELAPSED_AMBER_MIN} min)</label>
           <button type="button" disabled={loading || locked} onClick={() => { void reload(); }} className={ghostButtonClass}>Refresh</button>
           <p className="text-sm text-muted-foreground">Branch scope: {selected === "all" ? "All authorized branches" : selected}</p>
         </div>
@@ -175,8 +171,10 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
         {error && <p role="alert" className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive"><AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />{error} Use Refresh to retry loading.</p>}
         {queue && <>
           <p className="text-sm text-muted-foreground">{queue.tickets.length} returned · Limit {queue.limit}. Station, history and branch filters are applied by the server before the limit. Unresolved overnight work remains included. {queue.truncated ? "Results truncated: more matching tickets exist. Narrow branch or station and refresh." : "Not truncated."}</p>
-          {!queue.tickets.length && <p role="status" className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border/80 px-6 py-10 text-center text-base text-muted-foreground"><CheckCircle2 className="h-8 w-8 text-muted-foreground/60" aria-hidden="true" />No tickets match these filters.</p>}
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{queue.tickets.map(ticket => { const StatusIcon = STATUS_ICON[ticket.status] ?? Clock; const StationIcon = ticket.station === "BAR" ? Martini : ChefHat; return <article key={ticket.id} className={`space-y-3 rounded-xl border border-l-[6px] bg-card p-5 shadow-sm shadow-black/5 transition-shadow hover:shadow-md hover:shadow-black/10 ${STATUS_BORDER[ticket.status] ?? "border-l-border"}`}>
+          {(() => { const visibleTickets = urgentOnly ? queue.tickets.filter(ticket => elapsedMinutes(ticket.createdAt, nowMs) > ELAPSED_AMBER_MIN) : queue.tickets;
+          return <>
+          {!visibleTickets.length && <p role="status" className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border/80 px-6 py-10 text-center text-base text-muted-foreground"><CheckCircle2 className="h-8 w-8 text-muted-foreground/60" aria-hidden="true" />{urgentOnly ? "No urgent tickets right now." : "No tickets match these filters."}</p>}
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{visibleTickets.map(ticket => { const StatusIcon = STATUS_ICON[ticket.status] ?? Clock; const StationIcon = ticket.station === "BAR" ? Martini : ChefHat; const urgency = ticketUrgency(elapsedMinutes(ticket.createdAt, nowMs)); return <article key={ticket.id} className={`space-y-3 rounded-xl border border-l-[6px] bg-card p-5 shadow-sm shadow-black/5 transition-shadow hover:shadow-md hover:shadow-black/10 ${STATUS_BORDER[ticket.status] ?? "border-l-border"} ${urgencyCardClass(urgency)}`}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h2 className="text-2xl font-bold tracking-tight">{ticket.ticketNumber}</h2>
@@ -185,13 +183,14 @@ function KitchenQueue({ selected, requestedSelection, onPendingChange }: { selec
               <span title={ticket.status} className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-bold ${STATUS_CLASS[ticket.status] ?? "bg-muted text-muted-foreground"}`}><StatusIcon className="h-4 w-4" aria-hidden="true" />{STATUS_LABEL[ticket.status] ?? ticket.status}</span>
             </div>
             <p className="text-base font-medium">Order {ticket.orderNumber} · Table {ticket.tableNo || "—"}</p>
-            <span title={`${elapsedMinutes(ticket.createdAt, nowMs)} minutes since this ticket was sent`} className={`inline-flex w-fit items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${elapsedBadgeClass(elapsedMinutes(ticket.createdAt, nowMs))}`}><Clock className="h-3 w-3" aria-hidden="true" />{elapsedMinutes(ticket.createdAt, nowMs)} min ago</span>
+            <span title={`${elapsedMinutes(ticket.createdAt, nowMs)} minutes since this ticket was sent`} className={`inline-flex w-fit items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${urgencyBadgeClass(urgency)}`}><Clock className="h-3 w-3" aria-hidden="true" />{elapsedMinutes(ticket.createdAt, nowMs)} min ago</span>
             {ticket.snapshotAvailable ? <ul className="space-y-1.5 rounded-md bg-muted/50 p-3 text-base">{ticket.lines.map((line, index) => <li key={line.orderLineId ?? index} className="flex items-center justify-between"><span>{line.name}</span><span className="font-bold tabular-nums">× {line.qty}</span></li>)}</ul> : <p className="text-sm text-muted-foreground">Legacy ticket: saved snapshot unavailable.</p>}
             <div className="flex flex-wrap gap-2">{(["START", "READY", "SERVE"] as TicketAction[]).filter(action => canAct(ticket, action)).map(action => <button type="button" key={action} disabled={locked} onClick={() => perform(ticket, action)} className={actionButtonClass}>{actionLabel[action]}</button>)}
               <button type="button" disabled={locked} onClick={() => { if (!intent.current && !inFlight.current) setPreviewId(ticket.id); }} className={ghostButtonClass}><Receipt className="h-4 w-4" aria-hidden="true" />Snapshot / history / print</button>
             </div>
             {actor.role === "SUPER_ADMIN" && <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Technical details</summary>Revision {ticket.revision}; branch {ticket.branchId}; created {ticket.createdAt}.</details>}
           </article>; })}</div>
+          </>; })()}
         </>}
         <PosTicketPreview ticketId={previewId} onClose={() => setPreviewId(null)} />
       </>}

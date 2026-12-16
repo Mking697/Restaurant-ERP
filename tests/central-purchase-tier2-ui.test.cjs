@@ -36,7 +36,7 @@ test('Receive dialog has an optional Expiry date and Non-expiring checkbox, both
  await h.flush();h.button('Receive remaining').props.onClick();
  let tree=h.render();
  h.nodes(tree,n=>n.props?.['aria-label']==='Batch number')[0].props.onChange({target:{value:'B2'}});
- const expiryInput=h.nodes(tree,n=>n.type==='Input'&&n.props?.type==='date')[0];
+ const expiryInput=h.nodes(tree,n=>n.type==='Input'&&n.props?.type==='date'&&/^Expiry date/.test(n.props?.['aria-label']||''))[0];
  assert.equal(expiryInput.props.value,'');
  expiryInput.props.onChange({target:{value:'2027-06-01'}});
  await h.button('Confirm Receive').props.onClick();
@@ -53,7 +53,7 @@ test('Receive dialog: checking Non-expiring clears Expiry date, submits nonExpir
  const nonExpiringCheckbox=h.nodes(tree,n=>n.props?.['aria-label']==='Non-expiring')[0];
  nonExpiringCheckbox.props.onChange({target:{checked:true}});
  tree=h.render();
- const expiryInput=h.nodes(tree,n=>n.type==='Input'&&n.props?.type==='date')[0];
+ const expiryInput=h.nodes(tree,n=>n.type==='Input'&&n.props?.type==='date'&&/^Expiry date/.test(n.props?.['aria-label']||''))[0];
  assert.equal(expiryInput.props.disabled,true);
  await h.button('Confirm Receive').props.onClick();
  const body=JSON.parse(calls[0].body);

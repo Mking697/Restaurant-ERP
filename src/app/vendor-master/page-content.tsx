@@ -56,6 +56,12 @@ export default function PageContent() {
   // read-only Rate History — see src/lib/server/vendor-rates.ts.
   const [rateHistoryVendor, setRateHistoryVendor] = React.useState<Vendor | null>(null);
   const [materials, setMaterials] = React.useState<RawMaterialOption[]>([]);
+  // Dec 2026 (Owner-requested UI-simplification audit): filter the material
+  // picker to only materials this vendor has actually had a rate locked
+  // for — GET /api/vendors/[id]/rated-materials, read-only, best-effort
+  // (falls back to showing every material if the lookup fails so the
+  // dialog never silently becomes unusable).
+  const [ratedMaterialIds, setRatedMaterialIds] = React.useState<string[] | null>(null);
   const [rateHistoryMaterialId, setRateHistoryMaterialId] = React.useState("");
   const [rateHistory, setRateHistory] = React.useState<VendorRateHistoryRow[]>([]);
   const [rateHistoryLoading, setRateHistoryLoading] = React.useState(false);
@@ -81,6 +87,8 @@ export default function PageContent() {
     setRateHistoryMaterialId("");
     setRateHistory([]);
     setRateHistoryError("");
+    setRatedMaterialIds(null);
+    requestJson<{ rawMaterialIds: string[] }>(`/api/vendors/${v.id}/rated-materials`).then((data) => setRatedMaterialIds(data.rawMaterialIds)).catch(() => setRatedMaterialIds(null));
   }
 
   const load = React.useCallback(async () => {
@@ -175,7 +183,7 @@ export default function PageContent() {
 
     <Dialog open={addOpen} onOpenChange={(v) => { if (!busy && !v) setAddOpen(false); }}><DialogContent><DialogHeader><DialogTitle>{uiText("Add Vendor")}</DialogTitle></DialogHeader>
       <form onSubmit={createVendor} className="space-y-2">
-        <VendorFields form={addForm} setForm={setAddForm} uiText={uiText} />
+        <VendorFields form={addForm} setForm={setAddForm} uiText={uiText} collapseOptional />
         <DialogFooter><Button type="button" variant="outline" disabled={busy} onClick={() => setAddOpen(false)}>{uiText("Cancel")}</Button><Button type="submit" disabled={busy}>{busy ? uiText("Saving…") : uiText("Add Vendor")}</Button></DialogFooter>
       </form>
     </DialogContent></Dialog>
@@ -193,9 +201,10 @@ export default function PageContent() {
           <span>{uiText("Raw material")}</span>
           <Select value={rateHistoryMaterialId} onChange={(e) => { setRateHistoryMaterialId(e.target.value); if (rateHistoryVendor) loadRateHistory(rateHistoryVendor.id, e.target.value); }}>
             <option value="">{uiText("Select a material…")}</option>
-            {materials.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}
+            {(ratedMaterialIds !== null ? materials.filter((m) => ratedMaterialIds.includes(m.id)) : materials).map((m) => <option key={m.id} value={m.id}>{m.name} ({m.unit})</option>)}
           </Select>
         </label>
+        {ratedMaterialIds !== null && !ratedMaterialIds.length && <p className="text-xs text-muted-foreground">{uiText("This vendor has no rate history yet — nothing to show.", "Is vendor ki abhi koi rate history nahi — dikhane ko kuch nahi hai.")}</p>}
         {rateHistoryError && <p className="text-sm text-destructive">{rateHistoryError}</p>}
         {rateHistoryLoading && <p className="text-xs text-muted-foreground">{uiText("Loading…")}</p>}
         {!rateHistoryLoading && rateHistoryMaterialId && !rateHistory.length && !rateHistoryError && <p className="text-xs text-muted-foreground">{uiText("No rate has ever been locked for this vendor/material yet.", "Is vendor/material ke liye abhi tak koi rate lock nahi hua.")}</p>}
@@ -218,23 +227,36 @@ export default function PageContent() {
   </div></AppShell>;
 }
 
-function VendorFields({ form, setForm, uiText }: { form: typeof BLANK_EDIT; setForm: React.Dispatch<React.SetStateAction<typeof BLANK_EDIT>>; uiText: (en: string, hi?: string) => string }) {
+// Dec 2026 (Owner-requested UI-simplification audit): the Add Vendor form's
+// optional fields (email, TIN, VRN, address, payment terms, bank details)
+// used to all render open by default even though server-side validation
+// only ever required name+phone — collapse them behind a "More details
+// (optional)" expander by default on Add; Edit Vendor keeps everything
+// visible since it's reviewing/fixing an existing full record.
+function VendorFields({ form, setForm, uiText, collapseOptional }: { form: typeof BLANK_EDIT; setForm: React.Dispatch<React.SetStateAction<typeof BLANK_EDIT>>; uiText: (en: string, hi?: string) => string; collapseOptional?: boolean }) {
   const set = (patch: Partial<typeof BLANK_EDIT>) => setForm((prev) => ({ ...prev, ...patch }));
-  return <div className="grid grid-cols-2 gap-2">
-    <label className="block space-y-1 text-xs font-medium"><span>{uiText("Vendor name")}</span><Input required value={form.name} onChange={(e) => set({ name: e.target.value })} /></label>
-    <label className="block space-y-1 text-xs font-medium"><span>{uiText("Phone (e.g. +255XXXXXXXXX)")}</span><Input required value={form.phoneE164} onChange={(e) => set({ phoneE164: e.target.value })} /></label>
+  const optionalFields = <div className="grid grid-cols-2 gap-2">
     <label className="block space-y-1 text-xs font-medium"><span>{uiText("Email")}</span><Input value={form.email} onChange={(e) => set({ email: e.target.value })} /></label>
     <label className="block space-y-1 text-xs font-medium"><span>{uiText("TIN")}</span><Input value={form.tin} onChange={(e) => set({ tin: e.target.value })} /></label>
     <label className="block space-y-1 text-xs font-medium"><span>{uiText("Contact person")}</span><Input value={form.contactPerson} onChange={(e) => set({ contactPerson: e.target.value })} /></label>
     <label className="block space-y-1 text-xs font-medium"><span>{uiText("VRN")}</span><Input value={form.vrn} onChange={(e) => set({ vrn: e.target.value })} /></label>
     <label className="col-span-2 block space-y-1 text-xs font-medium"><span>{uiText("Address")}</span><Input value={form.address} onChange={(e) => set({ address: e.target.value })} /></label>
-    <label className="block space-y-1 text-xs font-medium"><span>{uiText("Currency")}</span>
-      <Select value={form.currency} onChange={(e) => set({ currency: e.target.value as "TZS" | "USD" | "EUR" })}>
-        <option value="TZS">TZS</option><option value="USD">USD</option><option value="EUR">EUR</option>
-      </Select>
-    </label>
     <label className="block space-y-1 text-xs font-medium"><span>{uiText("Payment terms")}</span><Input value={form.paymentTerms} onChange={(e) => set({ paymentTerms: e.target.value })} /></label>
     <label className="col-span-2 block space-y-1 text-xs font-medium"><span>{uiText("Bank details")}</span><Input value={form.bankDetails} onChange={(e) => set({ bankDetails: e.target.value })} /></label>
+  </div>;
+  return <div className="space-y-3">
+    <div className="grid grid-cols-2 gap-2">
+      <label className="block space-y-1 text-xs font-medium"><span>{uiText("Vendor name")}</span><Input required value={form.name} onChange={(e) => set({ name: e.target.value })} /></label>
+      <label className="block space-y-1 text-xs font-medium"><span>{uiText("Phone (e.g. +255XXXXXXXXX)")}</span><Input required value={form.phoneE164} onChange={(e) => set({ phoneE164: e.target.value })} /></label>
+      <label className="block space-y-1 text-xs font-medium"><span>{uiText("Currency")}</span>
+        <Select value={form.currency} onChange={(e) => set({ currency: e.target.value as "TZS" | "USD" | "EUR" })}>
+          <option value="TZS">TZS</option><option value="USD">USD</option><option value="EUR">EUR</option>
+        </Select>
+      </label>
+    </div>
+    {collapseOptional
+      ? <details className="rounded-md border p-2"><summary className="cursor-pointer text-xs font-medium">{uiText("More details (optional)", "Aur details (optional)")}</summary><div className="mt-2">{optionalFields}</div></details>
+      : optionalFields}
   </div>;
 }
 

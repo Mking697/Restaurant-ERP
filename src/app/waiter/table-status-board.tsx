@@ -2,6 +2,7 @@
 import * as React from "react";
 import { requestJson, RequestJsonError } from "@/lib/current-user";
 import { PosTicketPreview } from "@/components/pos-ticket-preview";
+import { elapsedMinutes, ticketUrgency, urgencyBadgeClass, urgencyCardClass } from "@/lib/ticket-urgency";
 
 // Dec 2026 (Owner-requested Waiter workflow): "Waiter ke dashboard mein kaha
 // par table assign kare, order le, aur serve kare, last mein Send for
@@ -15,7 +16,7 @@ import { PosTicketPreview } from "@/components/pos-ticket-preview";
 // those stay Cashier-only (assertModule(actor,"POS_CASHIER") in
 // actPosOrder), so even if a Waiter somehow triggered them, the API itself
 // rejects it; this component just never renders those controls at all.
-type Ticket = { id: string; branchId: string; status: string; revision: number; ticketNumber: string; allowedActions: string[] };
+type Ticket = { id: string; branchId: string; status: string; revision: number; ticketNumber: string; allowedActions: string[]; createdAt?: string };
 type Order = { id: string; branchId: string; orderNumber: string; tableNo: string; channel: string; status: string; serviceStatus: string; readyForBilling?: boolean; tickets: Ticket[] };
 type LifecycleData = { orders: Order[] };
 
@@ -36,6 +37,10 @@ export function WaiterTableStatusBoard({ branchId, allowed, refreshToken }: { br
   const mounted = React.useRef(true);
   const inFlight = React.useRef(false);
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  // Dec 2026 (shared ticket-urgency convention): re-render every 30s purely
+  // to age the urgency badges -- never triggers a network reload on its own.
+  const [nowMs, tickClock] = React.useState(() => Date.now());
+  React.useEffect(() => { const id = setInterval(() => tickClock(Date.now()), 30000); return () => clearInterval(id); }, []);
 
   const reload = React.useCallback(async () => {
     setLoading(true); setError("");
@@ -93,7 +98,7 @@ export function WaiterTableStatusBoard({ branchId, allowed, refreshToken }: { br
     {message && <p role="status">{message}</p>}
     {!loading && data && !data.orders.length && <p className="text-sm text-muted-foreground">No open tables right now.</p>}
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {data?.orders.map(order => <article key={order.id} className="space-y-3 rounded-xl border bg-card p-4 shadow-sm shadow-black/5 transition-shadow hover:shadow-md hover:shadow-black/10">
+      {data?.orders.map(order => { const ticketAges = order.tickets.filter(t => t.createdAt).map(t => elapsedMinutes(t.createdAt!, nowMs)); const orderUrgency = ticketUrgency(ticketAges.length ? Math.max(...ticketAges) : 0); return <article key={order.id} className={`space-y-3 rounded-xl border bg-card p-4 shadow-sm shadow-black/5 transition-shadow hover:shadow-md hover:shadow-black/10 ${urgencyCardClass(orderUrgency)}`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-lg font-bold">{order.channel === "DINE_IN" ? `Table ${order.tableNo || "—"}` : channelLabel(order.channel)}</p>
@@ -102,16 +107,17 @@ export function WaiterTableStatusBoard({ branchId, allowed, refreshToken }: { br
           {order.readyForBilling && <span className="rounded-full bg-primary/15 px-3 py-1 text-xs font-semibold text-primary animate-pulse">Billing requested</span>}
         </div>
         <div className="space-y-1">
-          {order.tickets.map(ticket => <div key={ticket.id} className="flex flex-wrap items-center gap-2 text-sm">
+          {order.tickets.map(ticket => { const minutes = ticket.createdAt ? elapsedMinutes(ticket.createdAt, nowMs) : 0; const urgency = ticket.createdAt ? ticketUrgency(minutes) : "normal"; return <div key={ticket.id} className="flex flex-wrap items-center gap-2 text-sm">
             <span title={ticket.status} className={`rounded-full px-2 py-0.5 text-xs font-semibold ${TICKET_STATUS_CLASS[ticket.status] ?? "bg-muted text-muted-foreground"}`}>{TICKET_STATUS_LABEL[ticket.status] ?? ticket.status}</span>
+            {ticket.createdAt && <span title={`${minutes} minutes since this ticket was sent`} className={`rounded-full px-2 py-0.5 text-xs font-semibold ${urgencyBadgeClass(urgency)}`}>{minutes} min ago</span>}
             <span className="text-muted-foreground">{ticket.ticketNumber}</span>
             <button type="button" className={ghostButtonClass} onClick={() => setPreviewId(ticket.id)}>View</button>
             {ticket.allowedActions.includes("SERVE") && <button type="button" disabled={busyId === ticket.id} className={actionButtonClass} onClick={() => void serveTicket(ticket)}>{busyId === ticket.id ? "Marking…" : "Mark served"}</button>}
-          </div>)}
+          </div>; })}
           {!order.tickets.length && <p className="text-sm text-muted-foreground">No kitchen tickets yet.</p>}
         </div>
         <button type="button" disabled={busyId === order.id || !!order.readyForBilling} className={actionButtonClass} onClick={() => void requestBilling(order)}>{order.readyForBilling ? "Billing requested" : busyId === order.id ? "Sending…" : "Send for Billing"}</button>
-      </article>)}
+      </article>; })}
     </div>
     <PosTicketPreview ticketId={previewId} onClose={() => setPreviewId(null)} />
   </section>;

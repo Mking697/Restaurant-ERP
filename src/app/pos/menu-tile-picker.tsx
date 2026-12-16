@@ -58,11 +58,11 @@ export function MenuTilePicker({ items, lines, setLines, disabled, view, onViewC
             <p className="text-xs text-muted-foreground">{formatInr(Number(item.price))}</p>
             {unavailable ? <><p className="text-xs text-destructive">{uiText("Unavailable")}</p><Button type="button" size="sm" disabled aria-label={`${uiText("Unavailable")} ${item.name}`}>{uiText("Unavailable")}</Button>{qty > 0 && <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => setQty(item.id, 0)}>{uiText("Remove unavailable item")}</Button>}</> : qty > 0 ? (
               <div className="flex items-center justify-between gap-1">
-                <Button type="button" variant="outline" size="sm" disabled={disabled} aria-label={`${uiText("Decrease")} ${item.name}`} onClick={() => setQty(item.id, qty - 1)}>−</Button>
+                <Button type="button" variant="outline" size="sm" className="h-11 w-11 shrink-0 p-0 text-lg" disabled={disabled} aria-label={`${uiText("Decrease")} ${item.name}`} onClick={() => setQty(item.id, qty - 1)}>−</Button>
                 <span className="text-sm font-semibold">{qty}</span>
-                <Button type="button" variant="outline" size="sm" disabled={disabled} aria-label={`${uiText("Increase")} ${item.name}`} onClick={() => setQty(item.id, qty + 1)}>+</Button>
+                <Button type="button" variant="outline" size="sm" className="h-11 w-11 shrink-0 p-0 text-lg" disabled={disabled} aria-label={`${uiText("Increase")} ${item.name}`} onClick={() => setQty(item.id, qty + 1)}>+</Button>
               </div>
-            ) : <Button type="button" size="sm" disabled={disabled} onClick={() => setQty(item.id, 1)}>{uiText("Add")}</Button>}
+            ) : <Button type="button" size="sm" className="h-11" disabled={disabled} onClick={() => setQty(item.id, 1)}>{uiText("Add")}</Button>}
           </div>;
         })}
       </div>

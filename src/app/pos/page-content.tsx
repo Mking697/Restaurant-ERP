@@ -15,7 +15,7 @@ import { hasCurrentModule, requestJson, RequestJsonError, useCurrentUser } from 
 import { useBranches, useSelectedBranchId } from "@/lib/current-branch";
 import { formatInr } from "@/lib/utils";
 import { useShiftStatus, ShiftHandoverGate } from "@/lib/shift-gate";
-import { Plus, MessageCircle, ShoppingCart, FileText, CreditCard, TrendingUp, Receipt, Wallet, Eye, Lock, ClipboardList } from "lucide-react";
+import { Plus, MessageCircle, ShoppingCart, FileText, CreditCard, TrendingUp, Receipt, Wallet, Eye, Lock, ClipboardList, MoreVertical } from "lucide-react";
 import { StatCard } from "@/components/dashboard/enhanced-cards";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PosLifecyclePanel, type LifecyclePending } from "./lifecycle-panel";
@@ -31,6 +31,25 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import type { Document } from "@/lib/pos-documents";
 import { PosDocumentPreview } from "@/components/pos-document-preview";
+
+// Dec 2026 (Owner-requested UI/UX simplification audit): the two known
+// hard-block error strings shown verbatim to staff (surfaced via
+// setError(err.message) from pos-orders.ts / stock-batches.ts) are now
+// rewritten into plain language by default; the original raw message stays
+// available behind a collapsed "Technical details" toggle rather than being
+// deleted (staff/tests occasionally need the exact text).
+const HARD_BLOCK_FRIENDLY: { pattern: RegExp; en: string; hi: string }[] = [
+  { pattern: /insufficient .*verified batch stock/i, en: "This item is out of verified stock right now — tell the Owner.", hi: "Yeh item/material abhi verified stock me nahi hai. Owner ko batao." },
+  { pattern: /collection evidence missing or inconsistent/i, en: "Today's cash records don't match — tell the Owner before closing this shift.", hi: "Aaj ke cash records match nahi ho rahe — shift band karne se pehle Owner ko batao." },
+];
+function ErrorText({ error, uiText }: { error: string; uiText: (en: string, hi?: string) => string }) {
+  const hit = HARD_BLOCK_FRIENDLY.find((entry) => entry.pattern.test(error));
+  if (!hit) return <>{uiText(error)}</>;
+  return <>
+    {uiText(hit.en, hit.hi)}
+    <details className="mt-1 text-xs text-muted-foreground"><summary className="cursor-pointer">{uiText("Technical details", "Technical details")}</summary>{error}</details>
+  </>;
+}
 
 interface OrdersResponse { orders: OrderRow[]; visibilityScope: "actual" | "access-filtered"; salesSummary: { visibleTotal: string; actualTotal?: string; privateTotal?: string }; }
 interface OrderRow { ownerOnly?: boolean; operatingConcept: "FAST_FOOD" | "CONVENTIONAL"; id: string; branchId: string; orderNumber: string; channel: string; tableNo: string; counterNo: string; totalAmount: string; tenderType: string; tenderCurrencyCode: string; tenderCurrencyAmount: string; status: string; createdAt: string; }
@@ -199,6 +218,11 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
   const isOwner = actor.role === "SUPER_ADMIN";
 
   const [offerOpen, setOfferOpen] = React.useState(false);
+  // Dec 2026 (Owner-requested UI/UX simplification audit): "Offer Alert"
+  // (WhatsApp marketing) moved out of the main toolbar into a small
+  // overflow/kebab menu so "New Order" is the single dominant action for
+  // cashiers. Currency Rates stays where it is (already owner-gated).
+  const [moreOpen, setMoreOpen] = React.useState(false);
   const [offerText, setOfferText] = React.useState("");
   const [offerValidUntil, setOfferValidUntil] = React.useState("");
   const [offerTargetCount, setOfferTargetCount] = React.useState<number | null>(null);
@@ -315,6 +339,18 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
     : shiftStatus.pendingHandover ? uiText("Accept the pending shift handover first.", "Pehle pending shift handover accept karo.")
     : mutationLocked ? uiText("Another action is in progress — wait a moment.", "Dusra action chal raha hai — thoda ruko.")
     : "";
+  // Dec 2026 (Owner-requested UI/UX simplification audit): same
+  // orderBlockReason pattern, but for the Settle dialog's submit button —
+  // names WHY "Settle order" is disabled directly above the button instead
+  // of only surfacing it after a failed scroll-and-find.
+  const settleBlockReason = openOrderMode !== "SETTLE" || !openOrderTarget ? ""
+    : busy || !!openOrderAttempt.current ? ""
+    : !canOrder ? orderBlockReason
+    : openOrderTarget.branchId !== orderBranchId ? uiText("Select this order's own branch first.", "Pehle is order ka apna branch select karo.")
+    : discountMode !== "NONE" && !discountValue ? uiText("Discount amount chahiye.", "Discount amount chahiye.")
+    : discountMode !== "NONE" && !discountReason.trim() ? uiText("Discount reason chahiye.", "Discount reason chahiye.")
+    : splitOn && !splitValid ? uiText("Split amounts match nahi karte.", "Split amounts match nahi karte.")
+    : "";
   React.useEffect(() => { if (!orderAttempt.current && (!allowed || !orderBranchId || ordersError || menuError || shiftStatus.loading || shiftStatus.error || shiftStatus.pendingHandover)) setOpen(false); }, [allowed, orderBranchId, ordersError, menuError, shiftStatus.loading, shiftStatus.error, shiftStatus.pendingHandover]);
   const orderInFlight = React.useRef(false);
   function beginOpenOrder(target: OrderRow, mode: "ADD" | "SETTLE") {
@@ -430,7 +466,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
         {isOwner && <Dialog open={ratesOpen} onOpenChange={(v) => { setRatesOpen(v); if (v) setError(""); }}>
           <DialogTrigger asChild><Button size="sm" variant="outline">{uiText("Currency Rates")}</Button></DialogTrigger>
           <DialogContent><DialogHeader><DialogTitle>{uiText("Exchange Rates")}</DialogTitle><DialogDescription>{uiText("1 unit of the foreign currency = this many TSh. Each order locks in the rate at sale time — changing it here never alters past orders.", "1 unit foreign currency = itne TSh. Har order apne time ka rate lock kar leta hai — yahan change karne se purane orders nahi badalte.")}</DialogDescription></DialogHeader>
-            {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+            {error && <p role="alert" className="text-destructive"><ErrorText error={error} uiText={uiText} /></p>}
               {error && isEscalatableError(error) && <EscalateToOwnerButton screen="POS" errorMessage={error} />}
             <Table><TableHeader><TableRow><TableHead>{uiText("Currency")}</TableHead><TableHead>{uiText("Rate (TSh)")}</TableHead><TableHead>{uiText("Updated")}</TableHead></TableRow></TableHeader><TableBody>
               {currencyRates.map((r) => <TableRow key={r.id}><TableCell>{r.currencyCode}</TableCell><TableCell>TSh {r.rateToInr}</TableCell><TableCell className="text-xs text-muted-foreground">{new Date(r.updatedAt).toLocaleDateString("en-GB")}</TableCell></TableRow>)}
@@ -444,10 +480,15 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
             <DialogFooter><Button type="button" variant="outline" onClick={() => setRatesOpen(false)}>{uiText("Close")}</Button></DialogFooter>
           </DialogContent>
         </Dialog>}
-        {allowed && <Dialog open={offerOpen} onOpenChange={(v) => { setOfferOpen(v); if (v) { setError(""); setOfferResult(null); setOfferText(""); setOfferValidUntil(""); void loadOfferTarget(); } }}>
-          <DialogTrigger asChild><Button size="sm" variant="outline"><MessageCircle className="size-4" /> {uiText("Offer Alert")}</Button></DialogTrigger>
+        {allowed && <Dialog open={offerOpen} onOpenChange={(v) => { setOfferOpen(v); setMoreOpen(false); if (v) { setError(""); setOfferResult(null); setOfferText(""); setOfferValidUntil(""); void loadOfferTarget(); } }}>
+          <div className="relative">
+            <Button type="button" size="sm" variant="ghost" aria-label={uiText("More actions", "Aur actions")} onClick={() => setMoreOpen(v => !v)}><MoreVertical className="size-4" /></Button>
+            {moreOpen && <div className="absolute right-0 top-full z-20 mt-1 w-44 space-y-1 rounded-md border bg-card p-1.5 shadow-lg shadow-black/10">
+              <DialogTrigger asChild><Button type="button" size="sm" variant="ghost" className="w-full justify-start gap-1.5"><MessageCircle className="size-4" /> {uiText("Offer Alert")}</Button></DialogTrigger>
+            </div>}
+          </div>
           <DialogContent><DialogHeader><DialogTitle>{uiText("WhatsApp Offer Alert")}</DialogTitle><DialogDescription>{uiText("Sends to every distinct customer WhatsApp number captured on a past order in this scope — not a fabricated list.", "Is scope mein jin past orders mein customer WhatsApp number capture hua hai, sabko bhejta hai — koi fake list nahi.")}</DialogDescription></DialogHeader>
-            {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+            {error && <p role="alert" className="text-destructive"><ErrorText error={error} uiText={uiText} /></p>}
               {error && isEscalatableError(error) && <EscalateToOwnerButton screen="POS" errorMessage={error} />}
             <p className="text-sm">{uiText("Target customers:")} <strong>{offerTargetCount ?? "…"}</strong></p>
             <label className="block space-y-1 text-xs font-medium"><span>{uiText("Offer text")}</span><textarea className={inputClass} rows={3} value={offerText} onChange={(e) => setOfferText(e.target.value)} placeholder={uiText("20% off on all starters today!")} /></label>
@@ -470,7 +511,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
                   are the exact same ones already shown in the item picker; the
                   real, final, server-verified document only appears after
                   "Payment Received" actually submits. */}
-              {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+              {error && <p role="alert" className="text-destructive"><ErrorText error={error} uiText={uiText} /></p>}
               {error && isEscalatableError(error) && <EscalateToOwnerButton screen="POS" errorMessage={error} />}
               <div className="rounded-lg border bg-muted/30 p-4 space-y-2">
                 <p className="text-xs font-medium text-muted-foreground">{uiText("Bill preview — not yet charged", "Bill preview — abhi charge nahi hua")}</p>
@@ -479,7 +520,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
                 <p className="text-xs text-muted-foreground">{uiText("Exact tax breakdown and receipt number are assigned when payment is confirmed.", "Payment confirm hote hi exact tax breakdown aur receipt number milega.")}</p>
               </div>
             </> : <fieldset disabled={mutationLocked} className="space-y-3">
-              {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+              {error && <p role="alert" className="text-destructive"><ErrorText error={error} uiText={uiText} /></p>}
               {error && isEscalatableError(error) && <EscalateToOwnerButton screen="POS" errorMessage={error} />}
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1 text-xs font-medium"><span>{uiText("Channel")}</span><Select value={channel} onChange={(e) => setChannel(e.target.value)}><option value="DINE_IN">{uiText("Dine-in")}</option><option value="TAKEAWAY">{uiText("Takeaway")}</option><option value="PIKI">{uiText("Piki")}</option><option value="BOLT_FOOD">{uiText("Bolt Food")}</option><option value="SELCOM_DUKA">{uiText("Selcom Duka")}</option><option value="KUKURICO">{uiText("Kukurico")}</option></Select></label>
@@ -496,6 +537,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
               </div>
               <div className="space-y-2">
                 <MenuTilePicker items={menuOptions} lines={lines} setLines={setLines} disabled={!menuOptions.length} view={newOrderItemsView} onViewChange={setNewOrderItemsView} />
+                {lines.length > 0 && <Button type="button" variant="outline" size="sm" onClick={() => setLines([])}>{uiText("Clear items", "Items clear karo")}</Button>}
                 {newOrderItemsView === "list" && <>
                   {lines.map((line, i) => <div key={i} className="flex gap-2">
                     <Select value={line.menuItemId} onChange={(e) => updateLine(i, { menuItemId: e.target.value })}>{menuOptions.map((m) => <option key={m.id} value={m.id} disabled={!m.isActive || !m.isSellable}>{m.name} ({formatInr(Number(m.price))}){!m.isActive || !m.isSellable ? " — Unavailable" : ""}</option>)}</Select>
@@ -531,7 +573,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
       {!allowed ? <p role="alert">{uiText("POS / Cashier permission is required.")}</p> : <ShiftHandoverGate branchId={orderBranchId} pendingHandover={shiftStatus.pendingHandover} loading={shiftStatus.loading} error={shiftStatus.error} onRetry={shiftStatus.reload} onAccepted={shiftStatus.reload}><>
         {pendingScopeMessage && <p role="alert">{uiText(pendingScopeMessage)}</p>}
         {menuError && <p role="alert" className="mb-4 text-destructive">{uiText(menuError)} {uiText("Reload the page to reload the branch menu.")}</p>}
-        {error && !open && <p role="alert" className="mb-4 text-destructive">{uiText(error)}</p>}
+        {error && !open && <p role="alert" className="mb-4 text-destructive"><ErrorText error={error} uiText={uiText} /></p>}
         {error && !open && isEscalatableError(error) && <EscalateToOwnerButton screen="POS" errorMessage={error} />}
             {result && <div role="status" className="mt-3 space-y-3 rounded-xl border border-chart-2/30 bg-chart-2/5 p-4 text-sm shadow-sm shadow-black/5">
               <p className="flex items-center gap-2 font-semibold text-foreground"><Receipt className="size-4 shrink-0 text-chart-2" aria-hidden /> {uiText("Order")} {result.order.orderNumber} {result.order.status === "OPEN" ? uiText("opened and sent to production.") : uiText("confirmed.")}</p>
@@ -563,7 +605,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
             <p className="text-sm font-medium">{openOrderTarget?.orderNumber}</p>
             {pendingScopeMessage && <p role="alert">{uiText(pendingScopeMessage)}</p>}
             {openOrderTarget && openOrderTarget.branchId !== orderBranchId && <p role="alert">{uiText(`Select ${branches.find(branch => branch.id === openOrderTarget.branchId)?.name ?? openOrderTarget.branchId} as the explicit branch before updating this order. Its menu, shift and payment context must match.`)}</p>}
-            {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+            {error && <p role="alert" className="text-destructive"><ErrorText error={error} uiText={uiText} /></p>}
               {error && isEscalatableError(error) && <EscalateToOwnerButton screen="POS" errorMessage={error} />}
             <fieldset disabled={mutationLocked || !canOrder || openOrderTarget?.branchId !== orderBranchId}>
             {openOrderMode === "ADD" ? <div className="space-y-2">
@@ -620,6 +662,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
               </div>
             </div>}
             </fieldset>
+            {openOrderMode === "SETTLE" && settleBlockReason && <p className="text-[11px] text-muted-foreground">{settleBlockReason}</p>}
             <DialogFooter><Button variant="outline" disabled={busy || !!openOrderAttempt.current} onClick={() => { if (!orderInFlight.current && !openOrderAttempt.current) setOpenOrderTarget(null); }}>{uiText("Cancel")}</Button><Button disabled={busy || !canOrder || openOrderTarget?.branchId !== orderBranchId || (openOrderMode === "ADD" && !openOrderLines.length) || (openOrderMode === "SETTLE" && discountMode !== "NONE" && (!discountValue || !discountReason.trim())) || (openOrderMode === "SETTLE" && splitOn && !splitValid)} onClick={mutateOpenOrder}>{busy ? uiText("Saving…") : uiText(openOrderAttempt.current ? "Connection lost — tap to confirm (safe, no double charge)" : openOrderMode === "ADD" ? "Add items" : "Settle order", openOrderAttempt.current ? "Connection issue — tap karo confirm karne ke liye (safe hai)" : openOrderMode === "ADD" ? "Add items" : "Settle order")}</Button></DialogFooter>
           </DialogContent>
         </Dialog>

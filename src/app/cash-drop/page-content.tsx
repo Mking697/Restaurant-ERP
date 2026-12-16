@@ -29,6 +29,24 @@ function emptyCounts(): Record<number, number> {
   return base;
 }
 
+// Dec 2026 (Owner-requested UI/UX simplification audit): the "Collection
+// evidence missing or inconsistent...shift close blocked" hard-block error
+// shown verbatim to staff is now rewritten into plain language by default;
+// the raw message stays available behind a collapsed "Technical details"
+// toggle instead of being deleted.
+const HARD_BLOCK_FRIENDLY: { pattern: RegExp; en: string; hi: string }[] = [
+  { pattern: /insufficient .*verified batch stock/i, en: "This item/material is out of verified stock right now — tell the Owner.", hi: "Yeh item/material abhi verified stock me nahi hai. Owner ko batao." },
+  { pattern: /collection evidence missing or inconsistent/i, en: "Today's cash records don't match — tell the Owner before closing this shift.", hi: "Aaj ke cash records match nahi ho rahe — shift band karne se pehle Owner ko batao." },
+];
+function ErrorText({ error, uiText }: { error: string; uiText: (en: string, hi?: string) => string }) {
+  const hit = HARD_BLOCK_FRIENDLY.find((entry) => entry.pattern.test(error));
+  if (!hit) return <>{uiText(error)}</>;
+  return <>
+    {uiText(hit.en, hit.hi)}
+    <details className="mt-1 text-xs text-muted-foreground"><summary className="cursor-pointer">{uiText("Technical details", "Technical details")}</summary>{error}</details>
+  </>;
+}
+
 interface EndShiftResult { handover: { id: string; cashAmount: string; cardAmount: string; upiAmount: string; otherAmount: string }; toRun: { label: string }; cashExpected: string; shortageExcessInr: string }
 interface DispatchResult { dispatch: { id: string; countedCashInr: string; retainedFloatInr: string; dispatchedAmountInr: string }; cashExpected: string; shortageExcessInr: string }
 
@@ -212,7 +230,7 @@ function ScopedCashDrop() {
             <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               <div className="flex-1">
-                <p>{uiText(error)}</p>
+                <p><ErrorText error={error} uiText={uiText} /></p>
                 {isEscalatableError(error) && <EscalateToOwnerButton screen="CASH_DROP" errorMessage={error} />}
               </div>
             </div>
@@ -241,6 +259,9 @@ function ScopedCashDrop() {
                   <CardDescription>{uiText("Note ki ginti bharo. Expected amount submit ke baad hi dikhega.")}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
+                  <div className="flex justify-end">
+                    <Button type="button" variant="outline" size="sm" disabled={!canWrite} onClick={() => setCounts(emptyCounts())}>{uiText("Clear all counts", "Sab counts clear karo")}</Button>
+                  </div>
                   {DENOMS.map((d) => (
                     <div key={d} className="flex items-center justify-between gap-3 rounded-md px-1 py-0.5 transition-colors hover:bg-muted/40">
                       <label htmlFor={`note-${d}`} className="flex items-center gap-2 text-sm font-medium">

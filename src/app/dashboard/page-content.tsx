@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BranchRevenueBarChart } from "@/components/charts/charts";
 import { StatCard, RevenueOverviewCard, SalesByCategoryCard, DataCard } from "@/components/dashboard/enhanced-cards";
-import { PendingWorkWidget, TodayAttentionCard } from "@/components/pending-work-widget";
+import { NeedsAttentionNow } from "@/components/pending-work-widget";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useSelectedBranchId } from "@/lib/current-branch";
 import { hasCurrentModule, requestJson, RequestJsonError, useCurrentUser } from "@/lib/current-user";
@@ -146,48 +146,13 @@ export function DashboardContent() {
 
       {loadError && <p className="mb-4 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-2 text-sm text-destructive">{loadError}</p>}
 
-      <PendingWorkWidget />
-      <TodayAttentionCard />
-
-      <a
-        href="/guide"
-        className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm transition-colors hover:bg-primary/10"
-      >
-        <span className="flex items-center gap-2 font-medium">
-          <BookOpenCheck className="size-4 text-primary" />
-          {uiText(" Naya ho yahan? Guide Book kholo — har module kya karta hai, kaise use hota hai, example ke saath samjho. ")}</span>
-        <ArrowRight className="size-4 shrink-0 text-primary" />
-      </a>
-
-      {/* Dec 2026 (Owner-requested): a Branch Manager had no shortcut from
-          the Dashboard to receive an incoming stock dispatch — they had to
-          manually open Warehouse & Transfers, click "Branch Stores", then
-          scroll to "Incoming Deliveries". Deep-links straight there via
-          /warehouse?view=branch-stores (see page-content.tsx's useSearchParams
-          handling). Gated on WAREHOUSE_TRANSFER module access, and only
-          shown when there is at least one real DISPATCHED transfer waiting
-          — the count badge comes from the same /api/stock-transfers data
-          the Warehouse page itself uses, nothing invented here. */}
-      {canReceiveGoods && incomingDeliveryCount > 0 && (
-        <a
-          href="/warehouse?view=branch-stores"
-          className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-chart-2/30 bg-chart-2/5 px-4 py-3 text-sm transition-colors hover:bg-chart-2/10"
-        >
-          <span className="flex items-center gap-3">
-            <PackageCheck className="size-4 shrink-0 text-chart-2" />
-            <span className="flex flex-col">
-              <span className="flex items-center gap-2 font-medium">
-                {uiText("Goods Receive")}
-                <Badge variant="warning">{incomingDeliveryCount}</Badge>
-              </span>
-              <span className="text-xs text-muted-foreground">{uiText("Aane wali delivery confirm karein", "Aane wali delivery confirm karein")}</span>
-            </span>
-          </span>
-          <ArrowRight className="size-4 shrink-0 text-chart-2" />
-        </a>
-      )}
-
-      {actor.role === "SUPER_ADMIN" && <OnboardingChecklistCard uiText={uiText} />}
+      {/* Dec 2026 (UI/UX simplification audit): merged "Needs your
+          attention now" block — a branch gone quiet, a staff escalation, low
+          stock, and routine pending approvals, severity-sorted, rendered
+          BEFORE the KPI stat cards so it competes with nothing else for
+          attention. Replaces the old separate PendingWorkWidget pill row +
+          TodayAttentionCard combo on this page only. */}
+      <NeedsAttentionNow />
 
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <StatCard
@@ -231,6 +196,49 @@ export function DashboardContent() {
           hint={isSingleBranch ? (activeBranch?.misScoreNote ?? activeBranch?.branchName) : (bestBranch ? `Score ${formatPercent(bestBranch.misScore ?? 0)}` : uiText("No MIS scores computed yet"))}
         />
       </div>
+
+      {/* Dec 2026 (UI/UX simplification audit): secondary/routine chrome —
+          moved AFTER the KPI cards so it no longer competes with real
+          alerts or the actual numbers for the top-of-page spotlight. */}
+      <a
+        href="/guide"
+        className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm transition-colors hover:bg-primary/10"
+      >
+        <span className="flex items-center gap-2 font-medium">
+          <BookOpenCheck className="size-4 text-primary" />
+          {uiText(" Naya ho yahan? Guide Book kholo — har module kya karta hai, kaise use hota hai, example ke saath samjho. ")}</span>
+        <ArrowRight className="size-4 shrink-0 text-primary" />
+      </a>
+
+      {/* Dec 2026 (Owner-requested): a Branch Manager had no shortcut from
+          the Dashboard to receive an incoming stock dispatch — they had to
+          manually open Warehouse & Transfers, click "Branch Stores", then
+          scroll to "Incoming Deliveries". Deep-links straight there via
+          /warehouse?view=branch-stores (see page-content.tsx's useSearchParams
+          handling). Gated on WAREHOUSE_TRANSFER module access, and only
+          shown when there is at least one real DISPATCHED transfer waiting
+          — the count badge comes from the same /api/stock-transfers data
+          the Warehouse page itself uses, nothing invented here. */}
+      {canReceiveGoods && incomingDeliveryCount > 0 && (
+        <a
+          href="/warehouse?view=branch-stores"
+          className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-chart-2/30 bg-chart-2/5 px-4 py-3 text-sm transition-colors hover:bg-chart-2/10"
+        >
+          <span className="flex items-center gap-3">
+            <PackageCheck className="size-4 shrink-0 text-chart-2" />
+            <span className="flex flex-col">
+              <span className="flex items-center gap-2 font-medium">
+                {uiText("Goods Receive")}
+                <Badge variant="warning">{incomingDeliveryCount}</Badge>
+              </span>
+              <span className="text-xs text-muted-foreground">{uiText("Aane wali delivery confirm karein", "Aane wali delivery confirm karein")}</span>
+            </span>
+          </span>
+          <ArrowRight className="size-4 shrink-0 text-chart-2" />
+        </a>
+      )}
+
+      {actor.role === "SUPER_ADMIN" && <OnboardingChecklistCard uiText={uiText} />}
 
       <div className="mb-6 grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2">
@@ -297,6 +305,11 @@ export function DashboardContent() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {!isSingleBranch && branches.length > 1 && (
+            <p className="mb-2 text-xs text-muted-foreground">
+              {uiText("Tap 2-3 branches below to compare them side-by-side — sort any column by clicking its header.", "Neeche 2-3 branches tap karke side-by-side compare karein — kisi bhi column ko sort karne ke liye uske header par click karein.")}
+            </p>
+          )}
           {!isSingleBranch && branches.length > 1 && (
             <div className="mb-3 flex flex-wrap items-center gap-1.5">
               <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{uiText("Filter branches:")}</span>
