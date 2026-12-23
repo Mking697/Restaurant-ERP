@@ -36,13 +36,31 @@ export function MenuTilePicker({ items, lines, setLines, disabled, view, onViewC
       return [...current, { menuItemId: id, qty: bounded }];
     });
   }
+  // Dec 2026 (keyboard-shortcut usability request): a cashier typing an item
+  // name to narrow the list to exactly one match can hit Enter to add it
+  // (qty+1) and clear the box for the next item, instead of reaching for the
+  // mouse every single line — meaningful during a rush with a queue. Escape
+  // clears the search box. Both are local to this isolated component; they
+  // never touch the order-submission/mutation-lock logic in page-content.tsx.
+  const soleMatch = search.trim() && filtered.length === 1 && !(!filtered[0].isActive || !filtered[0].isSellable) ? filtered[0] : undefined;
+  function onSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Enter" && soleMatch) {
+      event.preventDefault();
+      setQty(soleMatch.id, qtyFor(soleMatch.id) + 1);
+      setSearch("");
+    } else if (event.key === "Escape" && search) {
+      event.preventDefault();
+      setSearch("");
+    }
+  }
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-xs font-medium">{uiText("Items")}</p>
       <Button type="button" variant="outline" size="sm" onClick={() => onViewChange(view === "tiles" ? "list" : "tiles")}>{view === "tiles" ? uiText("Switch to list view") : uiText("Switch to tile view")}</Button>
     </div>
     <>
-      <Input placeholder={uiText("Search items…")} value={search} onChange={event => setSearch(event.target.value)} />
+      <Input placeholder={uiText("Search items… (type + Enter to add)")} value={search} onChange={event => setSearch(event.target.value)} onKeyDown={onSearchKeyDown} />
+      {soleMatch && <p className="text-xs text-muted-foreground">{uiText(`Press Enter to add "${soleMatch.name}"`, `"${soleMatch.name}" add karne ke liye Enter dabao`)}</p>}
       <div className="flex flex-wrap gap-2" role="group" aria-label={uiText("Categories")}>
         {categories.map(cat => <button key={cat} type="button" aria-pressed={category === cat} className={"rounded-full border px-3 py-1 text-xs " + (category === cat ? "bg-primary text-primary-foreground" : "")} onClick={() => setCategory(cat)}>{cat === "ALL" ? uiText("All") : cat}</button>)}
       </div>
