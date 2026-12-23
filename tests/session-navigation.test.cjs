@@ -90,6 +90,7 @@ test("desktop, mobile and header navigation use Next links and expose the prefer
     "@/lib/preferences": { usePreferences: () => ({ sidebarCollapsed: false, setPreferences() {} }) },
     "@/components/app-command-palette": { AppCommandPalette: () => null },
     "@/components/whats-new-banner": { WhatsNewBanner: () => null },
+    "@/components/role-quick-start-banner": { RoleQuickStartBanner: () => null },
     "@/components/guide-help-button": { GuideHelpButton: () => null },
   });
   assert.equal(canNavigate(store.verifiedCurrentUser(identity), "/admin/settings/restaurant", "USER_ADMIN"), true);
