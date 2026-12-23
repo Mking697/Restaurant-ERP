@@ -176,6 +176,26 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
   const [splitOn, setSplitOn] = React.useState(false);
   const [splitPortions, setSplitPortions] = React.useState<{ tenderType: string; amount: string }[]>([{ tenderType: "CASH", amount: "" }, { tenderType: "CASH", amount: "" }]);
   const [lines, setLines] = React.useState<{ menuItemId: string; qty: number }[]>([]);
+  // Dec 2026 (safety-net request): "Clear items" wipes the in-progress New
+  // Order lines instantly with no confirmation dialog (that would be one
+  // extra click on every genuine clear, for a draft that never touched the
+  // server). Instead, a brief "Undo clear" window replaces the Clear button
+  // for a few seconds so an accidental tap is recoverable without re-adding
+  // every item by hand. Purely local UI state -- never touches the server,
+  // never interferes with order submission/mutation-lock logic below.
+  const [undoLines, setUndoLines] = React.useState<typeof lines | null>(null);
+  const undoTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(() => () => { if (undoTimer.current) clearTimeout(undoTimer.current); }, []);
+  function clearLinesWithUndo() {
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    setUndoLines(lines); setLines([]);
+    undoTimer.current = setTimeout(() => setUndoLines(null), 6000);
+  }
+  function undoClearLines() {
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    if (undoLines) setLines(undoLines);
+    setUndoLines(null);
+  }
   const [newOrderItemsView, setNewOrderItemsView] = React.useState<"tiles" | "list">("tiles");
   const [busy, setBusy] = React.useState(false);
   const [result, setResult] = React.useState<OrderResult | null>(null);
@@ -372,7 +392,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
       refreshLifecycle(value => value + 1); refreshDocuments(value => value + 1); refreshPayments(value => value + 1);
       setResult(data); setOpen(false); setBillPreview(false);
       if (operatingConcept === "FAST_FOOD" && data.finalDocument?.id) setPreviewDocId(data.finalDocument.id);
-      setLines([]); setTableNo(""); setCustomerPhone(""); setCustomerName(""); setTenderCurrencyCode("INR");
+      setLines([]); setUndoLines(null); setTableNo(""); setCustomerPhone(""); setCustomerName(""); setTenderCurrencyCode("INR");
       if (!await reloadOrders(data)) setError("Order confirmed. Could not reload the order list; do not submit it again.");
       notify(`Order ${data.order.orderNumber} confirmed.`);
     } catch (err) {
@@ -497,7 +517,7 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
             <DialogFooter><Button type="button" variant="outline" onClick={() => setOfferOpen(false)}>{uiText("Close")}</Button><Button disabled={offerBusy || !offerText.trim() || !offerTargetCount} onClick={sendOffer}>{offerBusy ? uiText("Sending…") : uiText("Send Offer Alert")}</Button></DialogFooter>
           </DialogContent>
         </Dialog>}
-        {allowed && <Dialog open={open && (canOrder || !!orderAttempt.current)} onOpenChange={(v) => { if (!v && orderAttempt.current) return; if (v && (!canOrder || orderInFlight.current || orderAttempt.current || openOrderAttempt.current)) return; setOpen(v); if (v) { setResult(null); setError(""); setLines([]); setBillPreview(false); } }}>
+        {allowed && <Dialog open={open && (canOrder || !!orderAttempt.current)} onOpenChange={(v) => { if (!v && orderAttempt.current) return; if (v && (!canOrder || orderInFlight.current || orderAttempt.current || openOrderAttempt.current)) return; setOpen(v); if (v) { setResult(null); setError(""); setLines([]); setBillPreview(false); setUndoLines(null); } }}>
           <div className="flex flex-col items-start gap-1">
             <DialogTrigger asChild><Button size="sm" disabled={!canOrder || mutationLocked}><Plus /> {uiText("New Order")}</Button></DialogTrigger>
             {!canOrder && orderBlockReason && <p className="text-[11px] text-muted-foreground">{orderBlockReason}</p>}
@@ -537,7 +557,8 @@ function ScopedPos({ selectedScope, documentIntentReady = false, onPendingChange
               </div>
               <div className="space-y-2">
                 <MenuTilePicker items={menuOptions} lines={lines} setLines={setLines} disabled={!menuOptions.length} view={newOrderItemsView} onViewChange={setNewOrderItemsView} />
-                {lines.length > 0 && <Button type="button" variant="outline" size="sm" onClick={() => setLines([])}>{uiText("Clear items", "Items clear karo")}</Button>}
+                {lines.length > 0 && <Button type="button" variant="outline" size="sm" onClick={clearLinesWithUndo}>{uiText("Clear items", "Items clear karo")}</Button>}
+                {lines.length === 0 && undoLines && undoLines.length > 0 && <Button type="button" variant="outline" size="sm" onClick={undoClearLines}>{uiText("Undo clear", "Clear undo karo")}</Button>}
                 {newOrderItemsView === "list" && <>
                   {lines.map((line, i) => <div key={i} className="flex gap-2">
                     <Select value={line.menuItemId} onChange={(e) => updateLine(i, { menuItemId: e.target.value })}>{menuOptions.map((m) => <option key={m.id} value={m.id} disabled={!m.isActive || !m.isSellable}>{m.name} ({formatInr(Number(m.price))}){!m.isActive || !m.isSellable ? " — Unavailable" : ""}</option>)}</Select>

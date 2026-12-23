@@ -64,6 +64,23 @@ function ScopedCashDrop() {
   const shiftStatus = useShiftStatus(branchId, allowed);
 
   const [counts, setCounts] = React.useState<Record<number, number>>(emptyCounts());
+  // Dec 2026 (safety-net request): "Clear all counts" wipes a manually
+  // keyed-in blind count instantly -- re-typing every denomination by hand
+  // after an accidental tap is genuinely painful. Same local-only "Undo
+  // clear" window pattern as POS/Waiter; never touches the server.
+  const [undoCounts, setUndoCounts] = React.useState<Record<number, number> | null>(null);
+  const undoCountsTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(() => () => { if (undoCountsTimer.current) clearTimeout(undoCountsTimer.current); }, []);
+  function clearCountsWithUndo() {
+    if (undoCountsTimer.current) clearTimeout(undoCountsTimer.current);
+    setUndoCounts(counts); setCounts(emptyCounts());
+    undoCountsTimer.current = setTimeout(() => setUndoCounts(null), 6000);
+  }
+  function undoClearCounts() {
+    if (undoCountsTimer.current) clearTimeout(undoCountsTimer.current);
+    if (undoCounts) setCounts(undoCounts);
+    setUndoCounts(null);
+  }
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
   const [submitted, setSubmitted] = React.useState<EndShiftResult | null>(null);
@@ -84,7 +101,7 @@ function ScopedCashDrop() {
   React.useEffect(() => {
     if (shiftStatus.run && countRun.current !== shiftStatus.run.id) {
       countRun.current = shiftStatus.run.id;
-      setCounts(emptyCounts());
+      setCounts(emptyCounts()); setUndoCounts(null);
     }
   }, [shiftStatus.run]);
   const canWrite = allowed && !!branchId && !busy && !shiftStatus.loading && !shiftStatus.error && !shiftStatus.pendingHandover && writeGuard.ready && !writeGuard.blocked;
@@ -122,7 +139,7 @@ function ScopedCashDrop() {
       if (!data.handover?.id || !data.toRun?.label || typeof data.cashExpected !== "string" || typeof data.shortageExcessInr !== "string") throw new Error("Could not confirm shift closure. Verify saved records before continuing.");
       setSubmitted(data);
       writeGuard.finish();
-      setCounts(emptyCounts());
+      setCounts(emptyCounts()); setUndoCounts(null);
       setSummaryToken(v => v + 1);
       await shiftStatus.reload();
       notify("Shift ended and handed over.");
@@ -151,7 +168,7 @@ function ScopedCashDrop() {
       if (!data.dispatch?.id || typeof data.cashExpected !== "string" || typeof data.shortageExcessInr !== "string") throw new Error("Could not confirm Head Office dispatch. Verify saved records before continuing.");
       setDispatched(data);
       writeGuard.finish();
-      setCounts(emptyCounts()); setRetainedFloat("");
+      setCounts(emptyCounts()); setUndoCounts(null); setRetainedFloat("");
       setSummaryToken(v => v + 1);
       await shiftStatus.reload();
       notify("Shift ended and cash dispatched to Head Office.");
@@ -259,8 +276,9 @@ function ScopedCashDrop() {
                   <CardDescription>{uiText("Note ki ginti bharo. Expected amount submit ke baad hi dikhega.")}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  <div className="flex justify-end">
-                    <Button type="button" variant="outline" size="sm" disabled={!canWrite} onClick={() => setCounts(emptyCounts())}>{uiText("Clear all counts", "Sab counts clear karo")}</Button>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {Object.values(counts).some(v => v > 0) && <Button type="button" variant="outline" size="sm" disabled={!canWrite} onClick={clearCountsWithUndo}>{uiText("Clear all counts", "Sab counts clear karo")}</Button>}
+                    {!Object.values(counts).some(v => v > 0) && undoCounts && Object.values(undoCounts).some(v => v > 0) && <Button type="button" variant="outline" size="sm" disabled={!canWrite} onClick={undoClearCounts}>{uiText("Undo clear", "Clear undo karo")}</Button>}
                   </div>
                   {DENOMS.map((d) => (
                     <div key={d} className="flex items-center justify-between gap-3 rounded-md px-1 py-0.5 transition-colors hover:bg-muted/40">

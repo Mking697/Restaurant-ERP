@@ -57,6 +57,21 @@ function WaiterScreen() {
   const [customerName, setCustomerName] = React.useState("");
   const [customerPhone, setCustomerPhone] = React.useState("");
   const [lines, setLines] = React.useState<{ menuItemId: string; qty: number }[]>([]);
+  // Dec 2026 (safety-net request): same "Undo clear" pattern as POS New
+  // Order — purely local UI state, never touches the server.
+  const [undoLines, setUndoLines] = React.useState<typeof lines | null>(null);
+  const undoTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(() => () => { if (undoTimer.current) clearTimeout(undoTimer.current); }, []);
+  function clearLinesWithUndo() {
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    setUndoLines(lines); setLines([]);
+    undoTimer.current = setTimeout(() => setUndoLines(null), 6000);
+  }
+  function undoClearLines() {
+    if (undoTimer.current) clearTimeout(undoTimer.current);
+    if (undoLines) setLines(undoLines);
+    setUndoLines(null);
+  }
   const [view, setView] = React.useState<"tiles" | "list">("tiles");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
@@ -109,7 +124,7 @@ function WaiterScreen() {
       const data = await requestJson<SendResult>(url, { method: "POST", body: JSON.stringify(payload) });
       writeGuard.clear();
       setResult({ order: { orderNumber: data.order.orderNumber, tableNo: isAdd ? openOrders.find(o => o.id === targetOrderId)?.tableNo : tableNo.trim(), status: data.order.status }, tickets: data.tickets, kot: data.kot });
-      setLines([]); setTableNo(""); setTargetOrderId(""); setCustomerName(""); setCustomerPhone("");
+      setLines([]); setUndoLines(null); setTableNo(""); setTargetOrderId(""); setCustomerName(""); setCustomerPhone("");
       await reloadOpenOrders();
       setBoardRefresh(n => n + 1);
       notify(uiText("Sent to kitchen.", "Kitchen ko bhej diya."));
@@ -144,7 +159,7 @@ function WaiterScreen() {
         <p className="flex items-center gap-2 text-sm font-semibold text-foreground"><UtensilsCrossed className="h-4 w-4 text-primary" aria-hidden="true" />{uiText("New Order", "Naya Order")}</p>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block space-y-1.5 text-xs font-medium"><span className="flex items-center gap-1.5 text-muted-foreground"><ListOrdered className="h-3.5 w-3.5" aria-hidden="true" />{uiText("Open table (add items)", "Khula table (items add karo)")}</span>
-            <Select value={targetOrderId} disabled={busy || !!attempt.current} onChange={e => { setTargetOrderId(e.target.value); setLines([]); setResult(null); setError(""); }}>
+            <Select value={targetOrderId} disabled={busy || !!attempt.current} onChange={e => { setTargetOrderId(e.target.value); setLines([]); setUndoLines(null); setResult(null); setError(""); }}>
               <option value="">{uiText("— New table —", "— Naya table —")}</option>
               {openOrders.map(o => <option key={o.id} value={o.id}>{uiText("Table", "Table")} {o.tableNo || o.orderNumber}</option>)}
             </Select>
@@ -162,7 +177,8 @@ function WaiterScreen() {
           </label>
         </div>}
         <MenuTilePicker items={menuOptions} lines={lines} setLines={setLines} disabled={busy || !!attempt.current || !menuOptions.length} view={view} onViewChange={setView} />
-        {lines.length > 0 && <Button type="button" variant="outline" size="sm" disabled={busy || !!attempt.current} onClick={() => setLines([])}>{uiText("Clear order", "Order clear karo")}</Button>}
+        {lines.length > 0 && <Button type="button" variant="outline" size="sm" disabled={busy || !!attempt.current} onClick={clearLinesWithUndo}>{uiText("Clear order", "Order clear karo")}</Button>}
+        {lines.length === 0 && undoLines && undoLines.length > 0 && <Button type="button" variant="outline" size="sm" disabled={busy || !!attempt.current} onClick={undoClearLines}>{uiText("Undo clear", "Clear undo karo")}</Button>}
         {!menuOptions.length && !menuLoading && <EmptyState icon={ClipboardList} title={uiText("No sellable menu items in this branch.", "Is branch mein koi sellable menu item nahi hai.")} />}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-4">
           <p className="text-sm text-foreground">{uiText("Running total (tell the customer):", "Running total (customer ko batao):")} <strong className="font-mono text-lg text-foreground">{formatInr(runningTotal)}</strong></p>

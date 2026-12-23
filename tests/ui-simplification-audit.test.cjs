@@ -151,7 +151,7 @@ function waiterLoad() {
     '@/components/ui/empty-state': { EmptyState: 'EmptyState' },
     '@/lib/order-write-guard': loadTs('src/lib/order-write-guard.tsx'),
   };
-  vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 } }).outputText, { exports: mod, require: n => mocks[n] ?? new Proxy({}, { get: (_, k) => k === '__esModule' ? true : String(k) }), Error, Number, JSON, Date, Math, URLSearchParams, console, sessionStorage });
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 } }).outputText, { exports: mod, require: n => mocks[n] ?? new Proxy({}, { get: (_, k) => k === '__esModule' ? true : String(k) }), Error, Number, JSON, Date, Math, URLSearchParams, console, sessionStorage, setTimeout: () => 0, clearTimeout: () => {} });
   return { mod, set(a, s, t) { actor = a; selected = s; transport = t; } };
 }
 test('waiter: Clear order resets the in-progress cart', async () => {
@@ -192,7 +192,7 @@ function cashDropLoad() {
     '@/components/escalate-to-owner-button': { EscalateToOwnerButton: 'EscalateToOwnerButton', isEscalatableError: msg => /shift close blocked|requires owner reconciliation/i.test(msg || '') },
   };
   const source = fs.readFileSync(file, 'utf8') + '\nexport { ScopedCashDrop };';
-  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 } }).outputText, { exports: mod, require: n => mocks[n] ?? new Proxy({}, { get: (_, k) => k === '__esModule' ? true : String(k) }), Error, Number, JSON, Date, Math, console });
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020 } }).outputText, { exports: mod, require: n => mocks[n] ?? new Proxy({}, { get: (_, k) => k === '__esModule' ? true : String(k) }), Error, Number, JSON, Date, Math, console, setTimeout: () => 0, clearTimeout: () => {} });
   return { mod, set(a, s, t) { actor = a; selected = s; transport = t; } };
 }
 test('cash drop: Clear all counts resets every denomination input to zero', async () => {
