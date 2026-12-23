@@ -3,6 +3,7 @@ import { useUiCopy } from "@/lib/ui-copy";
 
 import * as React from "react";
 import { AppShell, canNavigate } from "@/components/app-shell";
+import { useSearchParams } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
 import { PendingWorkWidget } from "@/components/pending-work-widget";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -109,6 +110,17 @@ export default function GuideBookPage() {
   const visibleAll = getGuideModules(t)
     .filter((m) => canNavigate(user, m.route, m.module))
     .sort((a, b) => navRank(a.route) - navRank(b.route));
+  // Dec 2026 (layman-usability audit, Gap 3): the new per-page floating
+  // Help button links here as `/guide?open=<route>` — auto-open that exact
+  // chapter instead of making the user find it again in the grid below.
+  const searchParams = useSearchParams();
+  const requestedRoute = searchParams.get("open");
+  React.useEffect(() => {
+    if (!requestedRoute) return;
+    const index = visibleAll.findIndex((m) => m.route === requestedRoute);
+    if (index !== -1) setOpenKey(index);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedRoute]);
   // Dec 2026 (Owner-requested): simple client-side chapter filter — matches
   // against BOTH languages (English + Hinglish) regardless of the currently
   // selected UI language, by reusing the raw bilingual GUIDE_MODULES data

@@ -4,6 +4,7 @@ import { RestaurantBrand } from "@/components/branding-provider";
 import Link from "next/link";
 import { PreferencesControls } from "@/components/preferences-controls";
 import { WhatsNewBanner } from "@/components/whats-new-banner";
+import { GuideHelpButton } from "@/components/guide-help-button";
 import { useTranslation } from "@/lib/i18n";
 import { LayoutDashboard, FileBarChart, Trophy, ListChecks, Boxes, ShoppingCart, CreditCard, Wallet, Landmark, Users, Building2, MessageCircle, BookOpenCheck, ChefHat, Warehouse as WarehouseIcon, Menu, Clock, SlidersHorizontal, KeyRound, ClipboardList, Download, Gift, ChevronsLeft, ChevronsRight, AlertTriangle, type LucideIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -173,6 +174,7 @@ export function AppShell({ children, activeHref }: { children: React.ReactNode; 
       {(error || branchError) && <p role="alert" className="p-3 text-sm text-destructive">{error || branchError}</p>}
       {!isOnline && <p role="alert" className="flex items-center gap-2 bg-destructive px-3 py-2 text-sm font-medium text-destructive-foreground">{t("No internet connection — wait before taking payment.", "Internet connection nahi hai — payment lene se pehle wait karein.")}</p>}
       <WhatsNewBanner />
+      {activeHref && activeHref !== "/guide" && <GuideHelpButton route={activeHref} />}
       <main className="flex-1 overflow-x-hidden bg-background p-3 sm:p-4 md:p-6">{children}</main>
     </div>
     <AppCommandPalette />
