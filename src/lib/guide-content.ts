@@ -11,7 +11,15 @@ export interface GuideModule {
   /** Lookup key for GUIDE_EXAMPLES when two modules share the same route (e.g. Accounts tabs) — defaults to `route`. */
   exampleKey?: string;
 }
-interface BilingualGuideModule extends GuideModule { hinglish: Pick<GuideModule, "title" | "short" | "what" | "how" | "example" | "tabs">; }
+interface BilingualGuideModule extends GuideModule {
+  hinglish: Pick<GuideModule, "title" | "short" | "what" | "how" | "example" | "tabs">;
+  /** Dec 2026: Swahili for Tanzania branch floor-staff modules (Kitchen,
+   * POS/Cashier, Waiter, Cash Drop) — optional and partial by design. A
+   * missing field (e.g. "what", "tabs") falls back to English via the same
+   * translate() fallback used everywhere else; this is NOT yet full parity
+   * with the English/Hinglish content for every chapter. */
+  swahili?: Partial<Pick<GuideModule, "title" | "short" | "what" | "how" | "example" | "tabs">>;
+}
 // Eighteen bilingual chapters. "live" means database-backed functionality, not a production-deployment claim. Keep standalone guide in sync.
 export const GUIDE_MODULES: BilingualGuideModule[] = [
   {
@@ -45,6 +53,19 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
       "Har card ka 'X min ago' badge dekho — 10 minute se zyada par amber, 15-20 se zyada par red — aur default oldest-first order par bharosa karo dekhne ke liye kaunsa ticket sabse zyada der se wait kar raha hai."
     ],
     "example": "Example: Table 5 ne Chicken Burger order kiya. Ticket Sent to kitchen dikhta hai; kitchen Start preparation click karta hai (Preparing ho jaata hai), phir Mark ready. Waiter ko Ready to serve dikhta hai, deliver karke Serve click karta hai. Agar alag se drink add ho to uska apna Bar ticket banta hai. Print ya reopen karne se stock dobara nahi katta.\nExample (elapsed badge): 12 minute pehle bheja gaya ticket amber '12 min ago' badge dikhata hai aur oldest-first queue mein 4 minute pehle wale ticket se upar rehta hai; 17 minute tak wahi badge red ho jaata hai — board dekhne wale kisi bhi role ko, sirf Kitchen Staff ko nahi, yahi warning dikhti hai."
+  },
+  "swahili": {
+    "title": "Jiko / Foleni ya Bar",
+    "short": "Kadi za tiketi zenye rangi kwa jiko/bar — Anza, Tayarisha, Huduma, na Muhtasari/chapisho la historia.",
+    "how": [
+      "Fungua Jiko / Foleni ya Bar — unahitaji ruhusa ya POS_KITCHEN (au POS_CASHIER, ambayo pia inaweza kuweka alama ya kuhudumiwa) kwa tawi lako.",
+      "Tumia kichujio cha Jiko/Bar juu kuona tiketi za kituo chako pekee. Bonyeza 'Start preparation' kwenye tiketi mpya, kisha 'Mark ready' baada ya sahani kukamilika.",
+      "Mtunza Fedha au Mhudumu hubonyeza 'Serve' baada ya chakula kufika mezani — hatua hii ni tofauti na utayarishaji wa jikoni.",
+      "Bonyeza 'Snapshot / history / print' kwenye kadi yoyote kuona orodha halisi ya bidhaa iliyotumwa (hata kama menyu imebadilika tangu wakati huo), na kuchapisha nakala kwa jiko.",
+      "Kama huna uhakika kama bonyezo lilifanya kazi (mfano skrini iliganda), tumia 'Replay exact request' badala ya kubahatisha — hii hurudia hatua ile ile kwa usalama bila kutengeneza tiketi mpya ya ziada.",
+      "Angalia alama ya 'dakika X zilizopita' kwenye kila kadi — rangi ya njano baada ya dakika 10, nyekundu baada ya dakika 15-20 — na tegemea mpangilio wa foleni (ya zamani kwanza) kuona tiketi gani imesubiri muda mrefu zaidi."
+    ],
+    "example": "Mfano: Meza ya 5 inaagiza Chicken Burger. Tiketi inaonekana 'Sent to kitchen'; jiko linabonyeza 'Start preparation' (inakuwa 'Preparing'), kisha 'Mark ready'. Mhudumu anaona 'Ready to serve', anapeleka chakula, na kubonyeza 'Serve'. Kama kinywaji kimeongezwa tofauti, kinapata tiketi yake ya Bar. Kuchapisha au kufungua tena tiketi hakuguzi stock tena.\nMfano (alama ya muda): tiketi iliyotumwa dakika 12 zilizopita inaonyesha alama ya njano '12 min ago' na iko juu ya tiketi ya dakika 4 zilizopita kwenye foleni ya zamani-kwanza; kufikia dakika 17 alama hiyo inakuwa nyekundu — mtu yeyote anayeangalia ubao, si Kitchen Staff pekee, anaona onyo lile lile."
   }
 },
   {
@@ -318,6 +339,30 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
         { "label": "Payments & Void", "description": "Read-only payment view: har order ka billed/collected/outstanding amount, payment coverage status, aur linked receipt/collector/shift — isse kholne se kuch nahi badalta. Neeche, sirf Branch Manager (apni branch) ya Owner kisi PAID/COMPLETED order ko Void kar sakta hai: 3–500 character reason type karo, confirm karo — isse order VOIDED mark hota hai, real reversal result ke hisaab se lines restock ya waste hoti hain, refund liability record hoti hai (actual bank refund automatically nahi hota), aur us order ke tip se bani Tips Payable posting bhi reverse ho jaati hai." },
         { "label": "Today's Sales", "description": "Chune gaye date range ki branch ki order list — stat cards (Owner ko pura Actual/Staff-visible/Private split dikhta hai, staff ko sirf unka allowed hissa) plus poori order table. Open Dine-in orders ko yahin 'Add items'/'Settle order' buttons milte hain. Owner-only: kisi ek order ko 'Owner-only' toggle karo (regular staff screens se hide) ya restore karo — ye purely ek visibility flag hai, sale/tax/stock kabhi nahi badalta." }
       ]
+    },
+    "swahili": {
+      "title": "POS / Mtunza Fedha",
+      "short": "Kaunta ya malipo: chukua oda, tuma jikoni/bar, kusanya malipo, chapisha bili.",
+      "how": [
+        "Fungua POS / Mtunza Fedha. Unahitaji ruhusa ya POS_CASHIER kwa tawi lako.",
+        "Kama zamu haijaanza, bonyeza 'Start Shift' (kama kitufe hiki hakionekani kamwe, muombe Owner/Admin aweke muda wa zamu kwanza — matawi bila muda wa zamu bado yanaweza kutumia mfumo wa zamani wa POS kuuza kawaida, lakini hayawezi kufunga siku kamili mpaka zamu ziwekwe). Kama handover ya cashier aliyepita inaonyesha PENDING, bonyeza 'Accept Handover' kwanza — huwezi kuuza chochote mpaka ufanye hivyo.",
+        "Bonyeza 'New Order'. Chagua channel (Dine-in / Takeaway / Delivery), chagua kaunta (1 au 2), ongeza bidhaa anazotaka mteja, na chagua jinsi atakavyolipa.",
+        "Tawi la FAST FOOD: bonyeza 'Confirm Order' — muhtasari wa bili utaonekana. Mteja akishatoa pesa kweli, bonyeza 'Payment Received'. Hapa ndipo bili inakamilika na stock inapungua.",
+        "Tawi la DINE-IN / BAR: bonyeza 'Confirm Order' — hii inatuma tiketi ya Jiko (KOT) na/au Bar (BOT) ikiwa na majina na idadi tu ya bidhaa, na kufungua bili ya meza hiyo. Meza ikiagiza zaidi baadaye, fungua meza hiyo hiyo na bonyeza 'Add items' — hii inauza bidhaa MPYA pekee, bidhaa za awali hazirudii kuuzwa.",
+        "Meza ya Dine-in/Bar ikiwa tayari kulipa, nenda 'Tables & Service', fungua kadi ya meza hiyo, na bonyeza 'Settle order' — hapa ndipo malipo na risiti iliyochapishwa inatokea kwa meza hiyo. Unaweza kuongeza punguzo (Discount) hapa (lazima uandike sababu) na kugawanya bili sehemu 2 hadi 6 sawa kama meza inataka bili tofauti.",
+        "Kuona au kuchapisha tena bili ya zamani, fungua 'Proforma / Final document history', tafuta bili hiyo, na bonyeza 'View / print document'. Hii inafungua/kuchapisha tena bili ile ile iliyohifadhiwa — haibadilishi namba, haitozi tena, na haiguzi stock tena, hata ukiifanya mara ngapi.",
+        "Kama bonyezo linaonekana limeshindwa (skrini iliganda, hakuna uthibitisho), USIBONYEZE Confirm/Payment Received/Settle tena — unaweza kutoza mara mbili. Badala yake tumia 'Replay exact request' — hii inaangalia kwa usalama kilichotokea kweli bila kutengeneza malipo ya ziada.",
+        "Hiari: chagua sarafu ya pili (iliyowekwa na Owner kwenye Currency Rates) ili bili ionyeshe jumla katika USD au sarafu nyingine, kwa kiwango cha siku hiyo.",
+        "Hiari, Owner tu: 'Offer Alert' hutuma ujumbe wa WhatsApp wa matangazo kwa kila mteja ambaye namba yake ya simu ilihifadhiwa kwenye oda ya zamani; unaweza kuangalia orodha ya wapokeaji kabla ya kutuma.",
+        "Punguzo zaidi ya 15%, au malipo yoyote yaliyogawanywa (split-tender), sasa yanahitaji Branch Manager au Owner mwenyewe aliyeingia kuthibitisha — Cashier akijaribu anakataliwa (403); punguzo la 15% au chini bila kugawanya halihitaji idhini ya ziada.",
+        "Kama bendera nyekundu 'No internet connection — wait before taking payment' inaonekana juu ya skrini, subiri ifutike kabla ya kugusa Payment Received, Confirm Order au Settle order.",
+        "Unapoandika sababu ya Discount, Void au Cancel, gusa moja ya vitufe vya haraka (Wrong item / Customer complaint / Staff meal / Duplicate order) kuijaza papo hapo — unaweza kuihariri zaidi au kuibadilisha na maandishi yako.",
+        "Kwenye bili iliyogawanywa, andika kiasi kwenye kila sehemu isipokuwa moja — programu inajaza TSh iliyobaki kwenye sanduku la mwisho kiotomatiki; linabaki field la kawaida linaloweza kuhaririwa baadaye.",
+        "Kuhamisha oda ya dine-in iliyo wazi, bonyeza 'Change Table', chagua namba mpya ya meza na thibitisha — hii inahamisha oda ile ile tu (haichanganyi na bili nyingine) na inarekodiwa kudumu na meza-ya-zamani, meza-mpya, nani, na lini.",
+        "Kwenye 'Table grid / bussing board', angalia hali ya moja kwa moja ya kila meza iliyowekwa — OCCUPIED / NEEDS BUSSING / FREE — na gusa 'Confirm cleaned' (au kitufe kama hicho) kwenye meza ya NEEDS BUSSING tu baada ya kusafishwa kweli; mfumo haufutui wenyewe kamwe.",
+        "Kwenye 'Settle order', unaweza kuandika kiasi kwenye uga wa Tip kabla ya kuthibitisha malipo — hii hukusanywa pamoja na bili lakini huandikwa tofauti kwenye Tips Payable, kamwe si kwenye Sales Revenue au VAT; ku-void oda hiyo pia hurudisha nyuma Tip hiyo."
+      ],
+      "example": "Mfano (Fast Food): mteja anaagiza Chicken Burger 2 kwenye Kaunta 1, analipa kwa pesa taslimu. Cashier anabonyeza Confirm Order (muhtasari unaonyesha jumla ya TSh pamoja na VAT), mteja anatoa pesa, cashier anabonyeza Payment Received — bili inachapishwa na stock ya viungo vya burger inapungua papo hapo.\nMfano (Dine-in): Meza ya 5 kwanza inaagiza kianzio (Confirm Order → KOT inatumwa jikoni, bili inabaki wazi), kisha baada ya dakika 20 inaagiza chakula kikuu (Add items → chakula kikuu pekee kinauzwa, kianzio hakirudii kuuzwa). Wageni wanapoomba bili, cashier anafungua Meza 5 na kubonyeza Settle order — huo ndio wakati pekee malipo yanachukuliwa kwa meza nzima.\nMfano (ruhusa): Cashier wa kawaida anajaribu kutoa punguzo la 20%, au kugawanya bili ya TSh50,000 kati ya Pesa+Kadi — zote mbili zinakataliwa (403) mpaka Branch Manager au Owner aingie kufanya hivyo; Cashier huyo huyo akitoa punguzo la 10% bila kugawanya linapita bila idhini ya ziada."
     }
   },
   {
@@ -353,6 +398,20 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
         "Jab guests bill maangein, Send for Billing tap karo. Isse koi bill nahi banta — ye sirf Cashier ke liye table flag karta hai, jo POS / Cashier par 'Ready for billing' dekhega aur wahin actual billing karega."
       ],
       "example": "Example: Waiter Table 5 kholta hai (customer naam optional), 2× Chicken Biryani tap karta hai, Send to Kitchen tap karta hai. Board par ticket Sent to kitchen → Preparing → Ready to serve move hote dikhta hai. Waiter khana le jaata hai aur Mark served tap karta hai. Baad mein guests bill maangte hain — Waiter Send for Billing tap karta hai, aur Cashier ko POS screen par Table 5 'Ready for billing' flagged dikhta hai, jahan wo actual payment settle karta hai."
+    },
+    "swahili": {
+      "title": "Mhudumu — Chukua Oda",
+      "short": "Kwa matawi ya Dine-in/Bar tu: chagua meza, ongeza bidhaa, tuma jikoni/bar — hakuna malipo hapa.",
+      "how": [
+        "Fungua 'Waiter — Take Order'. Unahitaji ruhusa ya POS_WAITER (au POS_CASHIER, ambayo pia inaweza kutumia skrini hii), kwenye tawi la Dine-in/Bar.",
+        "Kuanzisha meza mpya: chagua '— New table —', andika namba ya meza (mfano T-5), na kwa hiari jina na namba ya simu ya mteja.",
+        "Kuongeza chakula zaidi kwenye meza inayoendelea: chagua meza hiyo kutoka kwenye orodha badala ya '— New table —'.",
+        "Gusa sahani anazotaka mgeni (kila moja ni picha kama picha ilipakiwa kwenye Menu & BOM) na idadi, kisha gusa 'Send to Kitchen'. Hiki ndicho kitufe pekee kinachotengeneza tiketi ya jiko/bar na kupunguza stock — kuchagua bidhaa tu hakubadilishi chochote mpaka ugusa hiki.",
+        "Angalia ubao wa moja kwa moja chini: kila tiketi inaonyesha 'Sent to kitchen', kisha 'Preparing', kisha 'Ready to serve'.",
+        "Baada ya kupeleka chakula mezani kweli, gusa 'Mark served' kwenye tiketi hiyo.",
+        "Wageni wanapoomba bili, gusa 'Send for Billing'. Hii haitengenezi bili — inamwekea tu alama Cashier, ambaye ataona 'Ready for billing' kwenye POS / Cashier na kufanya malipo halisi hapo."
+      ],
+      "example": "Mfano: Mhudumu anafungua Meza 5 (jina la mteja ni hiari), anagusa Chicken Biryani mara 2, anagusa Send to Kitchen. Ubao unaonyesha tiketi ikisonga Sent to kitchen → Preparing → Ready to serve. Mhudumu anapeleka chakula na kugusa Mark served. Baadaye wageni wanaomba bili — Mhudumu anagusa Send for Billing, na Cashier sasa anaona Meza 5 ikiwa na alama 'Ready for billing' kwenye skrini ya POS na kufanya malipo halisi hapo."
     }
   },
   {
@@ -390,6 +449,21 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
         "Agar submission ka result unclear ho (jaise End Shift & Handover click karne ke baad screen atak gayi), guess ya resubmit mat karo — pehle administrator se saved record check karwao."
       ],
       "example": "Example: pichli shift ne TSh6,000 handover kiya aur is shift ki cash sales TSh550 thi, to expected cash TSh6,550 hai. Agar drawer mein TSh6,550 gine, to shortage/excess zero hai. Card, Mobile Money aur baaki receipts is shift ki alag se record hoti hain — wo drawer cash nahi hain aur ye count affect nahi karti."
+    },
+    "swahili": {
+      "title": "Hesabu ya Fedha ya Zamu (Blind Cash Drop)",
+      "short": "Hesabu fedha za droo kwa uaminifu bila kuona jibu 'sahihi' kwanza, kisha kabidhi.",
+      "how": [
+        "Fungua 'Blind Cash Drop'. Unahitaji ruhusa ya CASH_DROP kwa tawi lako.",
+        "Kama hii ni zamu ya kwanza kabisa ya tawi, na wewe ni Branch Manager au Owner, unaweza kwa hiari kujaza 'Opening cash float' (kiasi + ilipotoka) — kwa kila zamu baadaye, acha hii wazi.",
+        "Kama hakuna zamu iliyofunguliwa, bonyeza 'Start Shift'. Kama handover kutoka zamu iliyopita inasubiri, bonyeza 'Accept Handover' kwanza — huwezi kuuza au kufunga chochote mpaka ufanye hivyo.",
+        "Mwishoni mwa zamu, hesabu kila noti na kila sarafu kwenye droo kwa mikono. Andika idadi KAMILI ya noti za TSh10,000 / TSh5,000 / TSh2,000 / TSh1,000 / TSh500 ulizohesabu, na kando idadi KAMILI ya sarafu za TSh200 / TSh100 / TSh50 ulizohesabu (kila aina sasa ina sehemu yake ya kuhesabu, si jumla moja ya 'Coins').",
+        "Bonyeza 'End Shift & Handover'. Hapa tu ndipo skrini itaonyesha fedha iliyotarajiwa na upungufu/ziada — huwezi kuona hili kabla ya kuwasilisha hesabu yako.",
+        "Cashier anayefuata lazima afungue Cash Drop (au POS) na abonyeze 'Accept Handover' kabla ya kuuza chochote au kufunga zamu yake mwenyewe.",
+        "Kwenye zamu ya MWISHO kabisa ya siku ya tawi: badala ya 'End Shift & Handover', Branch Manager/Owner anaweza kubonyeza 'Dispatch to Head Office' — hesabu kwa njia ile ile, kwa hiari andika kiasi cha kubaki kama float ya kesho, na kilichobaki kinatumwa kuelekea Head Office. Hakuna zamu mpya inayofunguliwa. Owner/SUPER_ADMIN baadaye anafungua paneli ya Head Office na kubonyeza 'Accept' kuthibitisha kilichofika kweli.",
+        "Kama matokeo ya uwasilishaji hayaeleweki (mfano skrini iliganda baada ya kubonyeza End Shift & Handover), usibahatishe wala kuwasilisha tena — muombe msimamizi aangalie rekodi iliyohifadhiwa kwanza."
+      ],
+      "example": "Mfano: zamu iliyopita ilikabidhi TSh6,000 na mauzo ya fedha taslimu ya zamu hii yalikuwa TSh550, hivyo fedha iliyotarajiwa ni TSh6,550. Ukihesabu TSh6,550 kwenye droo, upungufu/ziada ni sifuri. Kadi, Mobile Money na mapokezi mengine ya zamu hii yanarekodiwa tofauti — si fedha ya droo na hayaathiri hesabu hii."
     }
   },
   {
@@ -903,8 +977,8 @@ export const GUIDE_MODULES: BilingualGuideModule[] = [
     }
   },
 ];
-export function getGuideModules(t: (english: string, hinglish?: string) => string): GuideModule[] {
-  return GUIDE_MODULES.map(m => ({ ...m, title: t(m.title, m.hinglish.title), short: t(m.short, m.hinglish.short), what: t(m.what, m.hinglish.what), how: m.how.map((s, i) => t(s, m.hinglish.how[i])), example: t(m.example, m.hinglish.example), exampleKey: m.exampleKey, tabs: m.tabs?.map((tab, i) => ({ label: t(tab.label, m.hinglish.tabs?.[i]?.label ?? tab.label), description: t(tab.description, m.hinglish.tabs?.[i]?.description ?? tab.description) })) }));
+export function getGuideModules(t: (english: string, hinglish?: string, swahili?: string) => string): GuideModule[] {
+  return GUIDE_MODULES.map(m => ({ ...m, title: t(m.title, m.hinglish.title, m.swahili?.title), short: t(m.short, m.hinglish.short, m.swahili?.short), what: t(m.what, m.hinglish.what, m.swahili?.what), how: m.how.map((s, i) => t(s, m.hinglish.how[i], m.swahili?.how?.[i])), example: t(m.example, m.hinglish.example, m.swahili?.example), exampleKey: m.exampleKey, tabs: m.tabs?.map((tab, i) => ({ label: t(tab.label, m.hinglish.tabs?.[i]?.label ?? tab.label, m.swahili?.tabs?.[i]?.label ?? tab.label), description: t(tab.description, m.hinglish.tabs?.[i]?.description ?? tab.description, m.swahili?.tabs?.[i]?.description ?? tab.description) })) }));
 }
 export const CAT_LABEL: Record<GuideModule["cat"], string> = { frontend: "Daily Operations", finance: "Finance", backend: "Purchase / Stock", admin: "Admin / Setup", whatsapp: "WhatsApp Connection" };
 export const CAT_CLASS: Record<GuideModule["cat"], string> = { frontend: "border-sky-500/50 bg-sky-500/10", finance: "border-violet-500/50 bg-violet-500/10", backend: "border-emerald-500/50 bg-emerald-500/10", admin: "border-amber-500/50 bg-amber-500/10", whatsapp: "border-rose-500/50 bg-rose-500/10" };

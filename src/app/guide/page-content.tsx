@@ -129,7 +129,9 @@ export default function GuideBookPage() {
   // Guide walkthrough content (guide-examples.ts) is English/Hinglish only
   // for now — Swahili chapter text is a separate content-authoring task
   // (phase 2); until then Swahili users see the English walkthrough rather
-  // than a runtime error or a blank panel.
+  // than a runtime error or a blank panel. (The main Guide Book cards above
+  // this walkthrough already have real Swahili for the 4 floor-staff
+  // modules via GUIDE_MODULES's own swahili field, unrelated to this.)
   const walkthrough = open ? getGuideExample(open.exampleKey ?? open.route, language === "sw" ? "en" : language) : undefined;
   const hiddenCount = GUIDE_MODULES.length - visibleAll.length;
   const OpenIcon = open ? moduleIcon(open) : BookOpenCheck;
