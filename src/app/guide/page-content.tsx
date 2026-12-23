@@ -126,7 +126,11 @@ export default function GuideBookPage() {
       })
     : visibleAll;
   const open = openKey !== null ? visible[openKey] : undefined;
-  const walkthrough = open ? getGuideExample(open.exampleKey ?? open.route, language) : undefined;
+  // Guide walkthrough content (guide-examples.ts) is English/Hinglish only
+  // for now — Swahili chapter text is a separate content-authoring task
+  // (phase 2); until then Swahili users see the English walkthrough rather
+  // than a runtime error or a blank panel.
+  const walkthrough = open ? getGuideExample(open.exampleKey ?? open.route, language === "sw" ? "en" : language) : undefined;
   const hiddenCount = GUIDE_MODULES.length - visibleAll.length;
   const OpenIcon = open ? moduleIcon(open) : BookOpenCheck;
 

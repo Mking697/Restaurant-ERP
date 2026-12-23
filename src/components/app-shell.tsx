@@ -41,9 +41,21 @@ const NAV_HINGLISH: Record<string, string> = {
   "/workforce": "Staff, Attendance aur Salary", "/pos": "POS / Cashier", "/kitchen": "Kitchen / Bar Queue", "/waiter": "Waiter — Order Lo", "/cash-drop": "Blind Cash Jama", "/accounts": "Hisaab",
   "/admin/settings/restaurant": "Restaurant ki Settings", "/admin/users": "Users aur Permissions", "/admin/branches": "Branch Setup", "/admin/settings/whatsapp": "WhatsApp Settings", "/admin/settings/business-policy": "Business Policy Settings", "/admin/settings/factory-reset": "Factory Reset", "/guide": "Guide Book", "/app-downloads": "App Downloads",
 };
+// Swahili labels for Tanzania branch floor staff (Dec 2026 — "hinglish" alone
+// left Swahili-speaking staff with no real local-language sidebar).
+const NAV_SWAHILI: Record<string, string> = {
+  "/dashboard": "Dashibodi ya Mmiliki", "/reports": "Ripoti", "/ho-stock-review": "Ukaguzi wa Stock (Ofisi Kuu)", "/performance": "Ubora wa Matawi",
+  "/tasks": "Kazi na Orodha za Ukaguzi", "/inventory": "Hesabu ya Bidhaa", "/purchase": "Ombi la Ununuzi", "/vendor-master": "Wasambazaji", "/purchasing": "Ununuzi", "/menu": "Menyu na Mapishi", "/warehouse": "Ghala na Uhamisho",
+  "/workforce": "Wafanyakazi, Mahudhurio na Mishahara", "/pos": "POS / Mtunza Fedha", "/kitchen": "Jiko / Foleni ya Bar", "/waiter": "Mhudumu — Chukua Oda", "/cash-drop": "Hesabu ya Fedha ya Zamu", "/accounts": "Hesabu za Fedha",
+  "/admin/settings/restaurant": "Mipangilio ya Mkahawa", "/admin/users": "Watumiaji na Ruhusa", "/admin/branches": "Mipangilio ya Tawi", "/admin/settings/whatsapp": "Mipangilio ya WhatsApp", "/admin/settings/business-policy": "Sera za Biashara", "/admin/settings/factory-reset": "Rejesha Mfumo", "/guide": "Kitabu cha Mwongozo", "/app-downloads": "Pakua Programu",
+};
 const NAV_SECTION_HINGLISH: Record<string, string> = {
   "Operations": "Operations", "Supply Chain": "Supply Chain", "Reports & Performance": "Reports & Performance",
   "Admin": "Admin", "Money & People": "Paisa & Staff",
+};
+const NAV_SECTION_SWAHILI: Record<string, string> = {
+  "Operations": "Uendeshaji", "Supply Chain": "Ugavi", "Reports & Performance": "Ripoti na Utendaji",
+  "Admin": "Utawala", "Money & People": "Fedha na Watu",
 };
 // Dec 2026 (UI/UX simplification audit): group the sidebar's flat 20+-item
 // list under small section headers (see NAV_SECTIONS in src/lib/nav.ts) —
@@ -57,7 +69,7 @@ function NavList({ user, activeHref, onNavigate, collapsed }: { user: CurrentUse
   function renderItem(item: { href: string; label: string; icon: string }) {
     const Icon = ICONS[item.icon];
     const active = activeHref === item.href;
-    const label = t(item.label, NAV_HINGLISH[item.href]);
+    const label = t(item.label, NAV_HINGLISH[item.href], NAV_SWAHILI[item.href]);
     return <Link key={item.href} href={item.href} prefetch={false} onClick={onNavigate} title={collapsed ? label : undefined} className={cn(
       "flex items-center gap-2 rounded-md border-l-4 px-3 py-2.5 text-sm font-medium transition-colors",
       collapsed && "justify-center px-2",
@@ -69,12 +81,12 @@ function NavList({ user, activeHref, onNavigate, collapsed }: { user: CurrentUse
       const sectionItems = allowedItems.filter(item => item.section === section);
       if (!sectionItems.length) return null;
       return <div key={section} className="space-y-1">
-        {!collapsed && <div className="px-3 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/50 first:pt-1">{t(section, NAV_SECTION_HINGLISH[section])}</div>}
+        {!collapsed && <div className="px-3 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/50 first:pt-1">{t(section, NAV_SECTION_HINGLISH[section], NAV_SECTION_SWAHILI[section])}</div>}
         {sectionItems.map(renderItem)}
       </div>;
     })}
     <div className="space-y-1">
-      {!collapsed && <div className="px-3 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/50">{t("More", "Aur")}</div>}
+      {!collapsed && <div className="px-3 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/50">{t("More", "Aur", "Zaidi")}</div>}
       {extraItems.map(renderItem)}
     </div>
   </nav>;

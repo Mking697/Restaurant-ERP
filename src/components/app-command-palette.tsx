@@ -21,15 +21,25 @@ const NAV_HINGLISH: Record<string, string> = {
   "/admin/settings/factory-reset": "Factory Reset",
   "/guide": "Guide Book", "/app-downloads": "App Downloads", "/customers": "Customers aur Rewards", "/admin/settings/shifts": "Shifts",
 };
+// Swahili labels for Tanzania branch floor staff (Dec 2026).
+const NAV_SWAHILI: Record<string, string> = {
+  "/dashboard": "Dashibodi ya Mmiliki", "/reports": "Ripoti", "/ho-stock-review": "Ukaguzi wa Stock (Ofisi Kuu)", "/performance": "Ubora wa Matawi",
+  "/tasks": "Kazi na Orodha za Ukaguzi", "/inventory": "Hesabu ya Bidhaa", "/purchase": "Ununuzi na GRN", "/menu": "Menyu na Mapishi", "/warehouse": "Ghala na Uhamisho",
+  "/workforce": "Wafanyakazi, Mahudhurio na Mishahara", "/pos": "POS / Mtunza Fedha", "/kitchen": "Jiko / Foleni ya Bar", "/waiter": "Mhudumu — Chukua Oda",
+  "/cash-drop": "Hesabu ya Fedha ya Zamu", "/accounts": "Hesabu za Fedha", "/admin/settings/restaurant": "Mipangilio ya Mkahawa", "/admin/users": "Watumiaji na Ruhusa",
+  "/admin/branches": "Mipangilio ya Tawi", "/admin/settings/whatsapp": "Mipangilio ya WhatsApp", "/admin/settings/business-policy": "Sera za Biashara",
+  "/admin/settings/factory-reset": "Rejesha Mfumo",
+  "/guide": "Kitabu cha Mwongozo", "/app-downloads": "Pakua Programu", "/customers": "Wateja na Zawadi", "/admin/settings/shifts": "Zamu",
+};
 
-function buildItems(user: CurrentUser, t: (en: string, hi?: string) => string): CommandItem[] {
+function buildItems(user: CurrentUser, t: (en: string, hi?: string, sw?: string) => string): CommandItem[] {
   const extra = [
     { href: "/app-downloads", label: "App Downloads", module: "" },
     { href: "/guide", label: "Guide Book", module: "" },
   ];
   return [...NAV_ITEMS, ...extra]
     .filter((item) => canNavigate(user, item.href, item.module))
-    .map((item) => ({ id: item.href, label: t(item.label, NAV_HINGLISH[item.href]) }));
+    .map((item) => ({ id: item.href, label: t(item.label, NAV_HINGLISH[item.href], NAV_SWAHILI[item.href]) }));
 }
 
 export function AppCommandPalette() {
@@ -55,9 +65,9 @@ export function AppCommandPalette() {
   return <CommandPalette
     open={open}
     items={items}
-    label={t("Quick navigation", "Jaldi navigate karein")}
-    placeholder={t("Jump to a page… (type to search)", "Kisi page par jao… (type karke search karein)")}
-    emptyLabel={t("No matching page", "Koi matching page nahi mila")}
+    label={t("Quick navigation", "Jaldi navigate karein", "Tafuta kwa haraka")}
+    placeholder={t("Jump to a page… (type to search)", "Kisi page par jao… (type karke search karein)", "Nenda ukurasa… (andika kutafuta)")}
+    emptyLabel={t("No matching page", "Koi matching page nahi mila", "Hakuna ukurasa unaolingana")}
     onDismiss={() => setOpen(false)}
     onSelect={(item) => { setOpen(false); router.push(item.id); }}
   />;

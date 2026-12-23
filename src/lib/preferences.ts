@@ -2,7 +2,9 @@
 
 import { useSyncExternalStore } from "react";
 
-export type Language = "en" | "hinglish";
+// "sw" (Swahili) added for Tanzania branch floor staff, who speak Swahili,
+// not Hindi — "hinglish" alone left them with no real local-language option.
+export type Language = "en" | "hinglish" | "sw";
 export type Theme = "amber" | "dark" | "blue" | "emerald";
 export type Preferences = Readonly<{ language: Language; theme: Theme; sidebarCollapsed: boolean }>;
 export const PREFERENCES_STORAGE_KEY = "restaurant-erp.preferences.v1";
@@ -13,7 +15,7 @@ export const getPreferences = (): Preferences => current;
 const listeners = new Set<() => void>();
 
 export function isLanguage(value: unknown): value is Language {
-  return value === "en" || value === "hinglish";
+  return value === "en" || value === "hinglish" || value === "sw";
 }
 export function isTheme(value: unknown): value is Theme {
   return value === "amber" || value === "dark" || value === "blue" || value === "emerald";
@@ -39,7 +41,7 @@ function publish(next: Preferences) {
     const root = document.documentElement;
     root.dataset.theme = next.theme;
     root.dataset.language = next.language;
-    root.lang = next.language === "hinglish" ? "en-IN" : "en";
+    root.lang = next.language === "hinglish" ? "en-IN" : next.language === "sw" ? "sw-TZ" : "en";
     root.classList.toggle("dark", next.theme === "dark");
     root.style.colorScheme = next.theme === "dark" ? "dark" : "light";
   }
