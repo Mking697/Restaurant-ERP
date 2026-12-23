@@ -79,7 +79,7 @@ test("hook consumers see shared language updates and controls write validated se
     React.Children.forEach(element.props?.children, walk);
   }
   walk(PreferencesControls({}));
-  assert.equal(selects.length, 2);
+  assert.equal(selects.length, 3);
   selects[0].props.onChange({ target: { value: "hinglish" } });
   selects[1].props.onChange({ target: { value: "emerald" } });
   assert.equal(i18n.useTranslation().language, "hinglish");

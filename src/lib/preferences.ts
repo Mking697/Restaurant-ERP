@@ -6,9 +6,14 @@ import { useSyncExternalStore } from "react";
 // not Hindi — "hinglish" alone left them with no real local-language option.
 export type Language = "en" | "hinglish" | "sw";
 export type Theme = "amber" | "dark" | "blue" | "emerald";
-export type Preferences = Readonly<{ language: Language; theme: Theme; sidebarCollapsed: boolean }>;
+// Dec 2026 (usability request): a plain "Larger text" toggle for floor staff
+// on a tablet/counter screen (often older eyesight, or just a small POS
+// tablet) — scales the html root font-size, which cascades through every
+// rem-sized Tailwind class already in use; no per-component change needed.
+export type TextSize = "normal" | "large";
+export type Preferences = Readonly<{ language: Language; theme: Theme; textSize: TextSize; sidebarCollapsed: boolean }>;
 export const PREFERENCES_STORAGE_KEY = "restaurant-erp.preferences.v1";
-export const DEFAULT_PREFERENCES: Preferences = Object.freeze({ language: "en", theme: "amber", sidebarCollapsed: false });
+export const DEFAULT_PREFERENCES: Preferences = Object.freeze({ language: "en", theme: "amber", textSize: "normal", sidebarCollapsed: false });
 let current: Preferences = DEFAULT_PREFERENCES;
 export const getServerSnapshot = (): Preferences => DEFAULT_PREFERENCES;
 export const getPreferences = (): Preferences => current;
@@ -20,6 +25,9 @@ export function isLanguage(value: unknown): value is Language {
 export function isTheme(value: unknown): value is Theme {
   return value === "amber" || value === "dark" || value === "blue" || value === "emerald";
 }
+export function isTextSize(value: unknown): value is TextSize {
+  return value === "normal" || value === "large";
+}
 
 function readSaved(): Preferences {
   try {
@@ -28,6 +36,7 @@ function readSaved(): Preferences {
     return {
       language: isLanguage(value.language) ? value.language : "en",
       theme: isTheme(value.theme) ? value.theme : "amber",
+      textSize: isTextSize(value.textSize) ? value.textSize : "normal",
       sidebarCollapsed: typeof value.sidebarCollapsed === "boolean" ? value.sidebarCollapsed : false,
     };
   } catch {
@@ -41,11 +50,12 @@ function publish(next: Preferences) {
     const root = document.documentElement;
     root.dataset.theme = next.theme;
     root.dataset.language = next.language;
+    root.dataset.textSize = next.textSize;
     root.lang = next.language === "hinglish" ? "en-IN" : next.language === "sw" ? "sw-TZ" : "en";
     root.classList.toggle("dark", next.theme === "dark");
     root.style.colorScheme = next.theme === "dark" ? "dark" : "light";
   }
-  if (next.language === current.language && next.theme === current.theme && next.sidebarCollapsed === current.sidebarCollapsed) return;
+  if (next.language === current.language && next.theme === current.theme && next.textSize === current.textSize && next.sidebarCollapsed === current.sidebarCollapsed) return;
   current = Object.freeze(next);
   listeners.forEach(listener => listener());
 }
@@ -80,6 +90,7 @@ export function setPreferences(update: Partial<Preferences>): void {
   const next: Preferences = {
     language: isLanguage(update.language) ? update.language : base.language,
     theme: isTheme(update.theme) ? update.theme : base.theme,
+    textSize: isTextSize(update.textSize) ? update.textSize : base.textSize,
     sidebarCollapsed: typeof update.sidebarCollapsed === "boolean" ? update.sidebarCollapsed : base.sidebarCollapsed,
   };
   try { window.localStorage.setItem(PREFERENCES_STORAGE_KEY, JSON.stringify(next)); }

@@ -1,11 +1,11 @@
 "use client";
 
-import { usePreferences, isLanguage, isTheme } from "@/lib/preferences";
+import { usePreferences, isLanguage, isTheme, isTextSize } from "@/lib/preferences";
 import { useTranslation } from "@/lib/i18n";
 
 /** Self-contained header controls. Mount once; no provider or layout script needed. */
 export function PreferencesControls({ className = "" }: { className?: string }) {
-  const { language, theme, setPreferences } = usePreferences();
+  const { language, theme, textSize, setPreferences } = usePreferences();
   const { t } = useTranslation();
   const selectClass = "min-h-11 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
   return (
@@ -35,6 +35,18 @@ export function PreferencesControls({ className = "" }: { className?: string }) 
           <option value="dark">{t("Dark", "Dark", "Giza")}</option>
           <option value="blue">{t("Blue", "Neela", "Bluu")}</option>
           <option value="emerald">{t("Emerald", "Hara", "Kijani")}</option>
+        </select>
+      </label>
+      <label className="grid min-w-24 gap-0.5 text-xs text-muted-foreground">
+        <span>{t("Text size", "Text size", "Ukubwa wa maandishi")}</span>
+        <select
+          aria-label={t("Text size", "Text size", "Ukubwa wa maandishi")}
+          className={selectClass}
+          value={textSize}
+          onChange={event => { if (isTextSize(event.target.value)) setPreferences({ textSize: event.target.value }); }}
+        >
+          <option value="normal">{t("Normal", "Normal", "Kawaida")}</option>
+          <option value="large">{t("Larger", "Bada text", "Kubwa")}</option>
         </select>
       </label>
     </div>

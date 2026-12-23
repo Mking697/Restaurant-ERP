@@ -51,6 +51,14 @@
   --header-accent-to: var(--primary-glow);
 }
 
+/* Dec 2026 (usability request): "Larger text" preference toggle — scales the
+   root font-size so every existing rem-sized Tailwind text/spacing class
+   grows proportionally, with zero per-component changes needed. 112.5% of a
+   16px browser default is 18px, a modest, still-layout-safe bump. */
+:root[data-text-size="large"] {
+  font-size: 112.5%;
+}
+
 .dark,
 :root[data-theme="dark"] {
   --background: oklch(0.17 0.01 60);
