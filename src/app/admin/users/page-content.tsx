@@ -17,6 +17,7 @@ import { useBranches, useSelectedBranchId } from "@/lib/current-branch";
 import { PasswordField } from "@/components/password-field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { useToast } from "@/components/toast";
 import { UserPlus, UserCog, Users, UserCheck, UserX, ShieldCheck, KeyRound, Pencil } from "lucide-react";
 interface UserRow { id: string; name: string; email: string; phoneE164: string; role: string; branchId: string | null; moduleAccess: ModuleKey[]; status: "Active" | "Inactive"; }
 const ROLES = ["SUPER_ADMIN", "CENTRAL_STORE_MGR", "BASE_KITCHEN_MGR", "BRANCH_MANAGER", "CASHIER", "KITCHEN_STAFF", "ACCOUNTANT"];
@@ -157,6 +158,7 @@ function statusPill(label: string, active: boolean) {
 export default function UsersAdminPage() {
   const uiText = useUiCopy();
   const { t } = useTranslation();
+  const { notify, ToastHost } = useToast();
   const actor = useCurrentUser();
   const selected = useSelectedBranchId();
   const { branches, error: branchError } = useBranches();
@@ -166,7 +168,6 @@ export default function UsersAdminPage() {
   const [editing, setEditing] = React.useState<UserRow | null>(null);
   const [password, setPassword] = React.useState("");
   const [error, setError] = React.useState("");
-  const [message, setMessage] = React.useState("");
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
   const [dismissedSuggestion, setDismissedSuggestion] = React.useState<string | null>(null);
@@ -179,7 +180,7 @@ export default function UsersAdminPage() {
   const [loadedScope, setLoadedScope] = React.useState("");
   const url = "/api/users" + (selected !== "all" ? `?branchId=${encodeURIComponent(selected)}` : "");
   React.useEffect(() => {
-    setUsers([]); setEditing(null); setPassword(""); setMessage("");
+    setUsers([]); setEditing(null); setPassword("");
     if (!allowed) return;
     let active = true; setLoading(true); setError("");
     requestJson<{ users: UserRow[] }>(url).then(data => { if (active) { setUsers(data.users); setLoadedScope(scopeKey); } }).catch(err => { if (active) setError(err.message); }).finally(() => { if (active) setLoading(false); });
@@ -187,12 +188,12 @@ export default function UsersAdminPage() {
   }, [allowed, url, scopeKey]);
   function canEdit(user: UserRow) { return owner || (user.id !== actor.id && user.branchId === actor.branchId && ["BRANCH_MANAGER", "CASHIER", "KITCHEN_STAFF", "ACCOUNTANT"].includes(user.role) && user.moduleAccess.every(key => actor.moduleAccess.includes(key))); }
   function open(user?: UserRow) {
-    setError(""); setMessage(""); setPassword(""); setDismissedSuggestion(null); setConfirmStep(false);
+    setError(""); setPassword(""); setDismissedSuggestion(null); setConfirmStep(false);
     setEditing(user ? { ...user, phoneE164: user.phoneE164 ? user.phoneE164.replace(/^\+255(?=\d{9}$)/, "") : "", moduleAccess: [...user.moduleAccess] } : { id: "", name: "", email: "", phoneE164: "", role: "KITCHEN_STAFF", branchId: owner ? (selected === "all" ? "" : selected) : actor.branchId, moduleAccess: [], status: "Active" });
   }
   async function performSave() {
     if (!editing || !allowed) return;
-    setBusy(true); setError(""); setMessage("");
+    setBusy(true); setError("");
     try {
       const { id, ...fields } = editing;
       const result = await requestJson<{ user: UserRow }>(id ? `/api/users/${encodeURIComponent(id)}` : "/api/users", { method: id ? "PATCH" : "POST", body: JSON.stringify({ ...fields, ...(password ? { password } : {}) }) });
@@ -200,7 +201,7 @@ export default function UsersAdminPage() {
       setPassword(""); setEditing(null); setConfirmStep(false);
       if (result.user.id === actor.id) { await refreshCurrentUser(); return; }
       const data = await requestJson<{ users: UserRow[] }>(url); setUsers(data.users); setLoadedScope(scopeKey);
-      setMessage("User saved and reloaded from database.");
+      notify(uiText("User saved and reloaded from database.", "User save hua aur database se reload hua."));
     } catch (err) { setError(err instanceof Error ? err.message : "Save failed"); }
     finally { setBusy(false); }
   }
@@ -232,7 +233,6 @@ export default function UsersAdminPage() {
     <PageHeader title={uiText("Users & Access")} description={uiText("Owner: all branches. Branch Admin: own branch, only grants they hold.")}>{allowed && <Button size="sm" onClick={() => open()}><UserPlus className="h-4 w-4" />{uiText("New User")}</Button>}</PageHeader>
     {!allowed ? <p role="alert">{uiText("User administration requires Owner or Branch Admin access.")}</p> : <>
       {(error || branchError) && <p role="alert" className="mb-4 text-destructive">{uiText(error || branchError)}</p>}
-      {message && <p role="status" className="mb-4">{uiText(message)}</p>}
       <div className="mb-6 grid gap-4 sm:grid-cols-3">
         <StatCard label={uiText("Users in scope")} value={String(users.length)} icon={Users} accent="primary" loading={loading || !scopeLoaded} />
         <StatCard label={uiText("Active")} value={String(activeCount)} icon={UserCheck} accent="chart-2" loading={loading || !scopeLoaded} />
@@ -290,6 +290,7 @@ export default function UsersAdminPage() {
         </CardContent></Card>}
       </div>
     </>}
+    <ToastHost />
   </AppShell>;
 }
 function Field({ label, children, icon: Icon }: { label: string; children: React.ReactNode; icon?: React.ComponentType<{ className?: string }> }) { return <label className="block space-y-1 text-xs font-medium"><span className="flex items-center gap-1.5">{Icon && <Icon className="h-3.5 w-3.5 text-muted-foreground" />}{label}</span>{children}</label>; }
