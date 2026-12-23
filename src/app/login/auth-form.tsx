@@ -14,7 +14,10 @@ import { useTranslation } from "@/lib/i18n";
 // screen for frontline staff whose job is one specific page. Only these two
 // genuinely single-purpose roles get redirected straight to their real work
 // screen; every other role (Owner, Branch Manager, Central Store Mgr, Base
-// Kitchen Mgr, Accountant) keeps landing on the Guide Book exactly as before.
+// Kitchen Mgr) keeps landing on the Guide Book exactly as before.
+// Dec 2026 (layman-usability audit): Accountant is also a genuinely
+// single-purpose role whose own module grants (ACCOUNTS_EXPENSES) always
+// point at one real screen — land there directly instead of Guide Book too.
 function landingRoute(role: unknown, moduleAccess: unknown): string {
   const modules = Array.isArray(moduleAccess) ? moduleAccess : [];
   if (role === "CASHIER") {
@@ -25,6 +28,9 @@ function landingRoute(role: unknown, moduleAccess: unknown): string {
   if (role === "KITCHEN_STAFF") {
     if (modules.includes("POS_KITCHEN")) return "/kitchen";
     if (modules.includes("TASKS_RECURRING") || modules.includes("TASKS_DELEGATION")) return "/tasks";
+  }
+  if (role === "ACCOUNTANT") {
+    if (modules.includes("ACCOUNTS_EXPENSES") || modules.includes("PETTY_CASH") || modules.includes("PAYROLL")) return "/accounts";
   }
   return "/guide";
 }
