@@ -24,6 +24,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useConfirm } from "@/components/confirm-dialog";
+import { useToast } from "@/components/toast";
 import { hasCurrentModule, requestJson, useCurrentUser } from "@/lib/current-user";
 import { useBranches, useSelectedBranchId } from "@/lib/current-branch";
 import { Truck, Warehouse as WarehouseIcon, PackageCheck, Trash2, Pencil, Store, ClipboardList, Boxes } from "lucide-react";
@@ -65,6 +66,7 @@ function DispatchBlockError({ message, uiText }: { message: string; uiText: (en:
 
 export default function WarehousePage() {
   const uiText = useUiCopy();
+  const { notify, ToastHost } = useToast();
   const actor = useCurrentUser();
   const selected = useSelectedBranchId();
   const { branches } = useBranches();
@@ -90,7 +92,6 @@ export default function WarehousePage() {
   const [valuation, setValuation] = React.useState<{ central: { itemCount: number; totalValue: number; ratesMissingForCount: number; atRiskValue: number; valueUnknownForCount: number; nearExpiryValue: number; lowStockCount: number; topItems: { name: string; value: number }[]; staleCount: number; staleValue: number; allItems: { name: string; qty: number; value: number }[]; dayOverDayPercent: number | null; weekOverWeekPercent: number | null }; baseKitchen: { itemCount: number; totalValue: number; ratesMissingForCount: number; atRiskValue: number; valueUnknownForCount: number; nearExpiryValue: number; lowStockCount: number; topItems: { name: string; value: number }[]; staleCount: number; staleValue: number; allItems: { name: string; qty: number; value: number }[]; dayOverDayPercent: number | null; weekOverWeekPercent: number | null }; branchStores: { itemCount: number; totalValue: number; ratesMissingForCount: number; lowStockCount: number }; nearExpiryWarningConfigured: boolean } | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState("");
-  const [message, setMessage] = React.useState("");
 
   const [whOpen, setWhOpen] = React.useState(false);
   const [whType, setWhType] = React.useState<"CENTRAL" | "BRANCH" | "BASE_KITCHEN">("CENTRAL");
@@ -165,7 +166,7 @@ export default function WarehousePage() {
     finally { if (current()) setLoading(false); }
   }, [transfersUrl, scopeKey, allowed]);
 
-  React.useEffect(() => { setWhOpen(false); setDispatchOpen(false); setReceiveId(""); setMessage(""); setError(""); setWhBusy(false); setDispatchBusy(false); setReceiveBusy(false); if (allowed) { void loadAll(); loadAdHocRequests(); } return () => { readVersion.current++; }; }, [allowed, scopeKey, loadAll, loadAdHocRequests]);
+  React.useEffect(() => { setWhOpen(false); setDispatchOpen(false); setReceiveId(""); setError(""); setWhBusy(false); setDispatchBusy(false); setReceiveBusy(false); if (allowed) { void loadAll(); loadAdHocRequests(); } return () => { readVersion.current++; }; }, [allowed, scopeKey, loadAll, loadAdHocRequests]);
 
   const centralWarehouses = warehouses.filter((w) => w.type === "CENTRAL");
   const baseKitchenWarehouses = warehouses.filter((w) => w.type === "BASE_KITCHEN");
@@ -176,11 +177,11 @@ export default function WarehousePage() {
   const branchLabel = (branchId: string | null) => branches.find((b) => b.id === branchId)?.name ?? (branchId ? branchId : "—");
 
   async function createWarehouse(e: React.FormEvent) {
-    e.preventDefault(); if (!current() || whBusy) return; setWhBusy(true); setError(""); setMessage("");
+    e.preventDefault(); if (!current() || whBusy) return; setWhBusy(true); setError("");
     try {
       await requestJson("/api/warehouses", { method: "POST", body: JSON.stringify(whType === "BRANCH" ? { type: "BRANCH", name: whName, branchId: whBranchId } : { type: whType, name: whName }) });
       if (!current()) return;
-      setWhOpen(false); setWhName(""); setWhBranchId(""); setMessage(uiText("Warehouse created."));
+      setWhOpen(false); setWhName(""); setWhBranchId(""); notify(uiText("Warehouse created."));
       await loadAll();
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Save failed"); }
     finally { if (current()) setWhBusy(false); }
@@ -191,7 +192,7 @@ export default function WarehousePage() {
     try {
       await requestJson("/api/stock-transfers", { method: "POST", body: JSON.stringify({ fromWarehouseId, toWarehouseId, rawMaterialId, qtyDispatched, ...(indentLineId ? { indentLineId } : requisitionLineId ? { requisitionLineId } : { adHocRequestId }) }) });
       if (!current()) return;
-      setDispatchOpen(false); setQtyDispatched("1"); setRawMaterialId(""); setIndentLineId(""); setRequisitionLineId(""); setAdHocRequestId(""); setMessage(uiText("Transfer dispatched.", "Transfer dispatch ho gaya."));
+      setDispatchOpen(false); setQtyDispatched("1"); setRawMaterialId(""); setIndentLineId(""); setRequisitionLineId(""); setAdHocRequestId(""); notify(uiText("Transfer dispatched.", "Transfer dispatch ho gaya."));
       await loadAll(); loadAdHocRequests();
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Dispatch failed"); }
     finally { if (current()) setDispatchBusy(false); }
@@ -284,7 +285,7 @@ export default function WarehousePage() {
     try {
       await requestJson("/api/stock-transfers/ad-hoc-requests", { method: "POST", body: JSON.stringify({ branchId: destinationBranchId, rawMaterialId, qty: qtyDispatched }) });
       if (!current()) return;
-      setMessage(uiText("Ad-hoc approval request sent to the branch.", "Branch ko ad-hoc approval request bhej di gayi."));
+      notify(uiText("Ad-hoc approval request sent to the branch.", "Branch ko ad-hoc approval request bhej di gayi."));
       loadAdHocRequests();
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Request failed"); }
     finally { if (current()) setAdHocBusy(false); }
@@ -344,7 +345,7 @@ export default function WarehousePage() {
 
   async function deleteWarehouse(w: WarehouseRow) {
     if (!current() || deleteBusyId) return;
-    setDeleteBusyId(w.id); setError(""); setMessage("");
+    setDeleteBusyId(w.id); setError("");
     try {
       const check = await requestJson<{ canDelete: boolean; dependencies: { group: string; count: number }[] }>(`/api/warehouses/${encodeURIComponent(w.id)}/deletion-check`);
       if (!current()) return;
@@ -361,7 +362,7 @@ export default function WarehousePage() {
       if (!ok || !current()) return;
       await requestJson(`/api/warehouses/${encodeURIComponent(w.id)}`, { method: "DELETE" });
       if (!current()) return;
-      setMessage(uiText("Warehouse deleted."));
+      notify(uiText("Warehouse deleted."));
       await loadAll();
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Delete failed"); }
     finally { if (current()) setDeleteBusyId(""); }
@@ -371,11 +372,11 @@ export default function WarehousePage() {
     if (!current() || !renameTarget || renameBusyId) return;
     const name = renameValue.trim();
     if (!name) { setError(uiText("Name cannot be blank", "Name khaali nahi ho sakta")); return; }
-    setRenameBusyId(renameTarget.id); setError(""); setMessage("");
+    setRenameBusyId(renameTarget.id); setError("");
     try {
       await requestJson(`/api/warehouses/${encodeURIComponent(renameTarget.id)}`, { method: "PATCH", body: JSON.stringify({ name }) });
       if (!current()) return;
-      setMessage(uiText("Warehouse renamed.", "Warehouse ka naam badal diya."));
+      notify(uiText("Warehouse renamed.", "Warehouse ka naam badal diya."));
       setRenameTarget(null);
       await loadAll();
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Rename failed"); }
@@ -530,7 +531,7 @@ export default function WarehousePage() {
     <PendingWorkWidget />
 
     {!allowed ? <p role="alert">{uiText("Inventory permission is required.")}</p> : <>
-      {error && <DispatchBlockError message={error} uiText={uiText} />}{message && <p role="status" className="mb-4">{uiText(message)}</p>}
+      {error && <DispatchBlockError message={error} uiText={uiText} />}
       <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label={uiText("Warehouses")} value={String(warehouses.length)} icon={WarehouseIcon} accent="primary" hint={uiText("Central + Base Kitchen + Branch")} loading={loading} />
         <StatCard label={uiText("Branch Stores")} value={String(branchWarehouses.length)} icon={Store} accent="chart-2" loading={loading} />
@@ -648,6 +649,7 @@ export default function WarehousePage() {
         </TabsContent>
       </Tabs>
     </>}
+    <ToastHost />
   </AppShell>;
 }
 

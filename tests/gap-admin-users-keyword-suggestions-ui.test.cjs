@@ -14,6 +14,7 @@ function harness() {
     useState(initial) { const store = active, i = cursor++; if (!(i in store)) store[i] = typeof initial === 'function' ? initial() : initial; return [store[i], value => { store[i] = typeof value === 'function' ? value(store[i]) : value; }]; },
     useRef(initial) { const [ref] = hooks.useState(() => ({ current: initial })); return ref; },
     useEffect(fn, deps) { const store = active, i = cursor++; if (!store[i] || deps.some((v,n) => v !== store[i].deps[n])) { const previous = store[i]; store[i] = { deps }; effects.push(() => { previous?.cleanup?.(); store[i].cleanup = fn(); }); } },
+    useCallback(fn) { return fn; },
   };
   const deps = { react: hooks, 'react/jsx-runtime': require('react/jsx-runtime'),
     '@/lib/ui-copy': { useUiCopy: () => (en) => en },
@@ -21,6 +22,7 @@ function harness() {
     '@/lib/current-user': { useCurrentUser: () => actor, refreshCurrentUser: async () => {}, requestJson: (url, init) => new Promise((resolve,reject) => requests.push({ url, init, resolve, reject })) },
     '@/lib/current-branch': { useBranches: () => branchState, useSelectedBranchId: () => 'all' },
     '@/components/password-field': { PasswordField: 'PasswordField' },
+    '@/components/toast': { useToast: () => ({ notify: () => {}, notifyError: () => {}, ToastHost: () => null }) },
   };
   for (const [file, names] of Object.entries({
     '@/components/app-shell': ['AppShell'],

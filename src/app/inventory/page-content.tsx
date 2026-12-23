@@ -22,12 +22,14 @@ import { Select } from "@/components/ui/select";
 import { Package, AlertTriangle, PackagePlus, PackageSearch, Clock, ClipboardCheck, TrendingUp } from "lucide-react";
 import { hasCurrentModule, requestJson, useCurrentUser } from "@/lib/current-user";
 import { useBranches, useSelectedBranchId } from "@/lib/current-branch";
+import { useToast } from "@/components/toast";
 interface StockRow { id: string; branchId: string; rawMaterialId: string; name: string; unit: string; qtyOnHand: string; minStockLevel: string; maxStockLevel: string; isHighValue: boolean; }
 type BatchRow = RawExpiryBatch;
 const UNITS = ["kg", "g", "ltr", "ml", "pcs", "box", "pack"];
 const blank = { name: "", branchId: "", unit: "kg", qtyOnHand: "0", minStockLevel: "0", maxStockLevel: "0", batchNo: "", expiryDate: "", nonExpiring: false, evidence: "" };
 export default function InventoryPage() {
   const uiText = useUiCopy();
+  const { notify, ToastHost } = useToast();
   const actor = useCurrentUser();
   const selected = useSelectedBranchId();
   const { branches, error: branchError } = useBranches();
@@ -56,7 +58,6 @@ export default function InventoryPage() {
   const [editMax, setEditMax] = React.useState("0");
   const [editBusy, setEditBusy] = React.useState(false);
   const [error, setError] = React.useState("");
-  const [message, setMessage] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const scopeKey = JSON.stringify([actor.id, actor.ready, actor.authenticated, actor.error, actor.role, actor.branchId, actor.moduleAccess, selected]);
   const live = React.useRef(scopeKey); live.current = scopeKey;
@@ -80,7 +81,7 @@ export default function InventoryPage() {
     return () => { active = false; };
   }, [allowed, batchesUrl, scopeKey, batchRefresh]);
   React.useEffect(() => {
-    setRows([]); setOpen(false); setMessage("");
+    setRows([]); setOpen(false);
     if (!allowed) return;
     let active = true; setLoading(true); setError("");
     requestJson<{ inventory: StockRow[] }>(url).then(data => { if (active && current()) { setRows(data.inventory); setLoadedScope(scopeKey); } }).catch(err => { if (active && current()) setError(err.message); }).finally(() => { if (active && current()) setLoading(false); });
@@ -88,26 +89,26 @@ export default function InventoryPage() {
   }, [allowed, url, scopeKey]);
   async function save(event: React.FormEvent) {
     event.preventDefault(); if (!allowed || !current() || busy) return;
-    setBusy(true); setError(""); setMessage("");
+    setBusy(true); setError("");
     try {
       await requestJson("/api/inventory", { method: "POST", body: JSON.stringify({ ...item, expiryDate: item.expiryDate || undefined, nonExpiring: item.nonExpiring || undefined, evidence: item.evidence || undefined, branchId: actor.role === "SUPER_ADMIN" ? item.branchId : actor.branchId }) });
       if (!current()) return;
       const data = await requestJson<{ inventory: StockRow[] }>(url);
       if (!current()) return;
       setBatchRefresh(v => v + 1);
-      setRows(data.inventory); setLoadedScope(scopeKey); setOpen(false); setItem(blank); setMessage("Inventory item saved and reloaded from database.");
+      setRows(data.inventory); setLoadedScope(scopeKey); setOpen(false); setItem(blank); notify(uiText("Inventory item saved and reloaded from database.", "Inventory item save aur reload ho gaya."));
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Save failed"); }
     finally { if (current()) setBusy(false); }
   }
   async function saveMinMax(event: React.FormEvent) {
     event.preventDefault(); if (!allowed || !current() || editBusy || !editTarget) return;
-    setEditBusy(true); setError(""); setMessage("");
+    setEditBusy(true); setError("");
     try {
       await requestJson("/api/inventory", { method: "PATCH", body: JSON.stringify({ id: editTarget.id, minStockLevel: editMin, maxStockLevel: editMax }) });
       if (!current()) return;
       const data = await requestJson<{ inventory: StockRow[] }>(url);
       if (!current()) return;
-      setRows(data.inventory); setLoadedScope(scopeKey); setEditTarget(null); setMessage("Min/Max updated.");
+      setRows(data.inventory); setLoadedScope(scopeKey); setEditTarget(null); notify(uiText("Min/Max updated.", "Min/Max update ho gaya."));
     } catch (err) { if (current()) setError(err instanceof Error ? err.message : "Save failed"); }
     finally { if (current()) setEditBusy(false); }
   }
@@ -130,11 +131,11 @@ export default function InventoryPage() {
   function toggleSort(key: string) { setSortDir(d => (sortKey === key ? (d === "asc" ? "desc" : "asc") : "asc")); setSortKey(key); }
   return <AppShell activeHref="/inventory">
     <PageHeader title={uiText("Inventory")} description={uiText(`Persisted branch stock and min/max levels. ${low} low-stock, ${over} overstock alerts. Expiry exceptions and held lots appear below.`, `Saved branch stock aur min/max levels. ${low} low-stock, ${over} overstock alerts. Expiry exceptions aur held lots neeche hain.`)}>
-      {allowed && <Button size="sm" onClick={() => { setError(""); setMessage(""); setItem({ ...blank, branchId: selected === "all" ? "" : selected }); setOpen(true); }}>{uiText("Add Item")}</Button>}
+      {allowed && <Button size="sm" onClick={() => { setError(""); setItem({ ...blank, branchId: selected === "all" ? "" : selected }); setOpen(true); }}>{uiText("Add Item")}</Button>}
     </PageHeader>
     <PendingWorkWidget />
     {!allowed ? <p role="alert">{uiText("Inventory permission is required.")}</p> : <>
-      {(error || branchError) && <p role="alert" className="mb-4 text-destructive">{uiText(error || branchError)}</p>}{message && <p role="status" className="mb-4">{uiText(message)}</p>}
+      {(error || branchError) && <p role="alert" className="mb-4 text-destructive">{uiText(error || branchError)}</p>}
       <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <StatCard label={uiText("Total items")} value={String(visibleRows.length)} icon={Package} loading={loading} />
         <StatCard label={uiText("Low stock")} value={String(low)} icon={AlertTriangle} accent={low > 0 ? "destructive" : "chart-2"} loading={loading} />
@@ -184,6 +185,7 @@ export default function InventoryPage() {
         </fieldset></form>
       </DialogContent></Dialog>
     </>}
+    <ToastHost />
   </AppShell>;
 }
 function Field({ label, children }: { label: string; children: React.ReactNode }) { return <label className="block space-y-1 text-xs font-medium"><span>{label}</span>{children}</label>; }

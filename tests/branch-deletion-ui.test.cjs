@@ -14,6 +14,7 @@ function harness() {
     useState(initial) { const store = active, i = cursor++; if (!(i in store)) store[i] = typeof initial === 'function' ? initial() : initial; return [store[i], value => { store[i] = typeof value === 'function' ? value(store[i]) : value; }]; },
     useRef(initial) { const [ref] = hooks.useState(() => ({ current:initial })); return ref; },
     useEffect(fn, deps) { const store = active, i = cursor++; if (!store[i] || deps.some((v,n) => v !== store[i].deps[n])) { const previous = store[i]; store[i] = { deps }; effects.push(() => { previous?.cleanup?.(); store[i].cleanup = fn(); }); } },
+    useCallback(fn) { return fn; },
   };
   const deps = { react:hooks, 'react/jsx-runtime':require('react/jsx-runtime'),
     '@/lib/ui-copy': { useUiCopy: () => (en, hi) => language === 'hi' ? hi || en : en },
@@ -22,6 +23,7 @@ function harness() {
   };
   for (const [file, names] of Object.entries({ '@/components/app-shell':['AppShell'], '@/components/page-header':['PageHeader'], '@/components/ui/button':['Button'], '@/components/ui/card':['Card','CardContent','CardHeader','CardTitle'], '@/components/ui/table':['Table','TableBody','TableCell','TableHead','TableHeader','TableRow'], '@/components/ui/skeleton': ['TableSkeleton','Skeleton'], '@/components/ui/dialog':['Dialog','DialogContent','DialogDescription','DialogHeader','DialogTitle'], '@/components/ui/input': ['Input'], '@/components/ui/select': ['Select'], '@/components/ui/badge': ['Badge'], '@/components/ui/empty-state': ['EmptyState'], '@/components/dashboard/enhanced-cards': ['StatCard'] })) deps[file] = Object.fromEntries(names.map(name => [name,name]));
   deps['@/components/confirm-dialog'] = { useConfirm: () => ({ confirm: async () => true, ConfirmHost: () => null }) };
+  deps['@/components/toast'] = { useToast: () => ({ notify: () => {}, notifyError: () => {}, ToastHost: () => null }) };
   deps['lucide-react'] = { Trash2: 'Trash2', Building2: 'Building2', MapPin: 'MapPin', Percent: 'Percent', UtensilsCrossed: 'UtensilsCrossed', Store: 'Store', Crosshair: 'Crosshair', CheckCircle2: 'CheckCircle2', Circle: 'Circle', ListChecks: 'ListChecks' };
   deps['next/link'] = { default: ({ href, children, ...rest }) => React.createElement('a', { href, ...rest }, children) };
   const module = { exports:{} };

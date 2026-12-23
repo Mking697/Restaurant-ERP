@@ -13,6 +13,7 @@ function harness(requestJson, props, options = {}) {
     useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial; return [slots[i], value => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }]; },
     useRef(initial) { const i = cursor++; if (!(i in slots)) slots[i] = { current: initial }; return slots[i]; },
     useEffect(effect, deps) { const i = cursor++; if (!same(slots[i]?.deps, deps)) effects.push(() => { slots[i]?.cleanup?.(); slots[i] = { deps, cleanup: effect() }; }); },
+    useCallback(fn) { return fn; },
   };
   let selected = 'a';
   const actor = { id: 'kitchen-manager', role: 'BASE_KITCHEN_MGR', ready: true, authenticated: true, branchId: null, moduleAccess: ['WAREHOUSE_TRANSFER', 'INVENTORY'], status: 'Active' };
@@ -30,6 +31,7 @@ function harness(requestJson, props, options = {}) {
       if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'fragment' };
       if (name === '@/lib/ui-copy') return { useUiCopy: () => (en, hi) => options.language === 'hi' && hi ? hi : en };
       if (name === '@/lib/current-user') return { requestJson, useCurrentUser: () => actor, hasCurrentModule: (user, grant) => user.ready && user.authenticated && user.moduleAccess.includes(grant) };
+      if (name === '@/components/toast') return { useToast: () => ({ notify: () => {}, notifyError: () => {}, ToastHost: () => null }) };
       return new Proxy({}, { get: (_, key) => key });
     },
   }, { filename: file });

@@ -14,6 +14,7 @@ function harness() {
     useState(initial) { const store = active, i = cursor++; if (!(i in store)) store[i] = typeof initial === 'function' ? initial() : initial; return [store[i], value => { store[i] = typeof value === 'function' ? value(store[i]) : value; }]; },
     useRef(initial) { const [ref] = hooks.useState(() => ({ current: initial })); return ref; },
     useEffect(fn, deps) { const store = active, i = cursor++; if (!store[i] || deps.some((v,n) => v !== store[i].deps[n])) { const previous = store[i]; store[i] = { deps }; effects.push(() => { previous?.cleanup?.(); store[i].cleanup = fn(); }); } },
+    useCallback(fn) { return fn; },
   };
   const deps = { react: hooks, 'react/jsx-runtime': require('react/jsx-runtime'),
     '@/lib/ui-copy': { useUiCopy: () => (en, hi) => language === 'hi' ? hi || en : en },
@@ -22,6 +23,8 @@ function harness() {
   };
   for (const [file, names] of Object.entries({ '@/components/app-shell': ['AppShell'], '@/components/page-header': ['PageHeader'], '@/components/ui/button': ['Button'], '@/components/ui/card': ['Card','CardContent','CardHeader','CardTitle'], '@/components/ui/table': ['Table','TableBody','TableCell','TableHead','TableHeader','TableRow'], '@/components/ui/skeleton': ['TableSkeleton','Skeleton'], '@/components/ui/dialog': ['Dialog','DialogContent','DialogDescription','DialogHeader','DialogTitle'], '@/components/ui/input': ['Input'], '@/components/ui/select': ['Select'], '@/components/ui/badge': ['Badge'], '@/components/ui/empty-state': ['EmptyState'], '@/components/dashboard/enhanced-cards': ['StatCard'] })) deps[file] = Object.fromEntries(names.map(name => [name,name]));
   deps['@/components/confirm-dialog'] = { useConfirm: () => ({ confirm: async () => true, ConfirmHost: () => null }) };
+  const notifications = [];
+  deps['@/components/toast'] = { useToast: () => ({ notify: m => notifications.push(m), notifyError: () => {}, ToastHost: () => null }) };
   deps['lucide-react'] = { Trash2: 'Trash2', Building2: 'Building2', MapPin: 'MapPin', Percent: 'Percent', UtensilsCrossed: 'UtensilsCrossed', Store: 'Store', Crosshair: 'Crosshair', CheckCircle2: 'CheckCircle2', Circle: 'Circle', ListChecks: 'ListChecks' };
   deps['next/link'] = { default: ({ href, children, ...rest }) => React.createElement('a', { href, ...rest }, children) };
   const module = { exports: {} };
@@ -43,7 +46,7 @@ function harness() {
   const field = label => { const dialog = cloneDialog(); const match = nodes(dialog, n => n.type === 'label').find(n => text(n).startsWith(label)); assert.ok(match, label); return nodes(match, n => ['select','input','Select','Input'].includes(n.type))[0]; };
   const submit = () => nodes(cloneDialog(), n => n.type === 'form')[0].props.onSubmit({ preventDefault() {} });
   const flush = async () => { for (let i=0;i<3;i++) { render(); while (effects.length) effects.shift()(); await tick(); } };
-  return { render, find, text, button, cloneDialog, field, submit, flush, requests, setActor: value => { actor = {...actor,...value}; }, setBranches: value => { branchState = {...branchState,...value}; }, hi: () => { language = 'hi'; } };
+  return { render, find, text, button, cloneDialog, field, submit, flush, requests, notifications, setActor: value => { actor = {...actor,...value}; }, setBranches: value => { branchState = {...branchState,...value}; }, hi: () => { language = 'hi'; } };
 }
 
 test('Owner sees a real Clone Branch action instead of the old disabled button', async () => {
@@ -82,9 +85,9 @@ test('Clone dialog is closed until opened, submits sourceBranchId plus new-branc
   h.requests[0].resolve({ branch: { id: 'new', code: 'B9', name: 'Branch 9', address: '', lat: '0', lng: '0', geofenceRadiusM: 50 }, copied: { menuItems: 3, bomRecipes: 5, checklistTemplates: 2 } });
   await promise; await h.flush();
   assert.equal(h.cloneDialog(), undefined); // dialog closes on success
-  assert.match(h.text(h.render()), /3.*menu items/);
-  assert.match(h.text(h.render()), /5.*recipes/);
-  assert.match(h.text(h.render()), /2.*checklist steps/);
+  assert.match(h.notifications.join(' | '), /3.*menu items/);
+  assert.match(h.notifications.join(' | '), /5.*recipes/);
+  assert.match(h.notifications.join(' | '), /2.*checklist steps/);
 });
 
 test('Clone dialog surfaces a server error (e.g. duplicate code) without closing', async () => {

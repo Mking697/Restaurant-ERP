@@ -14,6 +14,7 @@ import { type LogoUpload } from "@/components/branding-fields";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useConfirm } from "@/components/confirm-dialog";
+import { useToast } from "@/components/toast";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { StatCard } from "@/components/dashboard/enhanced-cards";
@@ -21,6 +22,7 @@ import { Trash2, Building2, MapPin, Percent, UtensilsCrossed, Store, Crosshair, 
 import Link from "next/link";
 export default function BranchesAdminPage() {
   const uiText = useUiCopy();
+  const { notify, ToastHost } = useToast();
   const actor = useCurrentUser();
   const { branches, loading, error: loadError } = useBranches();
   const owner = actor.role === "SUPER_ADMIN";
@@ -29,7 +31,12 @@ export default function BranchesAdminPage() {
   const [logo, setLogo] = React.useState<LogoUpload | null | undefined>(undefined);
   const [logoReading, setLogoReading] = React.useState(false);
   const [error, setError] = React.useState("");
-  const [message, setMessage] = React.useState("");
+  // Dec 2026: "message" (toast-worthy confirmations: saved/deleted/cloned)
+  // is now notify(); this one case stays a persisted on-screen hint because
+  // the dialog stays open and the Guided Setup checklist below it needs the
+  // context to still be visible, not a 3-second popup that's gone by the
+  // time the Owner looks down at the checklist.
+  const [justCreatedHint, setJustCreatedHint] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [cloning, setCloning] = React.useState<{ sourceBranchId: string; code: string; name: string; address: string; lat: string; lng: string; geofenceRadiusM: number; operatingConcept: "FAST_FOOD" | "CONVENTIONAL" } | null>(null);
   const [cloneError, setCloneError] = React.useState("");
@@ -52,12 +59,12 @@ export default function BranchesAdminPage() {
       { enableHighAccuracy: true, timeout: 10000 }
     );
   }
-  React.useEffect(() => { setEditing(null); setMessage(""); setCloning(null); setCloneError(""); }, [actor.id, actor.role, actor.branchId]);
-  function create() { setError(""); setMessage(""); setLogo(undefined); setEditing({ id: "", code: "", name: "", address: "", lat: "0", lng: "0", geofenceRadiusM: 50, vatRatePercent: null, operatingConcept: "FAST_FOOD", brandName: null, brandLogoUrl: null }); }
-  function openClone() { setMessage(""); setCloneError(""); setCloning({ sourceBranchId: "", code: "", name: "", address: "", lat: "0", lng: "0", geofenceRadiusM: 50, operatingConcept: "FAST_FOOD" }); }
+  React.useEffect(() => { setEditing(null); setJustCreatedHint(false); setCloning(null); setCloneError(""); }, [actor.id, actor.role, actor.branchId]);
+  function create() { setError(""); setJustCreatedHint(false); setLogo(undefined); setEditing({ id: "", code: "", name: "", address: "", lat: "0", lng: "0", geofenceRadiusM: 50, vatRatePercent: null, operatingConcept: "FAST_FOOD", brandName: null, brandLogoUrl: null }); }
+  function openClone() { setCloneError(""); setCloning({ sourceBranchId: "", code: "", name: "", address: "", lat: "0", lng: "0", geofenceRadiusM: 50, operatingConcept: "FAST_FOOD" }); }
   async function deleteBranch(branch: BranchRecord) {
     if (!owner || deleteBusy) return;
-    setDeleteBusy(true); setError(""); setMessage("");
+    setDeleteBusy(true); setError("");
     try {
       const check = await requestJson<{ canDelete: boolean; dependencies: { group: string; count: number }[] }>(`/api/branches/${encodeURIComponent(branch.id)}/deletion-check`);
       if (!check.canDelete) {
@@ -72,7 +79,7 @@ export default function BranchesAdminPage() {
       });
       if (!ok) return;
       await requestJson(`/api/branches/${encodeURIComponent(branch.id)}`, { method: "DELETE" });
-      notifyBranchesChanged(); setEditing(null); setMessage(uiText("Branch deleted."));
+      notifyBranchesChanged(); setEditing(null); notify(uiText("Branch deleted."));
     } catch (err) { setError(err instanceof Error ? err.message : "Delete failed"); }
     finally { setDeleteBusy(false); }
   }
@@ -83,13 +90,13 @@ export default function BranchesAdminPage() {
       const { sourceBranchId, ...fields } = cloning;
       const data = await requestJson<{ branch: BranchRecord; copied: { menuItems: number; bomRecipes: number; checklistTemplates: number } }>("/api/branches/clone", { method: "POST", body: JSON.stringify({ sourceBranchId, ...fields }) });
       notifyBranchesChanged(); setCloning(null);
-      setMessage(`${uiText("Branch cloned.", "Branch clone ho gayi.")} ${uiText("Copied", "Copy hua")}: ${data.copied.menuItems} ${uiText("menu items", "menu items")}, ${data.copied.bomRecipes} ${uiText("recipes", "recipes")}, ${data.copied.checklistTemplates} ${uiText("checklist steps", "checklist steps")}.`);
+      notify(`${uiText("Branch cloned.", "Branch clone ho gayi.")} ${uiText("Copied", "Copy hua")}: ${data.copied.menuItems} ${uiText("menu items", "menu items")}, ${data.copied.bomRecipes} ${uiText("recipes", "recipes")}, ${data.copied.checklistTemplates} ${uiText("checklist steps", "checklist steps")}.`);
     } catch (err) { setCloneError(err instanceof Error ? err.message : "Clone failed"); }
     finally { setCloneBusy(false); }
   }
   async function save(event: React.FormEvent) {
     event.preventDefault(); if (!editing || !allowed) return;
-    setBusy(true); setError(""); setMessage("");
+    setBusy(true); setError(""); setJustCreatedHint(false);
     try {
       const { id, brandLogoUrl, ...fields } = editing;
       const data = await requestJson<{ branch: BranchRecord }>(id ? `/api/branches/${encodeURIComponent(id)}` : "/api/branches", { method: id ? "PATCH" : "POST", body: JSON.stringify({ ...fields, ...(logo === undefined ? {} : { logo }) }) });
@@ -102,29 +109,30 @@ export default function BranchesAdminPage() {
       // the next real steps — instead of closing and leaving the Owner to
       // remember where to go next.
       setLogo(undefined);
-      if (!id) { setEditing({ ...data.branch }); setMessage(uiText("Branch created — follow Guided setup below for the next steps.", "Branch ban gayi — agle steps ke liye neeche Guided setup dekho.")); }
-      else { setEditing(null); setMessage(uiText("Branch saved and read back from database.", "Branch save hui aur database se read back hui.")); }
+      if (!id) { setEditing({ ...data.branch }); setJustCreatedHint(true); }
+      else { setEditing(null); notify(uiText("Branch saved and read back from database.", "Branch save hui aur database se read back hui.")); }
     } catch (err) { setError(err instanceof Error ? err.message : "Save failed"); }
     finally { setBusy(false); }
   }
   return <AppShell activeHref="/admin/branches">
     <ConfirmHost />
+    <ToastHost />
     <PageHeader title={uiText("Branches")} description={uiText("Owner creates branches; Branch Admin maintains own branch details. Clone Branch copies menu, recipes and branch checklists from an existing branch into a new one — stock, users, vendor rates, recurring tasks and historical/transactional data are never copied.", "Owner branch banata hai; Branch Admin apni branch ki details badalta hai. Clone Branch kisi existing branch ka menu, recipes aur branch checklists nayi branch mein copy karta hai — stock, users, vendor rates, recurring tasks aur historical/transactional data kabhi copy nahi hote.")}>
       {allowed && owner && <Button variant="outline" size="sm" onClick={openClone}>{uiText("Clone Branch", "Branch clone karein")}</Button>}{allowed && owner && <Button size="sm" onClick={create}>{uiText("New Branch")}</Button>}
     </PageHeader>
     {(error || loadError) && <p role="alert" className="mb-4 text-destructive">{error || loadError}</p>}
-    {message && <p role="status" className="mb-4">{uiText(message)}</p>}
     {!loading && !loadError && !!branches.length && <div className="mb-5 grid gap-3 sm:grid-cols-3">
       <StatCard label={uiText("Total branches")} value={String(branches.length)} icon={Building2} accent="primary" />
       <StatCard label={uiText("Fast food")} value={String(branches.filter(branch => branch.operatingConcept === "FAST_FOOD").length)} icon={Store} accent="chart-2" />
       <StatCard label={uiText("Conventional")} value={String(branches.filter(branch => branch.operatingConcept === "CONVENTIONAL").length)} icon={UtensilsCrossed} accent="chart-1" />
     </div>}
     <Card><CardHeader><CardTitle>{uiText("Branch directory", "Branch directory")}</CardTitle></CardHeader><CardContent className="pt-0">{loading ? <TableSkeleton cols={8} /> : <Table><TableHeader><TableRow><TableHead>{uiText("Code")}</TableHead><TableHead>{uiText("Branch")}</TableHead><TableHead>{uiText("Operating concept")}</TableHead><TableHead>{uiText("Address")}</TableHead><TableHead>{uiText("Coordinates")}</TableHead><TableHead>{uiText("Geofence")}</TableHead><TableHead>{uiText("VAT rate", "VAT rate")}</TableHead><TableHead>{uiText("Action")}</TableHead></TableRow></TableHeader><TableBody>
-      {branches.map(branch => <TableRow key={branch.id}><TableCell className="font-mono text-xs font-medium">{branch.code}</TableCell><TableCell className="font-medium">{branch.name}</TableCell><TableCell><Badge variant={branch.operatingConcept === "CONVENTIONAL" ? "info" : "success"}>{branch.operatingConcept === "CONVENTIONAL" ? uiText("Conventional") : uiText("Fast food")}</Badge></TableCell><TableCell className="max-w-[16rem] truncate text-muted-foreground">{branch.address ? <span className="inline-flex items-center gap-1.5"><MapPin className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />{branch.address}</span> : "—"}</TableCell><TableCell className="font-mono text-xs text-muted-foreground">{branch.lat}, {branch.lng}</TableCell><TableCell className="text-muted-foreground">{branch.geofenceRadiusM} {uiText(" m")}</TableCell><TableCell className="text-muted-foreground">{branch.vatRatePercent ? <span className="inline-flex items-center gap-1"><Percent className="size-3.5 shrink-0" aria-hidden="true" />{branch.vatRatePercent}%</span> : uiText("Default (18%)", "Default (18%)")}</TableCell><TableCell>{allowed && <Button size="sm" variant="ghost" onClick={() => { setError(""); setMessage(""); setLogo(undefined); setEditing({ ...branch }); }}>{uiText("Edit")}</Button>}</TableCell></TableRow>)}
+      {branches.map(branch => <TableRow key={branch.id}><TableCell className="font-mono text-xs font-medium">{branch.code}</TableCell><TableCell className="font-medium">{branch.name}</TableCell><TableCell><Badge variant={branch.operatingConcept === "CONVENTIONAL" ? "info" : "success"}>{branch.operatingConcept === "CONVENTIONAL" ? uiText("Conventional") : uiText("Fast food")}</Badge></TableCell><TableCell className="max-w-[16rem] truncate text-muted-foreground">{branch.address ? <span className="inline-flex items-center gap-1.5"><MapPin className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />{branch.address}</span> : "—"}</TableCell><TableCell className="font-mono text-xs text-muted-foreground">{branch.lat}, {branch.lng}</TableCell><TableCell className="text-muted-foreground">{branch.geofenceRadiusM} {uiText(" m")}</TableCell><TableCell className="text-muted-foreground">{branch.vatRatePercent ? <span className="inline-flex items-center gap-1"><Percent className="size-3.5 shrink-0" aria-hidden="true" />{branch.vatRatePercent}%</span> : uiText("Default (18%)", "Default (18%)")}</TableCell><TableCell>{allowed && <Button size="sm" variant="ghost" onClick={() => { setError(""); setJustCreatedHint(false); setLogo(undefined); setEditing({ ...branch }); }}>{uiText("Edit")}</Button>}</TableCell></TableRow>)}
     </TableBody></Table>}{!loading && !loadError && !branches.length && <EmptyState icon={Building2} title={uiText("No branches yet.")} description={uiText("Create the first branch to get started.", "Shuru karne ke liye pehli branch banayein.")} action={allowed && owner ? <Button size="sm" onClick={create}>{uiText("New Branch")}</Button> : undefined} />}</CardContent></Card>
     <Dialog open={!!editing && allowed} onOpenChange={open => { if (!open && !busy) setEditing(null); }}><DialogContent><DialogHeader><DialogTitle>{editing?.id ? uiText("Edit Branch") : uiText("New Branch")}</DialogTitle><DialogDescription>{uiText("Changes are saved to PostgreSQL. New branches start empty.")}</DialogDescription></DialogHeader>
       {editing && <form onSubmit={save}><fieldset disabled={busy} className="space-y-3">
         {error && <p role="alert" className="text-destructive">{uiText(error)}</p>}
+        {justCreatedHint && <p role="status" className="text-sm font-medium text-success">{uiText("Branch created — follow Guided setup below for the next steps.", "Branch ban gayi — agle steps ke liye neeche Guided setup dekho.")}</p>}
         <Field label={uiText("Code")}><Input required pattern="[A-Za-z0-9_-]+" maxLength={30} disabled={!owner} value={editing.code} onChange={event => setEditing({ ...editing, code: event.target.value })} /></Field>
         <Field label={uiText("Name")}><Input required value={editing.name} onChange={event => setEditing({ ...editing, name: event.target.value })} /></Field>
         <Field label={uiText("Address")}><Input maxLength={1000} value={editing.address} onChange={event => setEditing({ ...editing, address: event.target.value })} /></Field>
