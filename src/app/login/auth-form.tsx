@@ -8,6 +8,26 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { PreferencesControls } from "@/components/preferences-controls";
 import { useTranslation } from "@/lib/i18n";
+// Dec 2026 (role-based landing usability request): a plain Cashier or
+// Kitchen Staff logging in used to always land on the Guide Book first —
+// useful for an Owner/Manager getting oriented, but an extra unnecessary
+// screen for frontline staff whose job is one specific page. Only these two
+// genuinely single-purpose roles get redirected straight to their real work
+// screen; every other role (Owner, Branch Manager, Central Store Mgr, Base
+// Kitchen Mgr, Accountant) keeps landing on the Guide Book exactly as before.
+function landingRoute(role: unknown, moduleAccess: unknown): string {
+  const modules = Array.isArray(moduleAccess) ? moduleAccess : [];
+  if (role === "CASHIER") {
+    if (modules.includes("POS_CASHIER")) return "/pos";
+    if (modules.includes("CASH_DROP")) return "/cash-drop";
+    if (modules.includes("POS_WAITER")) return "/waiter";
+  }
+  if (role === "KITCHEN_STAFF") {
+    if (modules.includes("POS_KITCHEN")) return "/kitchen";
+    if (modules.includes("TASKS_RECURRING") || modules.includes("TASKS_DELEGATION")) return "/tasks";
+  }
+  return "/guide";
+}
 export function AuthForm({ setup = false }: { setup?: boolean }) {
   const uiText = useUiCopy();
   const brandingError = useBrandingError();
@@ -27,7 +47,7 @@ export function AuthForm({ setup = false }: { setup?: boolean }) {
       const response = await fetch(setup ? "/api/setup" : "/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(setup ? { name: form.get("name"), restaurantName, logo } : {}), email: form.get("email"), password }) });
       const data = await response.json(); if (!response.ok) throw new Error(data.error || "Request failed");
       // Full navigation discards all previous demo/client state on login.
-      window.location.assign("/guide");
+      window.location.assign(setup ? "/guide" : landingRoute(data.user?.role, data.user?.moduleAccess));
     } catch (error) { setError(error instanceof Error ? error.message : "Request failed"); setBusy(false); }
   }
   return <main className="flex min-h-screen items-center justify-center bg-muted/30 p-4"><section className="w-full max-w-md rounded-xl border bg-card p-6 shadow-sm">
